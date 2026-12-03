@@ -722,6 +722,7 @@ function setMonthLockFor(salonId,year,month,locked,source,by,from){
   else delete map[k];
   saveMonthLocks(map,salonId);
   if(locked)reconcileAdvanceRecoveries(salonId);
+  else if(typeof unsettleLockRecoveries==='function')unsettleLockRecoveries(salonId,year,month);
   return map;
 }
 // Called after any Salary Working status change — if every employee on the outlet now has this
@@ -2193,10 +2194,20 @@ function advRepairOutstanding(salonId){
 function advanceDeductionFor(salonId,empName,source,year,month){
   let list=[];
   try{list=JSON.parse(cachedLocalGet(outletKey('salonos_advances',salonId))||'[]');}catch(e){}
-  return list.map(advFixed).filter(a=>a.emp===empName&&a.status==='Active'&&(a.deductFrom||'Salary')===(source||'Salary')).reduce((s,a)=>{
-    const scheduled=(year!=null&&month!=null)?scheduledAmountFor(a,year,month):null;
+  // With a month: what that month already recovered (settled when its Salary Working was locked or
+  // the row approved) is the figure — even after the advance is fully Recovered — so locking a month
+  // never changes its own Advance Adj. or Closing Advance. Otherwise the plan, capped by the balance
+  // owed at the start of that month (later months' recoveries added back).
+  const ym=(year!=null&&month!=null)?year+'-'+String(Number(month)+1).padStart(2,'0'):null;
+  return list.map(advFixed).filter(a=>a.emp===empName&&(a.status==='Active'||(ym&&a.status==='Recovered'))&&(a.deductFrom||'Salary')===(source||'Salary')).reduce((s,a)=>{
+    const st=a.settled||{};
+    if(ym&&Object.prototype.hasOwnProperty.call(st,ym))return s+Math.max(0,Number(st[ym])||0);
+    if(a.status!=='Active')return s;
+    const scheduled=ym?scheduledAmountFor(a,year,month):null;
     const planned=scheduled!==null?scheduled:(Number(a.repayment)||0);
-    const rep=Math.min(planned,Number(a.outstanding)||0);
+    const later=ym?Object.entries(st).reduce((t,[k,v])=>k>ym?t+(Number(v)||0):t,0):0;
+    const bal=ym?Math.min((Number(a.amount)||0)+(Number(a.fee)||0),(Number(a.outstanding)||0)+later):(Number(a.outstanding)||0);
+    const rep=Math.min(planned,bal);
     return s+Math.max(0,rep);
   },0);
 }
@@ -2277,7 +2288,8 @@ function reconcileAdvanceRecoveries(sid){
         if(!final)return;
         const mp=src==='Salary'&&id&&typeof salManualAdvMap==='function'?salManualAdvMap(sid,id,a.emp,y,m,all):null; // typed Advance Adj. (Salary Working)
         const planned=mp?(mp[a.id]||0):hasSched?(scheduledAmountFor(a2,y,m)||0):(Number(a2.repayment)||0);
-        let done=Number((a2.settled||{})[ym])||0;
+        if(Object.prototype.hasOwnProperty.call(a2.settled||{},ym))return; // this month's recovery is already on record — never re-taken or topped up
+        let done=0;
         if(rec&&Array.isArray(rec.advanceSettledBreakdown)){const b=rec.advanceSettledBreakdown.find(x=>x.id===a.id&&!x.ym);if(b)done+=Number(b.amount)||0;}
         const take=Math.min(Math.max(0,planned-done),Number(a2.outstanding)||0);
         if(take<=0)return;
@@ -2286,6 +2298,29 @@ function reconcileAdvanceRecoveries(sid){
         changed=true;
       });
       return a2;
+    });
+    if(changed)safeLocalSet(key,JSON.stringify(next));
+    return changed;
+  }catch(e){return false;}
+}
+// Unlocking a Salary Working month gives back what locking it recovered from each Salary advance
+// (what was approved row by row stays — it is undone by un-approving the row), so the month is live
+// again: a corrected plan is taken afresh when the month is locked again.
+function unsettleLockRecoveries(sid,year,month){
+  try{
+    const key=outletKey('salonos_advances',sid);let all=[];try{const r=JSON.parse(cachedLocalGet(key)||'[]');if(Array.isArray(r))all=r;}catch(e){}
+    if(!all.length)return false;
+    const ym=year+'-'+String(Number(month)+1).padStart(2,'0');
+    const sw=loadSWMeta(sid);let emps=[];try{emps=getEmployeesForMonth(year,month,sid)||[];}catch(e){}
+    const approved={};emps.forEach(e=>{const rec=sw[attMonthKey(e.id,year,month)];if(rec&&rec.status==='Approved'&&Array.isArray(rec.advanceSettledBreakdown))rec.advanceSettledBreakdown.forEach(b=>{if(b&&b.ym===ym)approved[b.id]=(approved[b.id]||0)+(Number(b.amount)||0);});});
+    let changed=false;
+    const next=all.map(a=>{
+      if(!a||(a.deductFrom||'Salary')!=='Salary'||!a.settled||!Object.prototype.hasOwnProperty.call(a.settled,ym))return a;
+      const had=Number(a.settled[ym])||0,keep=Math.min(had,approved[a.id]||0),give=had-keep;
+      if(give<=0&&keep>0)return a;
+      const settled={...a.settled};if(keep>0)settled[ym]=keep;else delete settled[ym];
+      const out=Math.min((Number(a.amount)||0)+(Number(a.fee)||0),(Number(a.outstanding)||0)+give);
+      changed=true;return{...a,outstanding:out,settled,status:out>0&&a.status==='Recovered'?'Active':a.status};
     });
     if(changed)safeLocalSet(key,JSON.stringify(next));
     return changed;

@@ -568,6 +568,16 @@
         setMonthLockFor(906,2026,8,true,'manual');
         reconcileAdvanceRecoveries(906);reconcileAdvanceRecoveries(906);
         eq('Advance: September installment recovered once September salary is locked, never twice',[before,advOut().outstanding,advOut().settled['2026-09']],[10000,8500,1500]);
+        // Locking a month keeps its own Adv Adj. / Closing Advance and the next month opens on that closing; unlocking gives the recovery back.
+        {const AK=outletKey('salonos_advances',906),keepAdv=cachedLocalGet(AK);
+          safeLocalSet(AK,JSON.stringify([{id:'A9',emp:'Frz Test',date:'2026-10-05',amount:5000,repayment:5000,outstanding:5000,status:'Active',deductFrom:'Salary'}]));
+          const snap=()=>{const d=advanceDeductionFor(906,'Frz Test','Salary',2026,9),o=advanceBalanceSplitFor(906,'Frz Test','Salary',2026,9),n=advanceBalanceSplitFor(906,'Frz Test','Salary',2026,10);return[d,o.prev+o.curr-d,n.prev+n.curr];};
+          const pre=snap();setMonthLockFor(906,2026,9,true,'manual');const post=snap();const a1=JSON.parse(cachedLocalGet(AK))[0];
+          safeLocalSet(AK,JSON.stringify([{...a1,repayment:6000}]));reconcileAdvanceRecoveries(906);const edited=JSON.parse(cachedLocalGet(AK))[0].settled['2026-10'];
+          setMonthLockFor(906,2026,9,false);const a2=JSON.parse(cachedLocalGet(AK))[0];
+          eq('Advance freeze: locking Oct keeps Adv Adj. 5000 / Closing 0 and Nov then opens on 0, a later plan edit is not re-taken, unlock gives it back',
+            [pre,post,a1.status,edited,a2.outstanding,a2.status,'2026-10' in (a2.settled||{})],[[5000,0,5000],[5000,0,0],'Recovered',5000,5000,'Active',false]);
+          if(keepAdv!=null)safeLocalSet(AK,keepAdv);}
         // P&L revenue from Daily Sales & Exp: Luzo added to UPI; default stays Collection Reco.
         safeLocalSet(outletKey('salonos_daily_sales_collection_data',907),JSON.stringify({'2026-10-01':{0:6930,1:2400,2:4724,3:500},'2026-10-02':{0:1071},'2026-09-30':{0:999}}));
         const srcBefore=plRevenueSourceFor(907,2026,9);
@@ -986,6 +996,14 @@
         eq('Collection Summary: shows only the selected month by default, with a From/To filter',
           [txt.includes('Selected month: 01/11/2026 to 30/11/2026'),txt.includes('2 of 3 imported rows'),txt.includes('01/11/2026'),txt.includes('31/10/2026')],[true,true,true,false]);
       }catch(err){results.push({name:'Collection Summary month view',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
+        // Collection Reco opens on the selected month only (Nov here), with the same From/To filter.
+        const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);
+        ReactDOM.flushSync(()=>root.render(React.createElement(CollectionSheetView,{salon:{id:941,name:'Month Test'},period:{fy:'2026-27',mi:7}})));
+        const txt=host.textContent;root.unmount();host.remove();
+        eq('Collection Reco: shows only the selected month by default, with a From/To filter',
+          [txt.includes('Selected month: 01/11/2026 to 30/11/2026'),txt.includes('2 of 3 days'),txt.includes('30/11/2026'),txt.includes('31/10/2026')],[true,true,true,false]);
+      }catch(err){results.push({name:'Collection Reco month view',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
         // Recording an advance needs a generated month-wise Deduction Plan that adds up to the Amount.
         const p=(a,m,s)=>advancePlanProblem(a,m,s)===''?'ok':'blocked';

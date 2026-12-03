@@ -1365,8 +1365,21 @@ function CollectionReco({salon,onNavTab,period}={}){
   );
 }
 
-function CollectionSheetView({salon,onNavTab}={}){
+function CollectionSheetView({salon,onNavTab,period}={}){
   const salonId=salon?.id;
+  // Shows only the month chosen in the Period bar by default; From/To shows any other dates and
+  // "Selected month" goes back. Changing the period resets it to that month (same as Collection Summary).
+  const recoMonthRange=()=>{
+    const pc=typeof periodToCalendar==='function'?periodToCalendar(period):null;
+    const now=new Date();const y=pc?pc.year:now.getFullYear(),m=pc?pc.month:now.getMonth();
+    const pad=n=>String(n).padStart(2,'0');
+    return{from:y+'-'+pad(m+1)+'-01',to:y+'-'+pad(m+1)+'-'+pad(new Date(y,m+1,0).getDate())};
+  };
+  const [recoFrom,setRecoFrom]=useState(()=>recoMonthRange().from);
+  const [recoTo,setRecoTo]=useState(()=>recoMonthRange().to);
+  useEffect(()=>{const r=recoMonthRange();setRecoFrom(r.from);setRecoTo(r.to);},[period&&period.fy,period&&period.mi]);
+  const recoIsMonth=(()=>{const r=recoMonthRange();return recoFrom===r.from&&recoTo===r.to;})();
+  const recoDmy=iso=>iso?iso.split('-').reverse().join('/'):'…';
   const csWrapRef=useRef(null);
   const csCellRange=useExcelCellRange(csWrapRef);
   const money=(n)=>formatMoney(n);
@@ -1502,7 +1515,7 @@ function CollectionSheetView({salon,onNavTab}={}){
   const [bankSettlements,setBankSettlements]=useState(()=>loadBankSettlementsByDate(salonId));
   const refreshBankSettlements=()=>setBankSettlements(loadBankSettlementsByDate(salonId));
 
-  const collectionSheetRows=Object.values(rows.reduce((acc,r)=>{
+  const allCollectionSheetRows=Object.values(rows.reduce((acc,r)=>{
     if(!acc[r.invoiceDate])acc[r.invoiceDate]={date:r.invoiceDate,cashCradlee:0,cardCradlee:0,upiCradlee:0};
     acc[r.invoiceDate].cashCradlee+=r.cash;
     acc[r.invoiceDate].cardCradlee+=r.card
@@ -1525,6 +1538,9 @@ function CollectionSheetView({salon,onNavTab}={}){
     const consolidateDiff=(cashDiff||0)+cardDiff+upiDiff;
     return{...d,cardBank:bank.card,upiBank:bank.upi,counterRaw:hasCounter?counterRaw:'',cashDiff,cardDiff,upiDiff,consolidateDiff};
   });
+  // Days inside the From/To range (dates that can't be read are always kept). Everything below —
+  // table, totals, Reason-for-Diff warning, column filters and exports — follows this range.
+  const collectionSheetRows=allCollectionSheetRows.filter(d=>{const iso=toISO(d.date);if(!iso)return true;return(!recoFrom||iso>=recoFrom)&&(!recoTo||iso<=recoTo);});
   // Excel-style AutoFilter for the Collection Sheet table, same pattern as Bank Statement's.
   const csFilterCols=[
     {key:'date',label:'InvoiceDate',get:d=>d.date},
@@ -1580,7 +1596,7 @@ function CollectionSheetView({salon,onNavTab}={}){
   const csClearColumnFilter=(colKey)=>setCsColumnFilters(prev=>{const next={...prev};delete next[colKey];return next;});
   // Working month = the latest month in the reco; its days stay hidden until every bank credit of
   // that month is mapped (Master Settings → Controls → Collection Reco only after mapping).
-  const recoWorkMonth=(()=>{const isos=collectionSheetRows.map(d=>toISO(d.date)).filter(Boolean).sort();const last=isos[isos.length-1];return last?{year:Number(last.slice(0,4)),month:Number(last.slice(5,7))-1,pre:last.slice(0,7)}:null;})();
+  const recoWorkMonth=(()=>{const isos=allCollectionSheetRows.map(d=>toISO(d.date)).filter(Boolean).sort();const last=isos[isos.length-1];return last?{year:Number(last.slice(0,4)),month:Number(last.slice(5,7))-1,pre:last.slice(0,7)}:null;})();
   const recoUnmapped=recoWorkMonth&&salonId!=null?collRecoBlocked(salonId,recoWorkMonth.year,recoWorkMonth.month):[];
   const [recoPopup,setRecoPopup]=useState(true);const [,setRecoMapTick]=useState(0);
   const filteredCollectionSheetRows=collectionSheetRows.filter(d=>{
@@ -1964,13 +1980,15 @@ function CollectionSheetView({salon,onNavTab}={}){
       React.createElement('span',null,'🔒 '+RPT_MONTHS[recoWorkMonth.month]+' '+recoWorkMonth.year+' is hidden: ',React.createElement('b',null,recoUnmapped.length+' bank credit'+(recoUnmapped.length===1?'':'s')),' not mapped yet.'),
       React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>setRecoPopup(true)},'See the list'),
       onNavTab&&React.createElement('button',{className:'btn btn-primary btn-sm',onClick:()=>onNavTab('bank-statement')},'Go to Bank Statement →')),
-    collectionSheetRows.length===0&&React.createElement('div',{className:'card',style:{textAlign:'center',padding:40,color:'var(--text3)'}},
+    allCollectionSheetRows.length===0&&React.createElement('div',{className:'card',style:{textAlign:'center',padding:40,color:'var(--text3)'}},
       'No Collection Reco data yet — import a Cradlee Collection Report from Collection Summary first.',
       React.createElement('div',{style:{marginTop:12}},React.createElement('button',{className:'btn btn-primary btn-sm',onClick:()=>onNavTab&&onNavTab('collection')},'Go to Collection Summary →'))
     ),
-      collectionSheetRows.length>0&&React.createElement('div',{className:'card',style:{marginTop:16}},
+      allCollectionSheetRows.length>0&&React.createElement('div',{className:'card',style:{marginTop:16}},
         React.createElement('div',{className:'section-header',style:{marginBottom:10}},
-          React.createElement('div',{className:'card-title',style:{marginBottom:0}},'📊 Collection Reco'),
+          React.createElement('div',null,
+            React.createElement('div',{className:'card-title',style:{marginBottom:2}},'📊 Collection Reco'),
+            React.createElement('div',{style:{fontSize:11.5,color:'var(--text3)'}},(recoIsMonth?'Selected month: ':'Filtered: ')+recoDmy(recoFrom)+' to '+recoDmy(recoTo)+' · '+collectionSheetRows.length+' of '+allCollectionSheetRows.length+' days')),
           React.createElement('div',{style:{display:'flex',gap:8}},
             React.createElement('div',{title:'Consolidate Difference is flagged red once it exceeds this % of that day\'s Card + UPI As Per Cradlee — adjust to suit how tight a match you expect',style:{display:'flex',alignItems:'center',gap:6,background:'var(--bg3)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:'4px 10px',fontSize:11.5,color:'var(--text3)'}},
               'Flag Diff over',
@@ -1993,6 +2011,13 @@ function CollectionSheetView({salon,onNavTab}={}){
             })
           )
         ),
+        React.createElement('div',{style:{display:'flex',alignItems:'center',flexWrap:'wrap',gap:8,marginBottom:12}},
+          React.createElement('label',{style:{fontSize:12,color:'var(--text2)'}},'From'),
+          React.createElement('input',{type:'date','aria-label':'Show days from',className:'form-control',style:{width:'auto'},value:recoFrom,max:recoTo||undefined,onChange:e=>setRecoFrom(e.target.value)}),
+          React.createElement('label',{style:{fontSize:12,color:'var(--text2)'}},'To'),
+          React.createElement('input',{type:'date','aria-label':'Show days to',className:'form-control',style:{width:'auto'},value:recoTo,min:recoFrom||undefined,onChange:e=>setRecoTo(e.target.value)}),
+          !recoIsMonth&&React.createElement('button',{className:'btn btn-ghost btn-sm',title:'Show only the month chosen in the Period bar',onClick:()=>{const r=recoMonthRange();setRecoFrom(r.from);setRecoTo(r.to);}},'↺ Selected month')),
+        collectionSheetRows.length===0&&React.createElement('div',{style:{textAlign:'center',padding:20,color:'var(--text3)',fontSize:12.5,background:'var(--bg3)',borderRadius:'var(--r)',marginBottom:12}},'No collection days for '+recoDmy(recoFrom)+' to '+recoDmy(recoTo)+' — import that period\u2019s Cradlee report in Collection Summary, or change the dates above.'),
         React.createElement('div',{style:{display:'flex',alignItems:'center',flexWrap:'wrap',gap:12,background:'var(--bg3)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:'8px 14px',marginBottom:12,fontSize:11.5}},
           React.createElement('span',{style:{fontWeight:600,color:'var(--text)'}},'Card As Per Cradlee = Card'),
           CS_CARD_EXTRA_COLS.map(c=>React.createElement('label',{key:c.key,style:{display:'flex',alignItems:'center',gap:5,cursor:'pointer',color:'var(--text2)'}},
