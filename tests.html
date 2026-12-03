@@ -987,6 +987,13 @@
           [txt.includes('Selected month: 01/11/2026 to 30/11/2026'),txt.includes('2 of 3 imported rows'),txt.includes('01/11/2026'),txt.includes('31/10/2026')],[true,true,true,false]);
       }catch(err){results.push({name:'Collection Summary month view',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Recording an advance needs a generated month-wise Deduction Plan that adds up to the Amount.
+        const p=(a,m,s)=>advancePlanProblem(a,m,s)===''?'ok':'blocked';
+        eq('Advance: Deduction Plan must be generated (no monthly deduction / no plan / plan ≠ amount are blocked)',
+          [p(14000,0,[]),p(14000,7000,[]),p(14000,7000,[{month:'2027-01',amount:7000}]),p(14000,7000,[{month:'2027-01',amount:7000},{month:'2027-02',amount:7000}]),p(14000,5000,[{month:'2027-01',amount:5000},{month:'2027-02',amount:5000},{month:'',amount:4000}]),p('14000','5000',[{month:'2027-01',amount:5000},{month:'2027-02',amount:5000},{month:'2027-03',amount:'4000'}])],
+          ['blocked','blocked','blocked','ok','blocked','ok']);
+      }catch(err){results.push({name:'Advance Deduction Plan required',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         eq('Bank: settlement date read from the narration (SETDT), invalid dates ignored',
           ['CMS_IFT CARD PMT MID-90006628 SETDT-01102026IDFC','CMS_IFT CARD PMT MID-90006628 SETDT-30092026IDFC','UPI SETTLEMENT SETDT 05/10/2026','NEFT CR XYZ','SETDT-31022026'].map(settlementDateFromNarration),
           ['01/10/2026','30/09/2026','05/10/2026','','']);

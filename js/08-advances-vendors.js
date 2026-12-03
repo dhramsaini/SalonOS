@@ -149,6 +149,11 @@ function AdvanceSheet({period,salon}={}){
     if(!form.emp||!form.amount){alert('Employee and amount are required.');return;}
     const isSynced=editItem&&editItem.source==='dse';
     if(!isSynced&&!form.bankRef){alert('Bank Reference is required — advances recorded here are always by Bank Transfer. Cash advances go through Daily Sales & Expenses instead.');return;}
+    // Deduction Plan is mandatory for every new advance (and kept valid on advances that already have one).
+    if(!isSynced&&(!editItem||(Array.isArray(editItem.schedule)&&editItem.schedule.length))){
+      const planErr=advancePlanProblem(form.amount,form.repayment,form.schedule);
+      if(planErr){alert(planErr);return;}
+    }
     if(!isSynced&&!advanceLimitGate(advSalonId,form.emp,Number(form.amount)-(editItem?Number(editItem.amount)||0:0),editItem?editItem.id:undefined))return;
     if(!isSynced&&!editItem&&typeof advGate==='function'&&!advGate(advSalonId,form.emp,Number(form.amount),Number(form.repayment)||0,null))return;
     if(typeof ecAdvanceOk==='function'&&!ecAdvanceOk(advSalonId,form,editItem?editItem.id:null,advances))return;
@@ -484,7 +489,7 @@ function AdvanceSheet({period,salon}={}){
         ),
         React.createElement('div',{className:'form-row cols2'},
           React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-58'},'Amount (₹) *'),React.createElement('input',{id:'f-58',type:'number',className:'form-control',value:form.amount,onChange:fc('amount'),placeholder:'0'})),
-          React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-59'},'Monthly Deduction (₹)'),React.createElement('input',{id:'f-59',type:'number',className:'form-control',value:form.repayment,onChange:fc('repayment'),placeholder:'0'}))
+          React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-59'},'Monthly Deduction (₹) *'),React.createElement('input',{id:'f-59',type:'number',className:'form-control',value:form.repayment,onChange:fc('repayment'),placeholder:'0'}))
         ),
         React.createElement('div',{className:'form-row cols2'},
           React.createElement('div',{className:'form-group'},
@@ -514,7 +519,7 @@ function AdvanceSheet({period,salon}={}){
         ),
         !(editItem&&editItem.source==='dse')&&React.createElement('div',{className:'form-group',style:{marginBottom:14}},
           React.createElement('div',{style:{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:6}},
-            React.createElement('label',{style:{margin:0}},'Deduction Plan — month-wise'),
+            React.createElement('label',{style:{margin:0}},'Deduction Plan — month-wise *'),
             React.createElement('div',{style:{display:'flex',gap:6}},
               React.createElement('input',{type:'month',className:'form-control',style:{width:'auto',fontSize:11,padding:'4px 8px'},value:form.deductionStart||nextMonthFirstYM(),onChange:fc('deductionStart'),title:'Deduction start month'}),
               React.createElement('button',{type:'button',className:'btn btn-ghost btn-sm',onClick:regenerateSchedule,title:'Split the Amount across Monthly Deduction-sized installments starting from the month above'},'🔄 Generate')
@@ -538,7 +543,7 @@ function AdvanceSheet({period,salon}={}){
                 )
               )
             :React.createElement('div',{style:{fontSize:11.5,color:'var(--text3)',padding:'8px 10px',background:'var(--bg3)',borderRadius:'var(--r)'}},
-                'Enter Amount and Monthly Deduction above, then click Generate to split this advance into month-wise installments — each one stays editable afterwards.'
+                'Required: enter Amount and Monthly Deduction above, then click 🔄 Generate to split this advance into month-wise installments — each one stays editable afterwards. The advance can’t be recorded without it.'
               )
         ),
         React.createElement('div',{className:'form-row cols2'},

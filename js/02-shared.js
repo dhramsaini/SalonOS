@@ -4201,3 +4201,16 @@ async function uploadCloudBackupFile(file){
   if(error)throw error;
   return data;
 }
+
+// Advance recovery plan check — every new advance must have its month-wise Deduction Plan generated
+// (🔄 Generate) and the plan must add up to the Amount. Returns the problem to show, or "" if fine.
+function advancePlanProblem(amount,monthly,schedule){
+  const amt=Number(amount)||0;
+  if(!(Number(monthly)>0))return "Enter the Monthly Deduction, then click 🔄 Generate to create the month-wise Deduction Plan.";
+  const rows=Array.isArray(schedule)?schedule:[];
+  if(!rows.length)return "Click 🔄 Generate to create the month-wise Deduction Plan before recording this advance.";
+  if(rows.some(r=>!r||!r.month))return "Every Deduction Plan row needs a month.";
+  const total=Math.round(rows.reduce((t,r)=>t+(Number(r&&r.amount)||0),0)*100)/100;
+  if(Math.abs(total-amt)>0.5)return "The Deduction Plan adds up to ₹"+total.toLocaleString("en-IN")+" but the Amount is ₹"+amt.toLocaleString("en-IN")+" — click 🔄 Generate again (or fix the months) so they match.";
+  return "";
+}

@@ -1253,6 +1253,12 @@ function DailySalesSheet({salon,period,onRequestVendorPayment,user}={}){
       const before={};getEmpEntries(iso,ri).forEach(e=>{before[e.empName]=(before[e.empName]||0)+(Number(e.amount)||0);});
       const now={};valid.forEach(e=>{now[e.empName]=(now[e.empName]||0)+(Number(e.amount)||0);});
       for(const n of Object.keys(now)){const extra=now[n]-(before[n]||0);if(extra>0&&!advanceLimitGate(salonId,n,extra))return;}
+      // Deduction Plan is mandatory for every new (or increased) advance — 🔄 Generate must be clicked.
+      for(const e of valid){
+        if(e.fromDI||!(now[e.empName]-(before[e.empName]||0)>0))continue;
+        const planErr=advancePlanProblem(e.amount,e.repayment,e.schedule);
+        if(planErr){dseToastErr(e.empName+': '+planErr);return;}
+      }
     }
     // Previous Month Salary / Incentive: never more than what's still due for that month.
     if(OUTSTANDING_ROWS.has(rowName)){
@@ -2267,7 +2273,7 @@ function DailySalesSheet({salon,period,onRequestVendorPayment,user}={}){
                 ),
                 React.createElement('div',{style:{marginBottom:8}},
                   React.createElement('div',{style:{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:6}},
-                    React.createElement('div',{style:{fontSize:10,color:'var(--text3)',textTransform:'uppercase',letterSpacing:'0.08em',fontWeight:600}},'Deduction Plan — month-wise'),
+                    React.createElement('div',{style:{fontSize:10,color:'var(--text3)',textTransform:'uppercase',letterSpacing:'0.08em',fontWeight:600}},'Deduction Plan — month-wise *'),
                     React.createElement('div',{style:{display:'flex',gap:6}},
                       React.createElement('input',{type:'month',className:'form-control',style:{width:'auto',fontSize:11,padding:'4px 8px'},value:entry.deductionStart||nextMonthFirstYM(),onChange:e=>updateModalRow(i,'deductionStart',e.target.value)}),
                       React.createElement('button',{type:'button',className:'btn btn-ghost btn-sm',onClick:()=>regenerateEntrySchedule(i),title:'Split the Amount across Monthly Deduction-sized installments'},'🔄 Generate')
@@ -2287,7 +2293,7 @@ function DailySalesSheet({salon,period,onRequestVendorPayment,user}={}){
                           )
                         )
                       )
-                    :React.createElement('div',{style:{fontSize:11,color:'var(--text3)'}},'Enter Amount and Monthly Deduction, then Generate to plan the recovery month by month — optional, leave blank to just record the advance.')
+                    :React.createElement('div',{style:{fontSize:11,color:'var(--text3)'}},'Required: enter Amount and Monthly Deduction, then click 🔄 Generate to plan the recovery month by month — the advance can’t be saved without it.')
                 ),
                 React.createElement('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8}},
                   React.createElement('div',null,
