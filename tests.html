@@ -1012,6 +1012,18 @@
           ['blocked','blocked','blocked','ok','blocked','ok']);
       }catch(err){results.push({name:'Advance Deduction Plan required',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // The plan of a Cash advance changed on the Advances sheet is written back to its Daily Sales & Exp entry (the 2nd of two alike → the 2nd entry).
+        const ri=EXPENSE_ROWS.findIndex(r=>r.name==='Advance To Employees'),EK=outletKey('salonos_daily_sales_empdata',942);
+        safeLocalSet(EK,JSON.stringify({'2026-10-23':{[ri]:[{empName:'Cash Emp',amount:5000,repayment:5000},{empName:'Other',amount:2000},{empName:'Cash Emp',amount:5000,repayment:5000}]}}));
+        const base={source:'dse',dseRow:'Advance To Employees',date:'2026-10-23',emp:'Cash Emp',amount:5000};
+        safeLocalSet(outletKey('salonos_advances',942),JSON.stringify([{...base,id:'A1'},{id:'A2',source:'dse',dseRow:'Advance To Employees',date:'2026-10-23',emp:'Other',amount:2000},{...base,id:'A3'}]));
+        const ok=advPlanToDSE(942,{...base,id:'A3',repayment:2500,deductionStart:'2026-11',schedule:[{month:'2026-11',amount:2500},{month:'2026-12',amount:'2500'}]});
+        const L=JSON.parse(cachedLocalGet(EK))['2026-10-23'][ri];
+        eq('Advance: the Deduction Plan of a Cash advance set on the Advances sheet is saved to its Daily Sales & Exp entry',
+          [ok,L[2].repayment,L[2].schedule,L[0].schedule,L[1].empName,advPlanToDSE(942,{...base,id:'A9',date:'2026-10-24'})],
+          [true,2500,[{month:'2026-11',amount:2500},{month:'2026-12',amount:2500}],undefined,'Other',false]);
+      }catch(err){results.push({name:'Cash advance plan to DSE',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         eq('Bank: settlement date read from the narration (SETDT), invalid dates ignored',
           ['CMS_IFT CARD PMT MID-90006628 SETDT-01102026IDFC','CMS_IFT CARD PMT MID-90006628 SETDT-30092026IDFC','UPI SETTLEMENT SETDT 05/10/2026','NEFT CR XYZ','SETDT-31022026'].map(settlementDateFromNarration),
           ['01/10/2026','30/09/2026','05/10/2026','','']);

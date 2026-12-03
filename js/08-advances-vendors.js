@@ -1,5 +1,23 @@
 
 
+// A Cash advance comes from Daily Sales & Exp → Advance To Employees, and that entry is what the
+// Advances sheet copy is rebuilt from. Its Deduction Plan (Monthly Deduction, start month, month-wise
+// rows) changed on the Advances sheet is written back to that entry, so it is kept, not overwritten.
+// The entry is the one for the same date, employee and amount (the n-th of several alike). True when written.
+function advPlanToDSE(sid,adv){
+  try{
+    if(!adv||adv.source!=='dse'||!adv.date)return false;
+    const ri=EXPENSE_ROWS.findIndex(r=>r&&r.name===(adv.dseRow||'Advance To Employees'));if(ri<0)return false;
+    const ek=outletKey('salonos_daily_sales_empdata',sid);let ed={};try{ed=JSON.parse(cachedLocalGet(ek)||'{}')||{};}catch(e){}
+    const list=((ed[adv.date]||{})[ri]);if(!Array.isArray(list))return false;
+    let advs=[];try{advs=JSON.parse(cachedLocalGet(outletKey('salonos_advances',sid))||'[]');}catch(e){}
+    const same=x=>x&&x.emp===adv.emp&&Number(x.amount)===Number(adv.amount);
+    const nth=Math.max(0,advs.filter(a=>a&&a.source==='dse'&&a.date===adv.date&&a.dseRow===adv.dseRow&&same(a)).findIndex(a=>a.id===adv.id));
+    let k=-1;const at=list.findIndex(e=>e&&e.empName===adv.emp&&Number(e.amount)===Number(adv.amount)&&++k===nth);if(at<0)return false;
+    const nl=list.map((e,i)=>i!==at?e:{...e,repayment:Number(adv.repayment)||0,deductionStart:adv.deductionStart||'',schedule:(adv.schedule||[]).map(r=>({month:r.month,amount:Number(r.amount)||0}))});
+    ed={...ed,[adv.date]:{...ed[adv.date],[ri]:nl}};safeLocalSet(ek,JSON.stringify(ed));return true;
+  }catch(e){return false;}
+}
 function AdvanceSheet({period,salon}={}){
   const _today=new Date();
   const _initCal=periodToCalendar(period);
@@ -150,7 +168,7 @@ function AdvanceSheet({period,salon}={}){
     const isSynced=editItem&&editItem.source==='dse';
     if(!isSynced&&!form.bankRef){alert('Bank Reference is required — advances recorded here are always by Bank Transfer. Cash advances go through Daily Sales & Expenses instead.');return;}
     // Deduction Plan is mandatory for every new advance (and kept valid on advances that already have one).
-    if(!isSynced&&(!editItem||(Array.isArray(editItem.schedule)&&editItem.schedule.length))){
+    if(!isSynced?(!editItem||(Array.isArray(editItem.schedule)&&editItem.schedule.length)):((form.schedule||[]).length>0||(Array.isArray(editItem.schedule)&&editItem.schedule.length>0))){
       const planErr=advancePlanProblem(form.amount,form.repayment,form.schedule);
       if(planErr){alert(planErr);return;}
     }
@@ -162,6 +180,7 @@ function AdvanceSheet({period,salon}={}){
     const item={...form,mode:isSynced?form.mode:'Bank Transfer',id:form.id||nextId(),amount:Number(form.amount),repayment:Number(form.repayment||0),
       schedule:(form.schedule||[]).map(r=>({month:r.month,amount:Number(r.amount)||0})),
       outstanding:Math.max(0,outstanding),status:outstanding<=0?'Recovered':'Active'};
+    if(isSynced&&!advPlanToDSE(advSalonId,item)){alert('Could not find this advance\'s entry in Daily Sales & Exp ('+item.date+') — change the Deduction Plan there instead.');return;}
     if(editItem)setAdvances(prev=>prev.map(a=>a.id===item.id?item:a));
     else setAdvances(prev=>[...prev,item]);
     setShowModal(false);
@@ -480,7 +499,7 @@ function AdvanceSheet({period,salon}={}){
         !editItem&&typeof AdvEligibility==='function'&&React.createElement(AdvEligibility,{sid:advSalonId,empName:form.emp,amount:Number(form.amount)||0,monthly:Number(form.repayment)||0}),
         React.createElement('div',{style:{background:'rgba(74,158,255,0.08)',border:'1px solid rgba(74,158,255,0.2)',borderRadius:'var(--r)',padding:'8px 12px',marginBottom:14,fontSize:12,color:'var(--blue)'}},
           editItem&&editItem.source==='dse'
-            ?'This is a Cash advance synced from Daily Sales & Expenses → Advance To Employees. Edit the amount there — changes made here get overwritten next time that entry is saved.'
+            ?'This is a Cash advance synced from Daily Sales & Expenses → Advance To Employees. Its Monthly Deduction and Deduction Plan can be changed here (saved to that entry too). Edit the amount there — other changes made here get overwritten next time that entry is saved.'
             :'Advances recorded here are always by Bank Transfer. Cash advances can only be entered through Daily Sales & Expenses → Advance To Employees, and appear here automatically.'
         ),
         React.createElement('div',{className:'form-row cols2'},
@@ -488,7 +507,7 @@ function AdvanceSheet({period,salon}={}){
           React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-57'},'Date'),React.createElement('input',{id:'f-57',type:'date',className:'form-control',value:form.date,onChange:fc('date')}))
         ),
         React.createElement('div',{className:'form-row cols2'},
-          React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-58'},'Amount (₹) *'),React.createElement('input',{id:'f-58',type:'number',className:'form-control',value:form.amount,onChange:fc('amount'),placeholder:'0'})),
+          React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-58'},'Amount (₹) *'),React.createElement('input',{id:'f-58',type:'number',className:'form-control',value:form.amount,onChange:fc('amount'),placeholder:'0',disabled:!!(editItem&&editItem.source==='dse'),title:editItem&&editItem.source==='dse'?'Change the amount in Daily Sales & Exp':undefined})),
           React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-59'},'Monthly Deduction (₹) *'),React.createElement('input',{id:'f-59',type:'number',className:'form-control',value:form.repayment,onChange:fc('repayment'),placeholder:'0'}))
         ),
         React.createElement('div',{className:'form-row cols2'},
@@ -517,7 +536,7 @@ function AdvanceSheet({period,salon}={}){
           ),
           React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-61'},'Bank Reference / UTR *'),React.createElement('input',{id:'f-61',className:'form-control',value:form.bankRef,onChange:fc('bankRef'),placeholder:'Transaction reference',disabled:editItem&&editItem.source==='dse'}))
         ),
-        !(editItem&&editItem.source==='dse')&&React.createElement('div',{className:'form-group',style:{marginBottom:14}},
+        React.createElement('div',{className:'form-group',style:{marginBottom:14}},
           React.createElement('div',{style:{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:6}},
             React.createElement('label',{style:{margin:0}},'Deduction Plan — month-wise *'),
             React.createElement('div',{style:{display:'flex',gap:6}},
