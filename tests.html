@@ -1384,7 +1384,7 @@
         const used=redeemPackage(S,'9810011111',1200,'INV-1');const bal=foClientByPhone(S,'9810011111').packageBalance;
         safeLocalSet('salonos_inventory_log_outlet_'+S,JSON.stringify([{date:daysAgo(10),itemId:'I1',type:'issue',qty:30},{date:daysAgo(5),itemId:'I1',type:'issue',qty:30}]));
         const items=[{id:'I1',name:'Developer',unit:'bottle',qty:5,min:2,rate:400},{id:'I2',name:'Foil',unit:'roll',qty:1,min:3,rate:380},{id:'I3',name:'Towels',unit:'pack',qty:50,min:5,rate:260}];
-        const re=smartReorderList(S,items).map(x=>x.i.id+':'+x.cover+':'+x.order).join(',');
+        const re=smartReorderList(S,items,today).map(x=>x.i.id+':'+x.cover+':'+x.order).join(',');
         savePOs(S,[]);saveVendors([{id:'V1',name:'Acme',status:'Active'}],S);const po=createPO(S,'V1',[{name:'Developer',qty:10,rate:400},{name:'Foil',qty:5,rate:380}]);approvePO(S,po);
         window.prompt=()=>'1';const okBill=billPoOk(S,'V1',12000,'B-77');const noPo=billPoOk(S,'V9',20000,'B-78');const small=billPoOk(S,'V9',5000,'B-79');window.prompt=P0;
         const pos=loadPOs(S).map(p=>p.no+':'+p.total+':'+p.status+':'+(p.bills||[]).map(b=>b.invoiceNo).join('|'));
