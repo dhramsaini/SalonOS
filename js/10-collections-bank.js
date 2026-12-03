@@ -422,7 +422,7 @@ function findCradleeHeaderRow(raw){
   for(let i=0;i<Math.min(30,(raw||[]).length);i++){const cells=(raw[i]||[]).map(n);if(cells.includes('centername')&&cells.includes('invoicedate'))return i;}
   return -1;
 }
-function CollectionReco({salon,onNavTab}={}){
+function CollectionReco({salon,onNavTab,period}={}){
   const salonId=salon?.id;
   const csWrapRef=useRef(null);
   const csCellRange=useExcelCellRange(csWrapRef);
@@ -471,6 +471,21 @@ function CollectionReco({salon,onNavTab}={}){
   const [search,setSearch]=useState('');
   const [selected,setSelected]=useState(()=>new Set());
   const fileRef=useRef(null);
+  // Imported Data Preview shows only the month chosen in the Period bar by default (the stored
+  // report keeps every imported month). The From/To filter shows any other dates; "Selected month"
+  // goes back. Changing the period resets the filter to that month.
+  const viewMonthRange=()=>{
+    const pc=typeof periodToCalendar==='function'?periodToCalendar(period):null;
+    const now=new Date();const y=pc?pc.year:now.getFullYear(),m=pc?pc.month:now.getMonth();
+    const pad=n=>String(n).padStart(2,'0');
+    return{from:y+'-'+pad(m+1)+'-01',to:y+'-'+pad(m+1)+'-'+pad(new Date(y,m+1,0).getDate())};
+  };
+  const [viewFrom,setViewFrom]=useState(()=>viewMonthRange().from);
+  const [viewTo,setViewTo]=useState(()=>viewMonthRange().to);
+  useEffect(()=>{const r=viewMonthRange();setViewFrom(r.from);setViewTo(r.to);},[period&&period.fy,period&&period.mi]);
+  useEffect(()=>{setSelected(new Set());},[viewFrom,viewTo]);
+  const viewIsMonth=(()=>{const r=viewMonthRange();return viewFrom===r.from&&viewTo===r.to;})();
+  const viewDmy=iso=>iso?iso.split('-').reverse().join('/'):'…';
 
   useEffect(()=>{
     safeLocalSet(outletKey('salonos_cradlee_collection_rows',salonId),JSON.stringify(rows));
@@ -1025,13 +1040,15 @@ function CollectionReco({salon,onNavTab}={}){
     }
   };
   const exportData=()=>{
-    if(!rows.length)return;
-    const body=rows.map(r=>[r.centerName,r.invoiceDate,r.cash,r.card,r.upi,r.wallet,r.district,r.luzo,r.online,r.total].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(','));
+    if(!filtered.length)return;
+    const body=filtered.map(r=>[r.centerName,r.invoiceDate,r.cash,r.card,r.upi,r.wallet,r.district,r.luzo,r.online,r.total].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(','));
     const csv=[REQUIRED.map(v=>'"'+v+'"').join(','),...body].join('\n');
     const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='Cradlee_Collection_Imported_Data.csv';a.click();URL.revokeObjectURL(url);
   };
 
-  const filtered=rows.filter(r=>!search||[r.centerName,r.invoiceDate].join(' ').toLowerCase().includes(search.toLowerCase()));
+  // Rows whose date can't be read are always shown, so nothing silently disappears.
+  const viewRows=rows.filter(r=>{const iso=toISO(r.invoiceDate);if(!iso)return true;return(!viewFrom||iso>=viewFrom)&&(!viewTo||iso<=viewTo);});
+  const filtered=viewRows.filter(r=>!search||[r.centerName,r.invoiceDate].join(' ').toLowerCase().includes(search.toLowerCase()));
   const totals=filtered.reduce((a,r)=>({cash:a.cash+r.cash,card:a.card+r.card,upi:a.upi+r.upi,wallet:a.wallet+r.wallet,district:a.district+r.district,luzo:a.luzo+r.luzo,online:a.online+r.online,total:a.total+r.total}),{cash:0,card:0,upi:0,wallet:0,district:0,luzo:0,online:0,total:0});
 
   // ── Collection Sheet — colour-coded Excel & PDF export, matching the on-screen palette exactly
@@ -1271,12 +1288,21 @@ function CollectionReco({salon,onNavTab}={}){
 
     rows.length>0&&React.createElement(React.Fragment,null,
       React.createElement('div',{className:'grid4',style:{marginBottom:16}},
-        [{label:'Imported Rows',val:filtered.length,color:'blue'},{label:'Cash',val:money(totals.cash),color:'amber'},{label:'Digital (Card+UPI+Wallet+Online)',val:money(totals.card+totals.upi+totals.wallet+totals.online),color:'purple'},{label:'Grand Total',val:money(totals.total),color:'green'}].map(m=>React.createElement('div',{key:m.label,className:'metric-card '+m.color},React.createElement('div',{className:'metric-label'},m.label),React.createElement('div',{className:'metric-value',style:{fontSize:20}},m.val)))
+        [{label:'Rows Shown',val:filtered.length,color:'blue'},{label:'Cash',val:money(totals.cash),color:'amber'},{label:'Digital (Card+UPI+Wallet+Online)',val:money(totals.card+totals.upi+totals.wallet+totals.online),color:'purple'},{label:'Grand Total',val:money(totals.total),color:'green'}].map(m=>React.createElement('div',{key:m.label,className:'metric-card '+m.color},React.createElement('div',{className:'metric-label'},m.label),React.createElement('div',{className:'metric-value',style:{fontSize:20}},m.val)))
       ),
       React.createElement('div',{className:'card'},
         React.createElement('div',{className:'section-header',style:{marginBottom:12}},
-          React.createElement('div',{className:'card-title',style:{marginBottom:0}},'Imported Data Preview'),
-          React.createElement('div',{className:'search-bar',style:{maxWidth:320}},React.createElement('span',null,React.createElement(IconSearch,{size:13})),React.createElement('input',{value:search,onChange:e=>setSearch(e.target.value),placeholder:'Search centre or date…'}))
+          React.createElement('div',null,
+            React.createElement('div',{className:'card-title',style:{marginBottom:2}},'Imported Data Preview'),
+            React.createElement('div',{style:{fontSize:11.5,color:'var(--text3)'}},
+              (viewIsMonth?'Selected month: ':'Filtered: ')+viewDmy(viewFrom)+' to '+viewDmy(viewTo)+' · '+viewRows.length+' of '+rows.length+' imported rows')),
+          React.createElement('div',{style:{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}},
+            React.createElement('label',{style:{fontSize:12,color:'var(--text2)'}},'From'),
+            React.createElement('input',{type:'date','aria-label':'Show rows from',className:'form-control',style:{width:'auto'},value:viewFrom,max:viewTo||undefined,onChange:e=>setViewFrom(e.target.value)}),
+            React.createElement('label',{style:{fontSize:12,color:'var(--text2)'}},'To'),
+            React.createElement('input',{type:'date','aria-label':'Show rows to',className:'form-control',style:{width:'auto'},value:viewTo,min:viewFrom||undefined,onChange:e=>setViewTo(e.target.value)}),
+            !viewIsMonth&&React.createElement('button',{className:'btn btn-ghost btn-sm',title:'Show only the month chosen in the Period bar',onClick:()=>{const r=viewMonthRange();setViewFrom(r.from);setViewTo(r.to);}},'↺ Selected month'),
+            React.createElement('div',{className:'search-bar',style:{maxWidth:260}},React.createElement('span',null,React.createElement(IconSearch,{size:13})),React.createElement('input',{value:search,onChange:e=>setSearch(e.target.value),placeholder:'Search centre or date…'})))
         ),
         React.createElement('div',{className:'table-wrap'},React.createElement('table',null,
           React.createElement('thead',null,React.createElement('tr',null,
@@ -1286,7 +1312,9 @@ function CollectionReco({salon,onNavTab}={}){
             })),
             ...[...REQUIRED,'Validation',''].map(h=>React.createElement('th',{key:h},h))
           )),
-          React.createElement('tbody',null,filtered.map(r=>React.createElement('tr',{key:r.id,style:selected.has(r.id)?{background:'rgba(47,95,224,0.06)'}:undefined},
+          React.createElement('tbody',null,filtered.length===0&&React.createElement('tr',null,React.createElement('td',{colSpan:REQUIRED.length+3,style:{textAlign:'center',padding:20,color:'var(--text3)'}},
+              viewRows.length?'No rows match the search.':'No collection rows for '+viewDmy(viewFrom)+' to '+viewDmy(viewTo)+' — import that period’s Cradlee report, or change the dates above.')),
+            filtered.map(r=>React.createElement('tr',{key:r.id,style:selected.has(r.id)?{background:'rgba(47,95,224,0.06)'}:undefined},
             React.createElement('td',null,React.createElement('input',{type:'checkbox',checked:selected.has(r.id),onChange:()=>toggleSelect(r.id)})),
             React.createElement('td',{style:{fontWeight:500,color:'var(--text)'}},r.centerName),
             React.createElement('td',null,r.invoiceDate),

@@ -977,6 +977,16 @@
           [v(ws,'B6'),v(ws,'D6'),v(ws,'E6'),v(ws,'F6'),v(ws,'G6'),v(ws,'I6'),v(ws,'J6'),v(ws,'K6'),v(bc,'C10'),v(bc,'C11')],[1000,-100,3500,3400,-100,2950,-50,-250,100,-150]);
       }catch(err){results.push({name:'Collection Reco Excel',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Collection Summary preview opens on the month chosen in the Period bar only (Nov here), not every stored month.
+        const r0={district:0,luzo:0,online:0,wallet:0};
+        safeLocalSet('salonos_cradlee_collection_rows_outlet_941',JSON.stringify([{...r0,id:1,centerName:'A',invoiceDate:'31/10/2026',cash:111,card:0,upi:0,total:111},{...r0,id:2,centerName:'A',invoiceDate:'01/11/2026',cash:200,card:0,upi:0,total:200},{...r0,id:3,centerName:'A',invoiceDate:'30/11/2026',cash:300,card:0,upi:0,total:300}]));
+        const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);
+        ReactDOM.flushSync(()=>root.render(React.createElement(CollectionReco,{salon:{id:941,name:'Month Test'},period:{fy:'2026-27',mi:7}})));
+        const txt=host.textContent;root.unmount();host.remove();
+        eq('Collection Summary: shows only the selected month by default, with a From/To filter',
+          [txt.includes('Selected month: 01/11/2026 to 30/11/2026'),txt.includes('2 of 3 imported rows'),txt.includes('01/11/2026'),txt.includes('31/10/2026')],[true,true,true,false]);
+      }catch(err){results.push({name:'Collection Summary month view',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         eq('Bank: settlement date read from the narration (SETDT), invalid dates ignored',
           ['CMS_IFT CARD PMT MID-90006628 SETDT-01102026IDFC','CMS_IFT CARD PMT MID-90006628 SETDT-30092026IDFC','UPI SETTLEMENT SETDT 05/10/2026','NEFT CR XYZ','SETDT-31022026'].map(settlementDateFromNarration),
           ['01/10/2026','30/09/2026','05/10/2026','','']);
