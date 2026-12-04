@@ -1,3 +1,19 @@
+// Advances list search: employee, month ('YYYY-MM' — given in that month, or with a deduction planned
+// or recovered in it) and free text (ID, employee, reason, approved by, bank ref, amount).
+function advListMatch(a,{emp,month,monthBy,q}={}){
+  if(!a)return false;
+  if(emp&&a.emp!==emp)return false;
+  if(month){
+    if(monthBy==='deduction'){
+      const plan=(a.schedule||[]).some(r=>r&&r.month===month&&Number(r.amount)>0);
+      const done=Number((a.settled||{})[month])>0;
+      if(!plan&&!done)return false;
+    }else if(String(a.date||'').slice(0,7)!==month)return false;
+  }
+  const t=String(q||'').trim().toLowerCase();
+  if(t&&![a.id,a.emp,a.reason,a.approvedBy,a.bankRef,a.amount].some(v=>v!=null&&String(v).toLowerCase().includes(t)))return false;
+  return true;
+}
 
 
 // A Cash advance comes from Daily Sales & Exp → Advance To Employees, and that entry is what the
@@ -72,6 +88,7 @@ function AdvanceSheet({period,salon}={}){
   const [filterMode,setFilterMode]=useState('All');
   const [statusFilter,setStatusFilter]=useState('All');
   const [recoverFilter,setRecoverFilter]=useState('All');
+  const [advEmp,setAdvEmp]=useState(''),[advMonth,setAdvMonth]=useState(''),[advMonthBy,setAdvMonthBy]=useState('given'),[advQ,setAdvQ]=useState('');
   const [showRequestModal,setShowRequestModal]=useState(false);
   const [requestForm,setRequestForm]=useState(REQUEST_BLANK);
   const [showApproveModal,setShowApproveModal]=useState(null);
@@ -185,7 +202,7 @@ function AdvanceSheet({period,salon}={}){
     else setAdvances(prev=>[...prev,item]);
     setShowModal(false);
   };
-  const filtered=advances.filter(a=>(filterMode==='All'||a.mode===filterMode)&&(statusFilter==='All'||a.status===statusFilter)&&(recoverFilter==='All'||(a.deductFrom||'Salary')===recoverFilter));
+  const filtered=advances.filter(a=>(filterMode==='All'||a.mode===filterMode)&&(statusFilter==='All'||a.status===statusFilter)&&(recoverFilter==='All'||(a.deductFrom||'Salary')===recoverFilter)&&advListMatch(a,{emp:advEmp,month:advMonth,monthBy:advMonthBy,q:advQ}));
   const ADV_FILTER_COLS=[
     {key:'id',label:'ID',get:a=>a.id},
     {key:'emp',label:'Employee',get:a=>a.emp},
@@ -337,9 +354,25 @@ function AdvanceSheet({period,salon}={}){
     viewMode==='list'&&React.createElement('div',{style:{display:'flex',gap:10,marginBottom:12,flexWrap:'wrap'}},
       ['All','Pending Approval','Active','Recovered','Rejected'].map(s=>React.createElement('button',{key:s,className:`btn btn-sm ${statusFilter===s?'btn-primary':'btn-ghost'}`,onClick:()=>setStatusFilter(s)},s))
     ),
+    viewMode==='list'&&React.createElement('div',{style:{display:'flex',gap:10,marginBottom:12,flexWrap:'wrap',alignItems:'flex-end'}},
+      React.createElement('div',null,React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)',marginBottom:3}},'Employee'),
+        React.createElement('select',{className:'form-control',style:{minWidth:190,fontSize:12.5},value:advEmp,onChange:e=>setAdvEmp(e.target.value)},
+          React.createElement('option',{value:''},'All employees'),
+          [...new Set(advances.map(a=>a.emp).filter(Boolean))].sort((x,y)=>x.localeCompare(y)).map(n=>React.createElement('option',{key:n,value:n},n)))),
+      React.createElement('div',null,React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)',marginBottom:3}},'Month'),
+        React.createElement('div',{style:{display:'flex',gap:6}},
+          React.createElement('input',{type:'month',className:'form-control',style:{width:'auto',fontSize:12.5},value:advMonth,onChange:e=>setAdvMonth(e.target.value)}),
+          React.createElement('select',{className:'form-control',style:{width:'auto',fontSize:12.5},value:advMonthBy,onChange:e=>setAdvMonthBy(e.target.value),title:'Given in the month, or with a deduction planned / recovered in the month'},
+            React.createElement('option',{value:'given'},'Given in month'),React.createElement('option',{value:'deduction'},'Deducted in month')))),
+      React.createElement('div',{style:{flex:'1 1 200px'}},React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)',marginBottom:3}},'Search'),
+        React.createElement('input',{className:'form-control',style:{fontSize:12.5},value:advQ,onChange:e=>setAdvQ(e.target.value),placeholder:'ID, employee, reason, approved by, bank ref, amount'})),
+      (advEmp||advMonth||advQ)&&React.createElement('button',{type:'button',className:'btn btn-ghost btn-sm',onClick:()=>{setAdvEmp('');setAdvMonth('');setAdvQ('');}},'✕ Clear'),
+      (advEmp||advMonth||advQ)&&React.createElement('div',{style:{fontSize:12,color:'var(--text2)',paddingBottom:6}},
+        filtered.length+' shown · Amount ₹'+filtered.reduce((t,a)=>t+(Number(a.amount)||0),0).toLocaleString('en-IN')+' · Outstanding ₹'+filtered.filter(a=>a.status==='Active').reduce((t,a)=>t+(Number(a.outstanding)||0),0).toLocaleString('en-IN'))
+    ),
     viewMode==='list'&&React.createElement('div',{className:'card'},
       filtered.length===0
-        ?React.createElement('div',{style:{textAlign:'center',padding:32,color:'var(--text3)'}},'No advance records. Click + Request Advance or + New Advance to begin.')
+        ?React.createElement('div',{style:{textAlign:'center',padding:32,color:'var(--text3)'}},(advEmp||advMonth||advQ)?'No advances match this employee / month / search.':'No advance records. Click + Request Advance or + New Advance to begin.')
         :React.createElement('div',null,
           React.createElement('div',{style:{fontSize:11,color:'var(--text3)',marginBottom:8}},'Click a cell — or drag across several — then Ctrl/Cmd+C to copy, just like Excel.'),
           React.createElement('div',{className:'table-wrap',ref:advWrapRef},

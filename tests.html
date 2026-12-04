@@ -1024,6 +1024,16 @@
           [true,2500,[{month:'2026-11',amount:2500},{month:'2026-12',amount:2500}],undefined,'Other',false]);
       }catch(err){results.push({name:'Cash advance plan to DSE',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Advances list: search by employee, by month (given in / deducted in) and free text.
+        const L=[{id:'A1',emp:'Asha',date:'2026-10-15',amount:10000,reason:'personal reason',schedule:[{month:'2026-11',amount:5000},{month:'2026-12',amount:5000}]},
+          {id:'A2',emp:'Raza',date:'2026-09-01',amount:5000,bankRef:'8489',settled:{'2026-10':5000}},
+          {id:'A3',emp:'Asha',date:'2026-11-02',amount:2000,schedule:[{month:'2026-12',amount:2000}]}];
+        const ids=o=>L.filter(a=>advListMatch(a,o)).map(a=>a.id).join(',');
+        eq('Advances list search: employee, month given in, month deducted in (plan or recovered), text, combined',
+          [ids({}),ids({emp:'Asha'}),ids({month:'2026-10'}),ids({month:'2026-10',monthBy:'deduction'}),ids({month:'2026-12',monthBy:'deduction'}),ids({q:'8489'}),ids({q:'PERSONAL'}),ids({emp:'Asha',month:'2026-12',monthBy:'deduction'}),ids({emp:'Raza',month:'2026-11'})],
+          ['A1,A2,A3','A1,A3','A1','A2','A1,A3','A2','A1','A1,A3','']);
+      }catch(err){results.push({name:'Advances list search',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         eq('Bank: settlement date read from the narration (SETDT), invalid dates ignored',
           ['CMS_IFT CARD PMT MID-90006628 SETDT-01102026IDFC','CMS_IFT CARD PMT MID-90006628 SETDT-30092026IDFC','UPI SETTLEMENT SETDT 05/10/2026','NEFT CR XYZ','SETDT-31022026'].map(settlementDateFromNarration),
           ['01/10/2026','30/09/2026','05/10/2026','','']);
