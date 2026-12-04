@@ -911,10 +911,10 @@ function AttendanceSheet({period,salon,user}={}){
           )
         ),
         React.createElement('div',{style:{overflowX:'auto'}},
-          React.createElement('table',{style:{borderCollapse:'collapse',fontSize:11,width:'100%'}},
+          React.createElement('table',{style:{borderCollapse:'separate',borderSpacing:0,fontSize:11,width:'100%'}},
             React.createElement('thead',null,
               React.createElement('tr',null,
-                React.createElement('th',{style:{padding:'8px 12px',background:'var(--th-bg)',color:'var(--accent2)',fontSize:10,fontWeight:700,textTransform:'uppercase',whiteSpace:'nowrap',borderRight:'1px solid var(--border2)',minWidth:160}},'Name of Employee'),
+                React.createElement('th',{style:{padding:'8px 12px',background:'var(--th-bg)',color:'var(--accent2)',fontSize:10,fontWeight:700,textTransform:'uppercase',whiteSpace:'nowrap',borderRight:'1px solid var(--border2)',minWidth:160,position:'sticky',left:0,zIndex:3}},'Name of Employee'),
                 ['1. Present','2. Weekoff','3. Holiday','4. Halfday','5. Absent','6. Not Joined','7. Left','8. Not Marked'].map(h=>React.createElement('th',{key:h,style:{padding:'8px 10px',background:'var(--th-bg)',color:'var(--accent2)',fontSize:10,fontWeight:700,textAlign:'center',borderRight:'1px solid var(--border)',minWidth:96}},h)),
                 [...['Total','Working Days','Extra Days','Allowed Weekoff','Adjustment'],...(plOn?['Paid leave']:[]),'Total Days'].map(h=>React.createElement('th',{key:h,style:{padding:'8px 10px',background:'var(--bg3)',color:'var(--accent)',fontSize:10,fontWeight:700,textAlign:'center',borderLeft:h==='Total'?'2px solid var(--border2)':undefined,borderRight:'1px solid var(--border2)',minWidth:100}},h))
               )
@@ -927,7 +927,7 @@ function AttendanceSheet({period,salon,user}={}){
                 const rec=recordFor(e.id);
                 const adjRaw=rec&&rec.adjustment!==undefined?rec.adjustment:0;
                 return React.createElement('tr',{key:e.id},
-                  React.createElement('td',{style:{padding:'7px 12px',borderRight:'1px solid var(--border2)',borderBottom:'1px solid var(--border)',fontWeight:500,color:'var(--text)'}},e.name),
+                  React.createElement('td',{style:{padding:'7px 12px',borderRight:'1px solid var(--border2)',borderBottom:'1px solid var(--border)',fontWeight:500,color:'var(--text)',position:'sticky',left:0,zIndex:2,background:'var(--bg2)'}},e.name),
                   ...vals.map((v,vi)=>React.createElement('td',{key:vi,style:{padding:'7px 10px',textAlign:'center',fontWeight:600,color:colors[vi],borderRight:'1px solid var(--border)',borderBottom:'1px solid var(--border)'}},v)),
                   React.createElement('td',{style:{padding:'7px 10px',textAlign:'center',fontWeight:700,color:'var(--text)',borderLeft:'2px solid var(--border2)',borderRight:'1px solid var(--border2)',borderBottom:'1px solid var(--border)'}},s.daysInMonth),
                   React.createElement('td',{style:{padding:'7px 10px',textAlign:'center',fontWeight:700,color:'var(--accent2)',borderRight:'1px solid var(--border2)',borderBottom:'1px solid var(--border)'}},fmtDays(s.workingDays)),
