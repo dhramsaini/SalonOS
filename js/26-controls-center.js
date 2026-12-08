@@ -12,6 +12,7 @@ const CONTROL_DEFS=[
   {id:'dseBillOnce',group:'Month close',label:'Cash paid on a vendor bill from Daily Sales & Exp counts once in the P&L',hint:'A cash payment entered in Daily Sales & Exp against a vendor bill is the same expense as the bill: the P&L counts the bill and leaves that cash out of the Daily figure on the same line (e.g. Uniform Expenses). Off: lines that count both add them together as before.',def:true},
   {id:'pnlAllVendorBills',group:'Month close',label:'Every vendor bill reaches the P&L, by booking date',hint:'Marketing bills go to Marketing Expenses, Equipment to Repair & Maintenance, Housekeeping / Utilities / Other to their own P&L lines; bills count in the month of their booking date (as Vendors shows them). The P&L shows “Vendor bills vs P&L” for the month. Off: only the earlier categories, by invoice date. Final months keep their saved figures.',def:true},
   {id:'vendorMonthLock',group:'Entry checks',label:'Lock Vendors month by month',hint:'Vendors gets its own “🔒 Months”: a locked month’s bills and payments can’t be added, changed or removed; unlocking needs a Super Admin and a reason. Salary Working, Incentive Working and the Master Sheet month lock no longer lock Vendors; a Final P&L still does. Off: Vendors follow the Master Sheet month lock and a Final P&L.',def:true},
+  {id:'invoiceMonthLock',group:'Entry checks',label:'Vendor bills only in the current month (Super Admin / Accountant: any month)',hint:'Others can add a vendor bill (or move one) only with a booking date in the current month. To let someone book an earlier month: switch it off for the outlet, 👤 exempt that person, or ⏱ switch it off for a few days.',def:true},
   {id:'vpCrossDup',group:'Entry checks',label:'Same invoice no. and amount under another vendor',hint:'Saving a bill whose number and amount are already entered under a different vendor asks first — a common slip when picking the vendor.',def:true},
   {id:'vpTdsLimit',group:'Entry checks',label:'Watch TDS limits on vendor bills',hint:'Vendors lists vendors whose bills this year crossed the TDS limit (contractor ₹30,000 a bill / ₹1,00,000 a year, professional ₹50,000, commission ₹20,000, rent ₹50,000 a month) with bills that have no TDS; the invoice form warns too.',def:true},
   {id:'vpTdsSheet',group:'Entry checks',label:'Quarterly TDS sheet',hint:'Vendors → “⬇ TDS sheet”: party-wise and section-wise TDS of a quarter in Excel, for the TDS return.',def:true},
@@ -452,7 +453,7 @@ const CONTROL_AREAS=[
     ['Wrong figures',['extraZeroCheck','modeVsBilling','dseVsBilling','depositVsBank','gstMathCheck','gstLock','idChecks','wageSenseCheck','attendanceSense']],
     ['Final months',['finalFreeze']],
     ['Dates',['backdateLock','futureLock','dateSenseCheck']],
-    ['Vendor bills',['invoiceTds','vendorMonthLock','vpCrossDup','vpTdsLimit','vpTdsSheet','vpPan','vpGstInput','vpBin','vpHistory']],
+    ['Vendor bills',['invoiceTds','vendorMonthLock','invoiceMonthLock','vpCrossDup','vpTdsLimit','vpTdsSheet','vpPan','vpGstInput','vpBin','vpHistory']],
     ['Rules that stop an entry',['salaryChangeReason','negativeStockBlock','proofAboveLimit','billNeedsPo']],
     ['Overview',['dataQualityBoard']]]},
   {key:'bank',icon:'🏦',title:'Bank mapping',groups:['Bank mapping'],subs:[
@@ -490,7 +491,7 @@ const CONTROL_AREAS=[
     ['App',['roleHomeScreens','appInstallPrompt','phoneQuickAdd','geminiModelList']],
     ['Look & feel',['dmyDates','compactToolbars','todayStrip','filterChips','keyboardShortcuts','mobileLayout','calendarPolish','billPrintDesign','miniCharts','undoActions']]]}];
 // Rules that stop someone from saving, and rules that send the action for approval — shown as labels.
-const CONTROL_STOPS=new Set(['msDob','finalFreeze','advPullConfirm','ipWizard','ipChecklist','payMakerChecker','advServiceLimit','aadhaarRequired','ctlTwoPerson','ctlLocks','backdateLock','futureLock','salaryChangeReason','negativeStockBlock','proofAboveLimit','dupInvoice','billNeedsPo','gstLock','dayCloseLock','staffChangeLock','creditLimit','discountReason','staffOffBlocking','requireMarketingConsent','bankLockFinal','tallyChangeGuard','mapRoleLimits','vagueNatureReason','monthFinalRule','monthFinalNeedsMapping','collRecoNeedsMapping']);
+const CONTROL_STOPS=new Set(['msDob','finalFreeze','advPullConfirm','ipWizard','ipChecklist','payMakerChecker','advServiceLimit','aadhaarRequired','ctlTwoPerson','ctlLocks','backdateLock','futureLock','invoiceMonthLock','salaryChangeReason','negativeStockBlock','proofAboveLimit','dupInvoice','billNeedsPo','gstLock','dayCloseLock','staffChangeLock','creditLimit','discountReason','staffOffBlocking','requireMarketingConsent','bankLockFinal','tallyChangeGuard','mapRoleLimits','vagueNatureReason','monthFinalRule','monthFinalNeedsMapping','collRecoNeedsMapping']);
 const CONTROL_APPROVAL=new Set(['advWriteOff','mapApproval','mapReview','tallyNeedsReview','discountApproval','cancelApproval','poApproval','invoiceApproval','bankFileApproval','deleteApproval','vendorBankApproval']);
 // [{area, subs:[{title, defs}]}] for every switch in CONTROL_DEFS — nothing is left out.
 function controlLayout(){

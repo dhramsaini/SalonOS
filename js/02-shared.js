@@ -1287,15 +1287,17 @@ function gstSupplyNote(supply){
     :'';
 }
 function invoiceBookMonthOf(inv){const p=parseInvoiceDateFlexible((inv&&(inv.bookingDate||inv.invoiceDate))||'');return p?p.y+'-'+String(p.m).padStart(2,'0'):'';}
-// Only a Super Admin or an Accountant may add (or move) an invoice into a month other than the current one.
+// Only a Super Admin or an Accountant may add (or move) an invoice into a month other than the current one —
+// unless Controls → invoiceMonthLock is off for the outlet on screen, the person is exempted (👤) or it is off for now (⏱).
 const INVOICE_ANY_MONTH_ROLES=['Super Admin','Accountant'];
 function canBookInvoiceInMonth(ym,user){
   const u=user||currentSessionUser();
   if(u&&INVOICE_ANY_MONTH_ROLES.includes(u.role))return true;
+  if(typeof controlOn==='function'&&!controlOn('invoiceMonthLock',typeof controlCtxSid==='function'?controlCtxSid():null))return true;
   return !ym||ym===localTodayIso().slice(0,7);
 }
 function invoiceMonthBlockMessage(){
-  return 'Only a Super Admin or Accountant can add an invoice outside the current month. Use a booking date in '+new Date().toLocaleString('en-IN',{month:'long',year:'numeric'})+', or ask your Accountant.';
+  return 'Only a Super Admin or Accountant can add an invoice outside the current month. Use a booking date in '+new Date().toLocaleString('en-IN',{month:'long',year:'numeric'})+', or ask your Accountant. A Super Admin can allow it: Master Settings → Controls → Vendor bills only in the current month (switch it off for the outlet, 👤 exempt a person, or ⏱ allow it for a few days).';
 }
 // Safety net under every screen that writes vendor bills: a new (or re-dated) invoice is refused
 // when its booking month isn't allowed for this user, and nothing about an invoice booked in a

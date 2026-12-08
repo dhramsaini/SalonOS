@@ -1033,6 +1033,18 @@
           [ids({}),ids({emp:'Asha'}),ids({month:'2026-10'}),ids({month:'2026-10',monthBy:'deduction'}),ids({month:'2026-12',monthBy:'deduction'}),ids({q:'8489'}),ids({q:'PERSONAL'}),ids({emp:'Asha',month:'2026-12',monthBy:'deduction'}),ids({emp:'Raza',month:'2026-11'})],
           ['A1,A2,A3','A1,A3','A1','A2','A1,A3','A2','A1','A1,A3','']);
       }catch(err){results.push({name:'Advances list search',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      {const U0=sessionStorage.getItem('salonos_user');
+      try{
+        // Vendor bill in an earlier month: Manager refused by default; allowed when the switch is off or the person is exempted.
+        const past='2020-01',cur=localTodayIso().slice(0,7);sessionStorage.setItem('salonos_user',JSON.stringify({name:'Asha',email:'asha@x.in',role:'Manager'}));
+        const can=()=>canBookInvoiceInMonth(past);
+        saveControls({});const r1=[can(),canBookInvoiceInMonth(cur),canBookInvoiceInMonth(past,{role:'Accountant'})];
+        saveControls({invoiceMonthLock:{on:false}});const r2=can();
+        saveControls({invoiceMonthLock:{exempt:['asha@x.in']}});const r3=can();
+        saveControls({invoiceMonthLock:{exempt:['someone@x.in']}});const r4=can();saveControls({});
+        eq('Vendor bill in an earlier month: Manager refused, current month and Accountant fine; Controls switch off or person exempted allows it',[r1,r2,r3,r4],[[false,true,true],true,true,false]);
+      }catch(err){results.push({name:'Invoice month switch',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      saveControls({});if(U0)sessionStorage.setItem('salonos_user',U0);else sessionStorage.removeItem('salonos_user');}
       try{
         eq('Bank: settlement date read from the narration (SETDT), invalid dates ignored',
           ['CMS_IFT CARD PMT MID-90006628 SETDT-01102026IDFC','CMS_IFT CARD PMT MID-90006628 SETDT-30092026IDFC','UPI SETTLEMENT SETDT 05/10/2026','NEFT CR XYZ','SETDT-31022026'].map(settlementDateFromNarration),
