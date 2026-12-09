@@ -1439,6 +1439,10 @@ function DailySalesSheet({salon,period,onRequestVendorPayment,user}={}){
   // The full grid stays one tap away. Shown only on phones (CSS .show-phone / .hide-phone). ──
   const [phoneIso,setPhoneIso]=useState(()=>{const v=String(viewDate||'');return /^\d{4}-\d{2}-\d{2}$/.test(v)&&v<=todayISO?v:todayISO;});
   const [phoneGrid,setPhoneGrid]=useState(false);
+  // ⛶ Full page for the sheet (remembered on this device); Esc goes back.
+  const [dseFull,setDseFull]=useState(()=>{try{return localStorage.getItem('salonos_dse_full')==='1';}catch(e){return false;}});
+  const toggleDseFull=()=>setDseFull(v=>{const n=!v;try{localStorage.setItem('salonos_dse_full',n?'1':'0');}catch(e){}return n;});
+  useEffect(()=>{if(!dseFull)return;const k=e=>{if(e.key==='Escape'&&!document.querySelector('.modal-overlay')){setDseFull(false);try{localStorage.setItem('salonos_dse_full','0');}catch(x){}}};window.addEventListener('keydown',k);return()=>window.removeEventListener('keydown',k);},[dseFull]);
   const [phoneAllExp,setPhoneAllExp]=useState(false);
   const shiftPhoneDay=(n)=>{
     const d=new Date(phoneIso+'T00:00:00');d.setDate(d.getDate()+n);
@@ -1607,7 +1611,10 @@ function DailySalesSheet({salon,period,onRequestVendorPayment,user}={}){
     ),
 
     // Main spreadsheet
-    React.createElement('div',{className:'card'+(phoneGrid?'':' hide-phone'),style:{padding:0,overflow:'hidden'}},
+    React.createElement('div',{className:'card'+(phoneGrid?'':' hide-phone'),style:{padding:0,overflow:'hidden',...(dseFull?{position:'fixed',inset:0,zIndex:900,margin:0,borderRadius:0,display:'flex',flexDirection:'column'}:{})}},
+      React.createElement('div',{style:{display:'flex',justifyContent:'flex-end',alignItems:'center',gap:8,padding:'6px 10px',borderBottom:'1px solid var(--border)'}},
+        dseFull&&React.createElement('span',{style:{fontSize:11.5,color:'var(--text3)',marginRight:'auto'}},'Daily Sales & Exp — full page · Esc to go back'),
+        React.createElement('button',{type:'button',className:'btn btn-ghost btn-sm',title:dseFull?'Back to the normal page':'Show the sheet on the full page',onClick:toggleDseFull},dseFull?'🗗 Exit full page':'⛶ Full page')),
       // The wrap below is a bounded-height, genuinely-scrolling box (maxHeight + overflowY:'auto')
       // rather than an unbounded div that merely scrolls horizontally — this is the standard
       // "frozen header" table pattern and is what actually makes position:sticky reliable here.
@@ -1618,7 +1625,7 @@ function DailySalesSheet({salon,period,onRequestVendorPayment,user}={}){
       // Giving this div a real height limit and overflowY:'auto' makes IT the nearest scrolling
       // ancestor unambiguously, in every browser, so the sticky header now has a scrollport that
       // reliably tracks: scroll the table body, the header row stays pinned to the top of this box.
-      React.createElement('div',{style:{overflowX:'auto',overflowY:'auto',maxHeight:'calc(100vh - 340px)'},ref:dseWrapRef},
+      React.createElement('div',{style:{overflowX:'auto',overflowY:'auto',maxHeight:dseFull?'none':'calc(100vh - 340px)',...(dseFull?{flex:1,minHeight:0}:{})},ref:dseWrapRef},
         React.createElement('table',{style:{width:'100%',borderCollapse:'separate',borderSpacing:0,fontSize:12}},
           // Header row — frozen (position:sticky, top:0) so it stays visible while scrolling down
           // through what can be a very long expense-row list, same convention as the other big

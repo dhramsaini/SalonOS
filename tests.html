@@ -1005,6 +1005,19 @@
           [txt.includes('Selected month: 01/11/2026 to 30/11/2026'),txt.includes('2 of 3 days'),txt.includes('30/11/2026'),txt.includes('31/10/2026')],[true,true,true,false]);
       }catch(err){results.push({name:'Collection Reco month view',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Daily Sales and Exp: the Full page button fixes the sheet over the whole window, and back.
+        localStorage.removeItem('salonos_dse_full');
+        const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);
+        ReactDOM.flushSync(()=>root.render(React.createElement(DailySalesSheet,{salon:{id:943,name:'Full Test'},period:{fy:'2026-27',mi:7}})));
+        const btn=()=>[...host.querySelectorAll('button')].find(b=>/Full page|Exit full page/.test(b.textContent));
+        const card=()=>btn()&&btn().closest('.card');
+        const before=[!!btn(),card()&&card().style.position];
+        ReactDOM.flushSync(()=>btn().click());const on=[btn().textContent,card().style.position,localStorage.getItem('salonos_dse_full')];
+        ReactDOM.flushSync(()=>btn().click());const off=[card().style.position,localStorage.getItem('salonos_dse_full')];
+        root.unmount();host.remove();localStorage.removeItem('salonos_dse_full');
+        eq('Daily Sales and Exp: Full page button opens the sheet over the whole window and back',[before,on,off],[[true,''],['🗗 Exit full page','fixed','1'],['','0']]);
+      }catch(err){results.push({name:'Daily Sales full page',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Recording an advance needs a generated month-wise Deduction Plan that adds up to the Amount.
         const p=(a,m,s)=>advancePlanProblem(a,m,s)===''?'ok':'blocked';
         eq('Advance: Deduction Plan must be generated (no monthly deduction / no plan / plan ≠ amount are blocked)',
