@@ -569,7 +569,7 @@ function MasterSalarySheet({salon}={}){
     empToast(ids.size+' employee'+(ids.size===1?'':'s')+' marked '+status,'success');
     setBulkSelectedIds(new Set());
   };
-  const bulkDelete=()=>{
+  const bulkDelete=()=>{if((currentSessionUser()||{}).role!=='Super Admin')return;
     const ids=bulkSelectedIds;
     if(!ids.size)return;
     const removedEmps=employees.filter(e=>ids.has(e.id));
@@ -641,7 +641,7 @@ function MasterSalarySheet({salon}={}){
 
   const openEdit=(emp)=>{setForm({...BLANK,...emp});setEditMode(true);setActiveTab('personal');setShowAddModal(true);};
   const openView=(emp)=>{setViewEmp(emp);setShowViewModal(true);};
-  const openDelete=(emp)=>{setDeleteTarget(emp);setShowDeleteModal(true);};
+  const openDelete=(emp)=>{if((currentSessionUser()||{}).role!=='Super Admin')return;setDeleteTarget(emp);setShowDeleteModal(true);};
   const confirmDelete=()=>{
     const removedEmp=deleteTarget;
     const removedIndex=employees.findIndex(e=>e.id===removedEmp.id);
@@ -1048,7 +1048,8 @@ function MasterSalarySheet({salon}={}){
                 React.createElement('td',null,React.createElement('div',{style:{display:'flex',gap:4}},
                   React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>openView(e)},'View'),
                   React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>openEdit(e)},'Edit'),
-                  React.createElement('button',{className:'btn btn-ghost btn-sm',style:{color:'var(--green)'},onClick:()=>setEmployees(prev=>prev.map(x=>x.id===e.id?{...x,status:'Active'}:x))},'↩ Reactivate')
+                  React.createElement('button',{className:'btn btn-ghost btn-sm',style:{color:'var(--green)'},onClick:()=>setEmployees(prev=>prev.map(x=>x.id===e.id?{...x,status:'Active'}:x))},'↩ Reactivate'),
+                  (currentSessionUser()||{}).role==='Super Admin'&&React.createElement('button',{'aria-label':'Delete',className:'btn btn-sm',style:{background:'rgba(255,107,107,0.1)',border:'1px solid rgba(255,107,107,0.3)',color:'var(--red)',padding:'4px 8px',borderRadius:'var(--r)',cursor:'pointer',fontSize:11},onClick:()=>openDelete(e)},React.createElement(IconTrash,{size:14}))
                 ))
               )))
             )
@@ -1082,6 +1083,7 @@ function MasterSalarySheet({salon}={}){
       React.createElement('span',{style:{fontSize:12.5,fontWeight:600,color:'var(--text)'}},bulkSelectedIds.size+' selected'),
       React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>bulkSetStatus('Active')},'Mark Active'),
       React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>bulkSetStatus('Inactive')},'Mark Inactive'),
+      (currentSessionUser()||{}).role==='Super Admin'&&React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(255,107,107,0.1)',border:'1px solid rgba(255,107,107,0.3)',color:'var(--red)',padding:'5px 12px',borderRadius:'var(--r)',cursor:'pointer',fontSize:12,fontWeight:500},onClick:()=>setShowBulkDeleteConfirm(true)},'🗑 Delete Selected'),
       React.createElement('button',{className:'btn btn-ghost btn-sm',style:{marginLeft:'auto'},onClick:()=>setBulkSelectedIds(new Set())},'Clear selection')
     ),
 
@@ -1144,7 +1146,8 @@ function MasterSalarySheet({salon}={}){
                 React.createElement('td',null,
                   React.createElement('div',{style:{display:'flex',gap:4}},
                     React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>openView(e)},'View'),
-                    React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>openEdit(e)},'Edit')
+                    React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>openEdit(e)},'Edit'),
+                    (currentSessionUser()||{}).role==='Super Admin'&&React.createElement('button',{'aria-label':'Delete',className:'btn btn-sm',style:{background:'rgba(255,107,107,0.1)',border:'1px solid rgba(255,107,107,0.3)',color:'var(--red)',padding:'4px 8px',borderRadius:'var(--r)',cursor:'pointer',fontSize:11,fontWeight:500},onClick:()=>openDelete(e)},React.createElement(IconTrash,{size:14}))
                   )
                 )
               );
