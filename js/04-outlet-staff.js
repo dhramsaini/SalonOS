@@ -1048,8 +1048,7 @@ function MasterSalarySheet({salon}={}){
                 React.createElement('td',null,React.createElement('div',{style:{display:'flex',gap:4}},
                   React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>openView(e)},'View'),
                   React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>openEdit(e)},'Edit'),
-                  React.createElement('button',{className:'btn btn-ghost btn-sm',style:{color:'var(--green)'},onClick:()=>setEmployees(prev=>prev.map(x=>x.id===e.id?{...x,status:'Active'}:x))},'↩ Reactivate'),
-                  React.createElement('button',{'aria-label':'Delete',className:'btn btn-sm',style:{background:'rgba(255,107,107,0.1)',border:'1px solid rgba(255,107,107,0.3)',color:'var(--red)',padding:'4px 8px',borderRadius:'var(--r)',cursor:'pointer',fontSize:11},onClick:()=>openDelete(e)},React.createElement(IconTrash,{size:14}))
+                  React.createElement('button',{className:'btn btn-ghost btn-sm',style:{color:'var(--green)'},onClick:()=>setEmployees(prev=>prev.map(x=>x.id===e.id?{...x,status:'Active'}:x))},'↩ Reactivate')
                 ))
               )))
             )
@@ -1083,7 +1082,6 @@ function MasterSalarySheet({salon}={}){
       React.createElement('span',{style:{fontSize:12.5,fontWeight:600,color:'var(--text)'}},bulkSelectedIds.size+' selected'),
       React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>bulkSetStatus('Active')},'Mark Active'),
       React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>bulkSetStatus('Inactive')},'Mark Inactive'),
-      React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(255,107,107,0.1)',border:'1px solid rgba(255,107,107,0.3)',color:'var(--red)',padding:'5px 12px',borderRadius:'var(--r)',cursor:'pointer',fontSize:12,fontWeight:500},onClick:()=>setShowBulkDeleteConfirm(true)},'🗑 Delete Selected'),
       React.createElement('button',{className:'btn btn-ghost btn-sm',style:{marginLeft:'auto'},onClick:()=>setBulkSelectedIds(new Set())},'Clear selection')
     ),
 
@@ -1146,8 +1144,7 @@ function MasterSalarySheet({salon}={}){
                 React.createElement('td',null,
                   React.createElement('div',{style:{display:'flex',gap:4}},
                     React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>openView(e)},'View'),
-                    React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>openEdit(e)},'Edit'),
-                    React.createElement('button',{'aria-label':'Delete',className:'btn btn-sm',style:{background:'rgba(255,107,107,0.1)',border:'1px solid rgba(255,107,107,0.3)',color:'var(--red)',padding:'4px 8px',borderRadius:'var(--r)',cursor:'pointer',fontSize:11,fontWeight:500},onClick:()=>openDelete(e)},React.createElement(IconTrash,{size:14}))
+                    React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>openEdit(e)},'Edit')
                   )
                 )
               );
