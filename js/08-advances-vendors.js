@@ -987,7 +987,6 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   },[pendingVendorCategory,pendingVendorPaymentDate]);
   const [showVendorModal,setShowVendorModal]=useState(false);
   const [showVendorList,setShowVendorList]=useState(false); // 📋 Vendors list with Edit per vendor
-  const [vlQ,setVlQ]=useState('');
   const [showInvModal,setShowInvModal]=useState(false);
   const [editInvoiceId,setEditInvoiceId]=useState(null); // null = adding new, string = editing the invoice with this id
   const [showIntake,setShowIntake]=useState(false);
@@ -1030,7 +1029,6 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   },[invForm.vendorId,invForm.docNature,showInvModal,editInvoiceId]);
   const [filterVendor,setFilterVendor]=useState('');
   const [filterCat,setFilterCat]=useState(''); // Invoices & Payments: category filter (the bill's own category, else its vendor's)
-  const [vendorSearch,setVendorSearch]=useState('');
   const [outstandingSearch,setOutstandingSearch]=useState('');
   const [performaSearch,setPerformaSearch]=useState('');
   const [search,setSearch]=useState('');
@@ -1525,19 +1523,20 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const invFilters=useExcelColumnFilter(filteredInv,INV_FILTER_COLS);
   const invWrapRef=useRef(null);
   const invCellRange=useExcelCellRange(invWrapRef);
-  const VEND_FILTER_COLS=[
-    {key:'id',label:'ID',get:v=>v.id},
-    {key:'name',label:'Vendor Name',get:v=>v.name},
-    {key:'gst',label:'GST Number',get:v=>v.gst||'(blank)'},
-    {key:'cat',label:'Category',get:v=>v.cat},
-    {key:'contact',label:'Contact Person',get:v=>v.contact||'(blank)'},
-    {key:'status',label:'Status',get:v=>v.status}
-  ];
-  const vendorSearchQ=vendorSearch.trim().toLowerCase();
-  const filteredVendors=!vendorSearchQ?vendors:vendors.filter(v=>[v.name,v.gst,v.cat,v.contact,v.phone].some(f=>String(f||'').toLowerCase().includes(vendorSearchQ)));
-  const vendFilters=useExcelColumnFilter(filteredVendors,VEND_FILTER_COLS);
-  const vendWrapRef=useRef(null);
-  const vendCellRange=useExcelCellRange(vendWrapRef);
+  // Vendor lists (Master Vendor List tab, 📋 Vendors window) — columns for FilterGrid (js/77).
+  const vendorOwed=vid=>invoices.filter(i=>i.vendorId===vid&&!isPI(i)).reduce((t,i)=>t+Math.max(0,getBalance(i)),0);
+  const vendorGridColumns=full=>[
+    {key:'id',label:'Code',width:80,mono:true},
+    {key:'name',label:'Vendor Name',render:v=>React.createElement('span',{style:{fontWeight:600}},v.name)},
+    full&&{key:'address',label:'Address',render:v=>React.createElement('span',{style:{fontSize:11.5,color:'var(--text2)',maxWidth:200,display:'block',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'},title:v.address||''},v.address||'—')},
+    {key:'gst',label:'GSTIN',width:150,mono:true},
+    {key:'cat',label:'Category',width:130},
+    {key:'contact',label:'Contact Person',width:130},
+    {key:'phone',label:'Mobile',width:110,mono:true},
+    full&&{key:'terms',label:'Payment Terms',width:110},
+    {key:'status',label:'Status',width:80,render:v=>React.createElement('span',{className:'badge '+(v.status==='Active'?'badge-green':'badge-gray')},v.status||'—')},
+    {key:'owed',label:'Outstanding',width:110,align:'right',get:v=>String(Math.round(vendorOwed(v.id))),render:v=>rupee(vendorOwed(v.id))}
+  ].filter(Boolean);
   const outstandingInvBase=invoices.filter(inv=>!isPI(inv)&&getBalance(inv)>0);
   const outQ=outstandingSearch.trim().toLowerCase();
   const outstandingShown=!outQ?outstandingInvBase:outstandingInvBase.filter(inv=>[getVendorName(inv.vendorId),inv.invoiceNo].some(f=>String(f||'').toLowerCase().includes(outQ)));
@@ -1586,7 +1585,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
         React.createElement('button',{className:'btn btn-ghost btn-sm',style:{color:'var(--blue)',borderColor:'rgba(74,158,255,0.4)'},onClick:()=>{setInvForm(BLANK_INV);setEditInvoiceId(null);setIntakeInitial(null);setShowIntake(true);}},'+ Add Invoice'),
         (waNew>0||waInboxLoad(salonId).length>0)&&React.createElement('button',{className:'btn btn-ghost btn-sm',style:{color:waNew?'var(--green)':'var(--text2)'},onClick:()=>setShowWaInbox(true)},'📥 WhatsApp bills'+(waNew?' ('+waNew+')':'')),
         React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(76,175,125,0.15)',border:'1px solid rgba(76,175,125,0.45)',color:'var(--green)',fontWeight:600},title:'One payment against several bills of the same vendor',onClick:()=>setShowMultiPay('pick')},'💳 Pay Vendor'),
-        React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>{setVlQ('');setShowVendorList(true);}},'📋 Vendors ('+vendors.length+') — view / edit'),
+        React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>setShowVendorList(true)},'📋 Vendors ('+vendors.length+') — view / edit'),
         React.createElement('button',{className:'btn btn-primary btn-sm',onClick:()=>{setVForm(BLANK_V);setEditVendor(null);setShowVendorModal(true);}},'+ Add Vendor')
       )
     ),
@@ -1607,32 +1606,14 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     // ── 📋 Vendors list — every vendor with its details and an Edit button (the edit window opens on
     // top; the list stays open and shows the change after saving). ──
     showVendorList&&React.createElement('div',{className:'modal-overlay',onClick:()=>setShowVendorList(false)},
-      React.createElement('div',{className:'modal',style:{width:980,maxWidth:'96vw'},onClick:e=>e.stopPropagation()},
+      React.createElement('div',{className:'modal',style:{width:1200,maxWidth:'96vw'},onClick:e=>e.stopPropagation()},
         React.createElement('div',{className:'modal-title',style:{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10}},
           React.createElement('span',null,'Vendors ('+vendors.length+')'),
           React.createElement('button',{className:'btn btn-primary btn-sm',onClick:()=>{setVForm(BLANK_V);setEditVendor(null);setShowVendorModal(true);}},'+ Add Vendor')),
-        React.createElement('input',{className:'form-control',autoFocus:true,placeholder:'Search name, GSTIN, mobile, category…',value:vlQ,onChange:e=>setVlQ(e.target.value),style:{marginBottom:10}}),
-        (()=>{
-          const q=vlQ.trim().toLowerCase();
-          const list=[...vendors].filter(v=>!q||[v.name,v.id,v.gst,v.phone,v.contact,v.cat].some(x=>String(x||'').toLowerCase().includes(q)))
-            .sort((a,b)=>String(a.name).localeCompare(String(b.name)));
-          const owed=vid=>invoices.filter(i=>i.vendorId===vid&&!isPI(i)).reduce((t,i)=>t+Math.max(0,getBalance(i)),0);
-          return React.createElement('div',{className:'table-wrap',style:{maxHeight:'60vh',overflowY:'auto'}},
-            React.createElement('table',null,
-              React.createElement('thead',null,React.createElement('tr',null,['ID','Vendor Name','GSTIN','Category','Contact','Mobile','Status','Outstanding',''].map(c=>React.createElement('th',{key:c,style:{position:'sticky',top:0}},c)))),
-              React.createElement('tbody',null,list.length===0
-                ?React.createElement('tr',null,React.createElement('td',{colSpan:9,style:{textAlign:'center',padding:20,color:'var(--text3)'}},'No vendors match.'))
-                :list.map(v=>React.createElement('tr',{key:v.id},
-                  React.createElement('td',{style:{fontFamily:'monospace',fontSize:11}},v.id),
-                  React.createElement('td',{style:{fontWeight:600}},v.name),
-                  React.createElement('td',{style:{fontFamily:'monospace',fontSize:11}},v.gst||'—'),
-                  React.createElement('td',null,v.cat||'—'),
-                  React.createElement('td',null,v.contact||'—'),
-                  React.createElement('td',{style:{fontFamily:'monospace',fontSize:12}},v.phone||'—'),
-                  React.createElement('td',null,React.createElement('span',{className:'badge '+(v.status==='Active'?'badge-green':'badge-gray')},v.status||'—')),
-                  React.createElement('td',{style:{textAlign:'right'}},rupee(owed(v.id))),
-                  React.createElement('td',null,React.createElement('div',{style:{display:'flex',gap:6}},owed(v.id)>0.5&&React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(76,175,125,0.15)',border:'1px solid rgba(76,175,125,0.45)',color:'var(--green)'},title:'One payment against the pending bills of this vendor',onClick:()=>{setShowVendorList(false);setShowMultiPay(v.id);}},'💳 Pay'),React.createElement('button',{className:'btn btn-primary btn-sm',onClick:()=>openEditVendor(v)},'✏ Edit'),React.createElement('button',{className:'btn btn-sm',title:'Delete this vendor',style:{background:'rgba(255,107,107,0.1)',border:'1px solid rgba(255,107,107,0.35)',color:'var(--red)'},onClick:()=>deleteVendor(v.id)},'🗑 Delete'))))))));
-        })(),
+        React.createElement(FilterGrid,{rows:[...vendors].sort((a,b)=>String(a.name).localeCompare(String(b.name))),rowKey:v=>v.id,countIn:'name',
+          emptyText:'No vendors yet.',onRowOpen:openEditVendor,maxHeight:'60vh',columns:vendorGridColumns(false),
+          actions:v=>React.createElement('div',{style:{display:'flex',gap:6}},vendorOwed(v.id)>0.5&&React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(76,175,125,0.15)',border:'1px solid rgba(76,175,125,0.45)',color:'var(--green)'},title:'One payment against the pending bills of this vendor',onClick:()=>{setShowVendorList(false);setShowMultiPay(v.id);}},'💳 Pay'),React.createElement('button',{className:'btn btn-primary btn-sm',onClick:()=>openEditVendor(v)},'✏ Edit'),React.createElement('button',{className:'btn btn-sm',title:'Delete this vendor',style:{background:'rgba(255,107,107,0.1)',border:'1px solid rgba(255,107,107,0.35)',color:'var(--red)'},onClick:()=>deleteVendor(v.id)},'🗑 Delete')),
+          footer:shown=>'Total outstanding of the vendors shown: '+rupee(shown.reduce((t,v)=>t+vendorOwed(v.id),0))}),
         React.createElement('div',{style:{display:'flex',justifyContent:'flex-end',marginTop:12}},
           React.createElement('button',{className:'btn btn-ghost',onClick:()=>setShowVendorList(false)},'Close')))),
 
@@ -1652,53 +1633,15 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     // ══════════════════════════════════
     // TAB 1 — MASTER VENDOR LIST
     // ══════════════════════════════════
-    tab==='master'&&React.createElement('div',null,
-      React.createElement('div',{style:{display:'flex',alignItems:'center',gap:8,background:'var(--bg3)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:'6px 12px',marginBottom:14,maxWidth:360}},
-        React.createElement('span',{style:{color:'var(--text3)'}},React.createElement(IconSearch,{size:13})),
-        React.createElement('input',{style:{background:'none',border:'none',outline:'none',color:'var(--text)',fontFamily:'var(--font)',fontSize:13,flex:1},placeholder:'Search vendor, GST, category or contact…',value:vendorSearch,onChange:e=>setVendorSearch(e.target.value)})
-      ),
-      React.createElement('div',{className:'card'},
-      React.createElement('div',{style:{fontSize:11,color:'var(--text3)',margin:'0 0 8px'}},'Click a cell — or drag across several — then Ctrl/Cmd+C to copy, just like Excel.'),
-      React.createElement('div',{className:'table-wrap',ref:vendWrapRef},
-        React.createElement('table',null,
-          React.createElement('thead',null,React.createElement('tr',null,
-            vendFilters.TH(VEND_FILTER_COLS[0]),vendFilters.TH(VEND_FILTER_COLS[1]),
-            React.createElement('th',{key:'address'},'Address'),
-            vendFilters.TH(VEND_FILTER_COLS[2]),vendFilters.TH(VEND_FILTER_COLS[3]),vendFilters.TH(VEND_FILTER_COLS[4]),
-            React.createElement('th',{key:'phone'},'Mobile No.'),React.createElement('th',{key:'terms'},'Payment Terms'),
-            vendFilters.TH(VEND_FILTER_COLS[5]),
-            React.createElement('th',{key:'actions'},'Actions')
-          )),
-          vendFilters.filteredRows.length===0
-            ?React.createElement('tbody',null,React.createElement('tr',null,React.createElement('td',{colSpan:10,style:{textAlign:'center',padding:32,color:'var(--text3)'}},vendors.length===0?'No vendors yet. Click + Add Vendor to begin.':'No vendors match your search.')))
-            :React.createElement('tbody',null,vendFilters.filteredRows.map((v,i)=>{
-              const sel=(c)=>vendCellRange.isSelected(i,c)?'rgba(47,95,224,0.12)':undefined;
-              return React.createElement('tr',{key:v.id},
-                React.createElement('td',{'data-xr':i,'data-xc':0,style:{background:sel(0)}},React.createElement('span',{style:{fontFamily:'monospace',fontSize:11,color:'var(--teal)'}},v.id)),
-                React.createElement('td',{'data-xr':i,'data-xc':1,style:{background:sel(1)}},
-                  React.createElement('div',{style:{fontWeight:500,color:'var(--accent)',whiteSpace:'nowrap',cursor:'pointer',textDecoration:'underline dotted'},title:'Click to edit this vendor',onClick:()=>openEditVendor(v)},v.name+' ✏'),
-                  React.createElement('span',{className:`badge ${CAT_COLORS[v.cat]||'badge-gray'}`,style:{marginTop:4}},v.cat)
-                ),
-                React.createElement('td',{'data-xr':i,'data-xc':2,style:{background:sel(2)}},React.createElement('span',{style:{fontSize:11,color:'var(--text2)',maxWidth:180,display:'block',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}},v.address||'—')),
-                React.createElement('td',{'data-xr':i,'data-xc':3,style:{background:sel(3)}},React.createElement('span',{style:{fontFamily:'monospace',fontSize:11,color:'var(--text2)'}},v.gst||'—')),
-                React.createElement('td',{'data-xr':i,'data-xc':4,style:{background:sel(4)}},React.createElement('span',{className:`badge ${CAT_COLORS[v.cat]||'badge-gray'}`},v.cat)),
-                React.createElement('td',{'data-xr':i,'data-xc':5,style:{background:sel(5)}},React.createElement('span',{style:{fontWeight:500,color:'var(--text)'}},v.contact||'—')),
-                React.createElement('td',{'data-xr':i,'data-xc':6,style:{background:sel(6)}},React.createElement('span',{style:{fontFamily:'monospace',fontSize:12}},v.phone||'—')),
-                React.createElement('td',{'data-xr':i,'data-xc':7,style:{background:sel(7)}},v.terms),
-                React.createElement('td',{'data-xr':i,'data-xc':8,style:{background:sel(8)}},React.createElement('span',{className:`badge ${v.status==='Active'?'badge-green':'badge-gray'}`},v.status)),
-                React.createElement('td',null,
-                  React.createElement('div',{style:{display:'flex',gap:4}},
-                    React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>openEditVendor(v)},'Edit'),
-                    React.createElement('button',{'aria-label':'Delete',className:'btn btn-sm',style:{background:'rgba(255,107,107,0.1)',border:'1px solid rgba(255,107,107,0.3)',color:'var(--red)',padding:'4px 8px',borderRadius:'var(--r)',cursor:'pointer',fontSize:11},onClick:()=>deleteVendor(v.id)},React.createElement(IconTrash,{size:14}))
-                  )
-                )
-              );
-            }))
-        )
-      ),
-      vendFilters.Portal(),
-      vendCellRange.Toolbar()
-      )
+    tab==='master'&&React.createElement('div',{className:'card'},
+      React.createElement('div',{style:{fontSize:11,color:'var(--text3)',margin:'0 0 8px'}},'Type in the boxes under the headings to filter. Double-click a vendor to edit it. Click a cell — or drag across several — then Ctrl/Cmd+C to copy, just like Excel.'),
+      React.createElement(FilterGrid,{rows:[...vendors].sort((a,b)=>String(a.name).localeCompare(String(b.name))),rowKey:v=>v.id,countIn:'name',
+        emptyText:'No vendors yet. Click + Add Vendor to begin.',onRowOpen:openEditVendor,maxHeight:'68vh',
+        columns:vendorGridColumns(true),
+        actions:v=>React.createElement('div',{style:{display:'flex',gap:4}},
+          React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>openEditVendor(v)},'Edit'),
+          React.createElement('button',{'aria-label':'Delete',className:'btn btn-sm',style:{background:'rgba(255,107,107,0.1)',border:'1px solid rgba(255,107,107,0.3)',color:'var(--red)',padding:'4px 8px',borderRadius:'var(--r)',cursor:'pointer',fontSize:11},onClick:()=>deleteVendor(v.id)},React.createElement(IconTrash,{size:14}))),
+        footer:shown=>'Total outstanding of the vendors shown: '+rupee(shown.reduce((t,v)=>t+vendorOwed(v.id),0))})
     ),
 
     // ══════════════════════════════════
@@ -3108,7 +3051,6 @@ function VendorManagerModal({salon,vendors,setVendors,invoices,recurring,onClose
   const h=React.createElement;
   const salonId=salon&&salon.id;
   const BLANK={id:'',name:'',address:'',gst:'',cat:defaultVendorCategoryFor(salonId),contact:'',phone:'',terms:'30 days',status:'Active',bankName:'',accountHolder:'',accountNo:'',ifsc:'',email:'',tdsApplicable:false,tdsSection:'',tdsRate:''};
-  const [q,setQ]=useState('');
   const [form,setForm]=useState(null); // null = list; object = add / edit form
   const [editId,setEditId]=useState(null);
   const fc=k=>e=>setForm(f=>({...f,[k]:e.target.value}));
@@ -3150,25 +3092,28 @@ function VendorManagerModal({salon,vendors,setVendors,invoices,recurring,onClose
   const FG=(label,el,w)=>h('div',{className:'form-group'},h('label',null,label),el,w||null);
   const inp=(k,ph,extra)=>h('input',{className:'form-control',value:form[k]||'',onChange:fc(k),placeholder:ph||'',...(extra||{})});
   const cats=withBizCategories(['Purchase of Cosmetic','Housekeeping','Equipment','Utilities','Rent','DG Rent','Drycleaning Expenses','Professional Fee','Staff Room Rent','Royalty','Electricity Expenses','Water Expenses','Uniform Expenses','Telephone & Internet Expenses','Maintenance Expenses','Marketing','Fixed Assets','Other'],salonId);
-  const list=[...vendors].filter(v=>{const s=q.trim().toLowerCase();return !s||[v.name,v.id,v.gst,v.phone,v.contact,v.cat].some(x=>String(x||'').toLowerCase().includes(s));}).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+  const list=[...vendors].sort((a,b)=>String(a.name).localeCompare(String(b.name)));
   return h('div',{className:'modal-overlay',onClick:onClose},
-    h('div',{className:'modal',style:{width:form?680:980,maxWidth:'96vw'},onClick:e=>e.stopPropagation()},
+    h('div',{className:'modal',style:{width:form?680:1200,maxWidth:'96vw'},onClick:e=>e.stopPropagation()},
       !form?h(React.Fragment,null,
         h('div',{className:'modal-title',style:{display:'flex',justifyContent:'space-between',alignItems:'center'}},h('span',null,'Vendors ('+vendors.length+')'),
           h('button',{className:'btn btn-primary btn-sm',onClick:()=>{setForm({...BLANK});setEditId(null);}},'+ Add Vendor')),
         h('div',{style:{fontSize:11.5,color:'var(--text3)',marginBottom:8}},'Same vendor list as the Vendors tab — anything added, edited or deleted here shows there too.'),
-        h('input',{className:'form-control',autoFocus:true,placeholder:'Search name, GSTIN, mobile, category…',value:q,onChange:e=>setQ(e.target.value),style:{marginBottom:10}}),
-        h('div',{className:'table-wrap',style:{maxHeight:'60vh',overflowY:'auto'}},h('table',null,
-          h('thead',null,h('tr',null,['ID','Vendor Name','GSTIN','Category','Mobile','Bank','Status','Outstanding',''].map(c=>h('th',{key:c,style:{position:'sticky',top:0}},c)))),
-          h('tbody',null,list.length===0?h('tr',null,h('td',{colSpan:9,style:{textAlign:'center',padding:20,color:'var(--text3)'}},'No vendors match.')):
-            list.map(v=>h('tr',{key:v.id},
-              h('td',{style:{fontFamily:'monospace',fontSize:11}},v.id),h('td',{style:{fontWeight:600}},v.name),h('td',{style:{fontFamily:'monospace',fontSize:11}},v.gst||'—'),
-              h('td',null,v.cat||'—'),h('td',{style:{fontFamily:'monospace',fontSize:12}},v.phone||'—'),h('td',{style:{fontSize:12}},v.bankName?(v.bankName+(v.accountNo?' ··'+String(v.accountNo).slice(-4):'')):'—'),
-              h('td',null,h('span',{className:'badge '+(v.status==='Active'?'badge-green':'badge-gray')},v.status||'—')),
-              h('td',{style:{textAlign:'right'}},'₹'+Math.round(owed(v.id)).toLocaleString('en-IN')),
-              h('td',null,h('div',{style:{display:'flex',gap:6}},
-                h('button',{className:'btn btn-primary btn-sm',onClick:()=>{setForm({...BLANK,...v});setEditId(v.id);}},'✏ Edit'),
-                h('button',{className:'btn btn-sm',style:{background:'rgba(255,107,107,0.1)',border:'1px solid rgba(255,107,107,0.35)',color:'var(--red)'},onClick:()=>del(v)},'🗑 Delete')))))))),
+        h(FilterGrid,{rows:list,rowKey:v=>v.id,countIn:'name',emptyText:'No vendors yet.',maxHeight:'60vh',
+          onRowOpen:v=>{setForm({...BLANK,...v});setEditId(v.id);},
+          columns:[
+            {key:'id',label:'Code',width:80,mono:true},
+            {key:'name',label:'Vendor Name',render:v=>h('span',{style:{fontWeight:600}},v.name)},
+            {key:'gst',label:'GSTIN',width:150,mono:true},
+            {key:'cat',label:'Category',width:130},
+            {key:'phone',label:'Mobile',width:110,mono:true},
+            {key:'bank',label:'Bank',width:130,get:v=>v.bankName?(v.bankName+(v.accountNo?' ··'+String(v.accountNo).slice(-4):'')):''},
+            {key:'status',label:'Status',width:80,render:v=>h('span',{className:'badge '+(v.status==='Active'?'badge-green':'badge-gray')},v.status||'—')},
+            {key:'owed',label:'Outstanding',width:110,align:'right',get:v=>String(Math.round(owed(v.id))),render:v=>'₹'+Math.round(owed(v.id)).toLocaleString('en-IN')}],
+          actions:v=>h('div',{style:{display:'flex',gap:6}},
+            h('button',{className:'btn btn-primary btn-sm',onClick:()=>{setForm({...BLANK,...v});setEditId(v.id);}},'✏ Edit'),
+            h('button',{className:'btn btn-sm',style:{background:'rgba(255,107,107,0.1)',border:'1px solid rgba(255,107,107,0.35)',color:'var(--red)'},onClick:()=>del(v)},'🗑 Delete')),
+          footer:shown=>'Total outstanding of the vendors shown: ₹'+Math.round(shown.reduce((t,v)=>t+owed(v.id),0)).toLocaleString('en-IN')}),
         h('div',{style:{display:'flex',justifyContent:'flex-end',marginTop:12}},h('button',{className:'btn btn-ghost',onClick:onClose},'Close')))
       :h(React.Fragment,null,
         h('div',{className:'modal-title'},editId?'Edit Vendor — '+(vendors.find(v=>v.id===editId)||{}).name:'Add New Vendor'),
