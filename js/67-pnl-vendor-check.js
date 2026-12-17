@@ -12,19 +12,28 @@ function pvcLineMap(sid){
   (typeof PL_OPEX_LINES!=='undefined'?PL_OPEX_LINES:[]).filter(l=>(!l.biz||l.biz===bizKeyOf(sid))&&l.alsoVendorCat&&!(l.newMap&&!pnlAllBillsOn(sid))).forEach(l=>{m[l.alsoVendorCat]={name:l.name,line:l};});
   return m;
 }
+// One bill: is it in the P&L, on which line and month — or why not. Shared by the P&L check below and
+// the Vendors → Invoices “P&L” column, so the two always agree. ctx (optional) caches the lookups.
+const PVC_MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function pvcCtx(sid){return{vendors:loadVendors(sid)||[],map:pvcLineMap(sid),counted:typeof plRecurringCountedIds==="function"?plRecurringCountedIds(sid):new Set()};}
+function pvcInvoiceStatus(sid,i,ctx){
+  ctx=ctx||pvcCtx(sid);
+  const v=ctx.vendors.find(x=>x.id===i.vendorId);const cat=i.category||(v?v.cat:"")||"";const hit=ctx.map[cat];
+  const iso=String(plBillIso(sid,i)||"");const ym=iso.slice(0,7);
+  const mon=/^\d{4}-\d{2}$/.test(ym)?PVC_MON[Number(ym.slice(5))-1]+" "+ym.slice(0,4):"";
+  if(i.docNature==="Performa Invoice")return{kind:"pi",ok:true,cat,ym:"",short:"— Not in P&L",where:"Proforma invoice — not an expense; the P&L counts the Tax Invoice booked against it"};
+  if(!ym)return{kind:"out",ok:false,cat,ym:"",short:"✗ No date",where:"⚠ No invoice / booking date, so no P&L month can be found"};
+  const split=typeof billSplitMonths==="function"&&billSplitMonths(i.periodFrom,i.periodTo);const sp=split&&split.months>1?" · split over "+split.months+" months":"";
+  if(cat==="Fixed Assets")return{kind:"asset",ok:true,cat,ym,short:"◐ Fixed asset",where:"Fixed asset register (depreciation, not an expense line) — "+mon};
+  if(!hit)return{kind:"out",ok:false,cat,ym,short:"✗ Not in P&L",where:"⚠ Not in the P&L — category “"+(cat||"none")+"” has no P&L line"};
+  if(hit.line&&hit.line.newMap&&!hit.line.vendorSplitRecurring&&i.recurringId&&ctx.counted.has(i.recurringId))return{kind:"recurring",ok:true,cat,ym,short:"◐ Via recurring · "+mon,where:"Covered by its Recurring Expense estimate (not added again) — "+mon+" P&L"};
+  return{kind:"in",ok:true,cat,ym,short:"✓ In P&L · "+mon,where:hit.name+(hit.line&&hit.line.vendorWinsOverRecurring?" (replaces the recurring estimate)":"")+sp,line:hit.name,mon};
+}
 function pvcRows(sid,year,month){
-  const ym=year+'-'+String(month+1).padStart(2,'0');const vendors=loadVendors(sid)||[];const map=pvcLineMap(sid);
-  const counted=typeof plRecurringCountedIds==='function'?plRecurringCountedIds(sid):new Set();
-  return(loadVendorInvoices(sid)||[]).filter(i=>i&&i.docNature!=='Performa Invoice'&&String(plBillIso(sid,i)||'').slice(0,7)===ym).map(i=>{
-    const v=vendors.find(x=>x.id===i.vendorId);const cat=i.category||(v?v.cat:'')||'';const hit=map[cat];
-    const split=typeof billSplitMonths==='function'&&billSplitMonths(i.periodFrom,i.periodTo);
-    let where,ok=true;
-    if(cat==='Fixed Assets')where='Fixed asset register (depreciation, not an expense line)';
-    else if(!hit){where='⚠ Not in the P&L — category “'+(cat||'none')+'” has no P&L line';ok=false;}
-    else if(hit.line&&hit.line.newMap&&!hit.line.vendorSplitRecurring&&i.recurringId&&counted.has(i.recurringId))where='Covered by its Recurring Expense estimate (not added again)';
-    else where=hit.name+(hit.line&&hit.line.vendorWinsOverRecurring?' (replaces the recurring estimate)':'');
-    if(split&&split.months>1)where+=' · split over '+split.months+' months';
-    return{id:i.id,vendor:v?v.name:'(vendor deleted)',no:i.invoiceNo||'—',date:i.bookingDate||i.invoiceDate||'',cat,amount:Number(i.amount)||0,where,ok};
+  const ym=year+"-"+String(month+1).padStart(2,"0");const ctx=pvcCtx(sid);
+  return(loadVendorInvoices(sid)||[]).filter(i=>i&&i.docNature!=="Performa Invoice"&&String(plBillIso(sid,i)||"").slice(0,7)===ym).map(i=>{
+    const s=pvcInvoiceStatus(sid,i,ctx);const v=ctx.vendors.find(x=>x.id===i.vendorId);
+    return{id:i.id,vendor:v?v.name:"(vendor deleted)",no:i.invoiceNo||"—",date:i.bookingDate||i.invoiceDate||"",cat:s.cat,amount:Number(i.amount)||0,where:s.where,ok:s.ok};
   });
 }
 function PnlVendorBillCheck({salon,period,onNavTab}){

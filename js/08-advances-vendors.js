@@ -1512,13 +1512,20 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     const matchS=!search||getVendorName(inv.vendorId).toLowerCase().includes(search.toLowerCase())||inv.invoiceNo.toLowerCase().includes(search.toLowerCase());
     return matchV&&matchC&&matchS;
   });
+  // Category (the bill's own, else its vendor's) and whether / where the bill reaches the P&L (js/67).
+  const invCategoryOf=inv=>inv.category||((vendors.find(v=>v.id===inv.vendorId)||{}).cat)||'';
+  const invPvcCtx=typeof pvcCtx==='function'&&salonId!=null?pvcCtx(salonId):null;const invPnlMemo=new Map();
+  const invPnlStatus=inv=>{if(!invPvcCtx)return null;if(!invPnlMemo.has(inv.id))invPnlMemo.set(inv.id,pvcInvoiceStatus(salonId,inv,invPvcCtx));return invPnlMemo.get(inv.id);};
+  const PNL_MARK={in:{c:'var(--green)',bg:'rgba(76,175,125,0.13)'},recurring:{c:'var(--teal)',bg:'rgba(43,170,170,0.12)'},asset:{c:'var(--blue)',bg:'rgba(47,95,224,0.10)'},pi:{c:'var(--text3)',bg:'rgba(128,128,128,0.10)'},out:{c:'var(--red)',bg:'rgba(224,82,82,0.12)'}};
   const INV_FILTER_COLS=[
     {key:'invoiceNo',label:'Invoice No',get:inv=>inv.invoiceNo||'(blank)'},
     {key:'docNature',label:'Doc Nature',get:inv=>inv.docNature||'Tax Invoice'},
     {key:'vendor',label:'Vendor',get:inv=>getVendorName(inv.vendorId)},
     {key:'invoiceDate',label:'Invoice Date',get:inv=>inv.invoiceDate||'(blank)'},
     {key:'dueDate',label:'Due Date',get:inv=>isPI(inv)?'—':(inv.dueDate||'(blank)')},
-    {key:'amount',label:'Invoice Amt',get:inv=>rupee(Number(inv.amount))}
+    {key:'amount',label:'Invoice Amt',get:inv=>rupee(Number(inv.amount))},
+    {key:'cat',label:'Category',get:inv=>invCategoryOf(inv)||'(blank)'},
+    {key:'pnl',label:'P&L',get:inv=>{const s=invPnlStatus(inv);return s?s.short:'—';}}
   ];
   const invFilters=useExcelColumnFilter(filteredInv,INV_FILTER_COLS);
   const invWrapRef=useRef(null);
@@ -1694,13 +1701,13 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                 invFilters.filteredRows.length>0&&React.createElement('input',{type:'checkbox',
                   checked:invFilters.filteredRows.every(inv=>bulkSelectedIds.has(inv.id)),
                   onChange:e=>setBulkSelectedIds(e.target.checked?new Set(invFilters.filteredRows.map(r=>r.id)):new Set())})),
-              invFilters.TH(INV_FILTER_COLS[0]),invFilters.TH(INV_FILTER_COLS[1]),invFilters.TH(INV_FILTER_COLS[2]),
+              invFilters.TH(INV_FILTER_COLS[0]),invFilters.TH(INV_FILTER_COLS[1]),invFilters.TH(INV_FILTER_COLS[2]),invFilters.TH(INV_FILTER_COLS[6]),
               React.createElement('th',{key:'desc'},'Description'),
-              invFilters.TH(INV_FILTER_COLS[3]),invFilters.TH(INV_FILTER_COLS[4]),invFilters.TH(INV_FILTER_COLS[5]),
+              invFilters.TH(INV_FILTER_COLS[3]),invFilters.TH(INV_FILTER_COLS[4]),invFilters.TH(INV_FILTER_COLS[5]),invFilters.TH(INV_FILTER_COLS[7]),
               React.createElement('th',{key:'paid'},'Total Paid'),React.createElement('th',{key:'bal'},'Balance'),React.createElement('th',{key:'attach'},'Attach'),React.createElement('th',{key:'status'},'Status'),React.createElement('th',{key:'actions'},'Actions')
             )),
             invFilters.filteredRows.length===0
-              ?React.createElement('tbody',null,React.createElement('tr',null,React.createElement('td',{colSpan:13,style:{padding:0}},(()=>{
+              ?React.createElement('tbody',null,React.createElement('tr',null,React.createElement('td',{colSpan:15,style:{padding:0}},(()=>{
                 const on=[filterVendor&&'vendor: '+getVendorName(filterVendor),filterCat&&'category: '+filterCat,search&&'search: “'+search+'”',invView!=='all'&&'showing: '+({month:'invoices of '+viewMonthLabel,pending:'pending — all months',pendingMonth:'pending — '+viewMonthLabel}[invView]||invView),invFilters.hasActiveFilters&&'column filters'].filter(Boolean);
                 return typeof PresEmpty==='function'?React.createElement(PresEmpty,{icon:'🧾',title:on.length?'No bills match these filters':'No bills yet',text:on.length?'Filters on — '+on.join(' · '):'Add the first bill with “+ Add Invoice”.',
                   actionLabel:on.length?'Clear all filters':null,onAction:()=>{setFilterVendor('');setFilterCat('');setSearch('');setInvView('all');if(invFilters.clearAll)invFilters.clearAll();}}):'No invoices found.';})())))
@@ -1729,10 +1736,15 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                     React.createElement('div',{style:{fontWeight:500,color:'var(--text)',whiteSpace:'nowrap',fontSize:12}},getVendorName(inv.vendorId)),
                     React.createElement('div',{style:{fontSize:10,color:'var(--text3)'}},inv.vendorId)
                   ),
-                  React.createElement('td',{'data-xr':i,'data-xc':3,style:{background:sel(3)}},React.createElement('span',{style:{fontSize:12,color:'var(--text2)'}},inv.desc||'—')),
-                  React.createElement('td',{'data-xr':i,'data-xc':4,style:{background:sel(4)}},React.createElement('span',{style:{fontSize:12}},inv.invoiceDate||'—')),
-                  React.createElement('td',{'data-xr':i,'data-xc':5,style:{background:sel(5)}},React.createElement('span',{style:{fontSize:12,color:overdue&&!cleared?'var(--red)':cleared?'var(--text3)':'var(--text)'}},pi?'—':(inv.dueDate||'—'))),
-                  React.createElement('td',{'data-xr':i,'data-xc':6,style:{background:sel(6)}},React.createElement('span',{style:{fontWeight:600,color:'var(--text)'}},rupee(Number(inv.amount)))),
+                  React.createElement('td',{'data-xr':i,'data-xc':3,style:{background:sel(3)}},invCategoryOf(inv)?React.createElement('span',{className:'badge '+(CAT_COLORS[invCategoryOf(inv)]||'badge-gray'),style:{whiteSpace:'nowrap'}},invCategoryOf(inv)):React.createElement('span',{style:{color:'var(--red)',fontSize:11.5}},'No category')),
+                  React.createElement('td',{'data-xr':i,'data-xc':4,style:{background:sel(4)}},React.createElement('span',{style:{fontSize:12,color:'var(--text2)'}},inv.desc||'—')),
+                  React.createElement('td',{'data-xr':i,'data-xc':5,style:{background:sel(5)}},React.createElement('span',{style:{fontSize:12}},inv.invoiceDate||'—')),
+                  React.createElement('td',{'data-xr':i,'data-xc':6,style:{background:sel(6)}},React.createElement('span',{style:{fontSize:12,color:overdue&&!cleared?'var(--red)':cleared?'var(--text3)':'var(--text)'}},pi?'—':(inv.dueDate||'—'))),
+                  React.createElement('td',{'data-xr':i,'data-xc':7,style:{background:sel(7)}},React.createElement('span',{style:{fontWeight:600,color:'var(--text)'}},rupee(Number(inv.amount)))),
+                  // P&L mark — in the P&L (line + month), counted differently (fixed asset, recurring estimate), or not, with why
+                  React.createElement('td',{'data-xr':i,'data-xc':8,style:{background:sel(8)}},(()=>{const s=invPnlStatus(inv);if(!s)return '—';const k=PNL_MARK[s.kind]||PNL_MARK.pi;
+                    return React.createElement('div',{title:s.where},React.createElement('span',{style:{display:'inline-block',padding:'2px 8px',borderRadius:10,fontSize:11.5,fontWeight:600,whiteSpace:'nowrap',color:k.c,background:k.bg}},s.short),
+                      React.createElement('div',{style:{fontSize:10.5,color:s.ok?'var(--text3)':'var(--red)',marginTop:3,maxWidth:230,whiteSpace:'normal',lineHeight:1.35}},s.where.replace(/^⚠ Not in the P&L — /,'')));})()),
                   // Paid amount with dates — not applicable to a PI, since payment happens on the Tax Invoice booked against it
                   React.createElement('td',null,
                     pi?React.createElement('span',{style:{color:'var(--text3)',fontSize:12}},'N/A — see linked Tax Invoice')
