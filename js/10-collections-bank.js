@@ -998,10 +998,14 @@ function CollectionReco({salon,onNavTab,period}={}){
         if(n0!==imported.length)periodNote=' · '+(n0-imported.length)+' row'+(n0-imported.length===1?'':'s')+' outside '+opts.from.split('-').reverse().join('/')+'–'+opts.to.split('-').reverse().join('/')+' left out';
       }
       if(!imported.length)throw new Error('No day rows'+(opts&&opts.from?' for '+opts.from.split('-').reverse().join('/')+'–'+opts.to.split('-').reverse().join('/'):'')+' in this file — check the report’s dates and that it has Center Name and InvoiceDate columns.');
-      const note=(skippedLines?' · '+skippedLines+' total/summary line'+(skippedLines===1?'':'s')+' ignored':'')+periodNote+(missingOptional.length?' · '+missingOptional.join(', ')+' column'+(missingOptional.length===1?' wasn\u2019t':'s weren\u2019t')+' in this file, treated as ₹0.':'');
+      let note=(skippedLines?' · '+skippedLines+' total/summary line'+(skippedLines===1?'':'s')+' ignored':'')+periodNote+(missingOptional.length?' · '+missingOptional.join(', ')+' column'+(missingOptional.length===1?' wasn\u2019t':'s weren\u2019t')+' in this file, treated as ₹0.':'');
       // Append mode: add only rows that don't already match one on every field (same center,
       // date, and every amount column) — guards against a Cradlee export that re-covers an
       // overlapping date range, the normal case when pulling "month so far" reports repeatedly.
+      // A locked month's rows are never replaced or added to (js/76).
+      if(typeof collSplitLocked==='function'){const sp=collSplitLocked(salonId,imported);
+        if(!sp.free.length){setMessage('Nothing imported from '+file.name+' —'+collLockedNote(sp.lockedMonths));return;}
+        if(sp.locked.length){imported=sp.free;note+=' ·'+collLockedNote(sp.lockedMonths);}}
       if((importMode==='append'||(opts&&opts.append))&&rows.length){
         const dedupeKey=(r)=>[r.centerName,r.invoiceDate,r.cash,r.card,r.upi,r.wallet,r.district,r.luzo,r.online,r.total].join('|');
         const existingKeys=new Set(rows.map(dedupeKey));
@@ -1015,9 +1019,16 @@ function CollectionReco({salon,onNavTab,period}={}){
           +(dupCount?' · '+dupCount+' row'+(dupCount===1?'':'s')+' already imported '+(dupCount===1?'was':'were')+' skipped as duplicate'+(dupCount===1?'':'s')+'.':'.')
           +(invalidNew?' · '+invalidNew+' total mismatch'+(invalidNew===1?'':'es')+' found in the new rows.':'')+note);
       }else{
-        setRows(imported);
+        // Replace mode replaces only the months in this file; every other month stays (js/76).
+        const fileMonths=new Set(imported.map(r=>typeof collMonthOf==='function'?collMonthOf(r):''));
+        const replaced=typeof collMonthOf==='function'?rows.filter(r=>fileMonths.has(collMonthOf(r))):rows;
+        const keep=rows.filter(r=>!replaced.includes(r));
+        if(replaced.length&&typeof collConfirmRemoval==='function'&&!collConfirmRemoval(replaced,'Replacing with '+file.name)){setMessage('Import cancelled — nothing changed.');return;}
+        if(typeof cdStash==='function')cdStash(salonId,replaced,'Replace import ('+file.name+')');
+        let nid=keep.reduce((m,r)=>Math.max(m,Number(r.id)||0),0)+1;
+        setRows([...keep,...imported.map(r=>({...r,id:nid++}))]);
         const invalid=imported.filter(r=>!r.isValid).length;
-        setMessage('Imported '+imported.length+' row'+(imported.length===1?'':'s')+' from '+file.name+(invalid?' · '+invalid+' total mismatch'+(invalid===1?'':'es')+' found.':' · All totals are correct.')+note);
+        setMessage('Imported '+imported.length+' row'+(imported.length===1?'':'s')+' from '+file.name+(replaced.length?' · replaced '+replaced.length+' earlier row'+(replaced.length===1?'':'s')+' of the same month'+(fileMonths.size===1?'':'s'):'')+(keep.length?' · other months kept':'')+(invalid?' · '+invalid+' total mismatch'+(invalid===1?'':'es')+' found.':' · All totals are correct.')+note);
       }
     }catch(err){setMessage('Import failed: '+err.message);}
   };
@@ -1030,14 +1041,22 @@ function CollectionReco({salon,onNavTab,period}={}){
     const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'});
     const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='Cradlee_Collection_Import_Template.csv';a.click();URL.revokeObjectURL(url);
   };
-  const clearData=()=>{if(confirm('Remove all imported Cradlee collection data?')){setRows([]);setFileName('');setSelected(new Set());setMessage('Imported data cleared.');}};
+  const clearData=()=>collRemoveRows(rows,'Clear Data',()=>{setFileName('');setSelected(new Set());});
+  // Removes rows (not in a locked month) after asking, keeping them in the undo bin (js/76).
+  const collRemoveRows=(list,why,after)=>{
+    const sp=typeof collSplitLocked==='function'?collSplitLocked(salonId,list):{free:list,locked:[],lockedMonths:[]};
+    if(!sp.free.length){setMessage('Nothing removed —'+(typeof collLockedNote==='function'?collLockedNote(sp.lockedMonths):''));return;}
+    if(typeof collConfirmRemoval==='function'?!collConfirmRemoval(sp.free,why):!confirm('Remove '+sp.free.length+' row(s)?'))return;
+    if(typeof cdStash==='function')cdStash(salonId,sp.free,why);
+    const gone=new Set(sp.free.map(r=>r.id));
+    setRows(prev=>prev.filter(r=>!gone.has(r.id)));
+    if(after)after();
+    setMessage('Removed '+sp.free.length+' row'+(sp.free.length===1?'':'s')+' — “↩ Undo last delete” puts them back.'+(typeof collLockedNote==='function'?collLockedNote(sp.lockedMonths):''));
+  };
   const toggleSelect=(id)=>setSelected(prev=>{const n=new Set(prev);n.has(id)?n.delete(id):n.add(id);return n;});
   const deleteSelected=()=>{
     if(!selected.size)return;
-    if(confirm('Delete '+selected.size+' selected row'+(selected.size===1?'':'s')+'?')){
-      setRows(prev=>prev.filter(r=>!selected.has(r.id)));
-      setSelected(new Set());
-    }
+    collRemoveRows(rows.filter(r=>selected.has(r.id)),'Delete Selected',()=>setSelected(new Set()));
   };
   const exportData=()=>{
     if(!filtered.length)return;
@@ -1186,6 +1205,7 @@ function CollectionReco({salon,onNavTab,period}={}){
         React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:downloadTemplate},'⬇ Download Template'),
         rows.length>0&&React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:exportData},'⬇ Export Imported Data'),
         salon&&React.createElement(CollectionRecoExcelButton,{salon,onNavTab}),
+        typeof CollectionUndoBar==='function'&&React.createElement(CollectionUndoBar,{sid:salonId,rows,setRows,onMessage:setMessage}),
         selected.size>0&&React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(255,107,107,.15)',border:'1px solid rgba(255,107,107,.4)',color:'var(--red)',fontWeight:600},onClick:deleteSelected},'🗑 Delete Selected ('+selected.size+')'),
         rows.length>0&&React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(255,107,107,.1)',border:'1px solid rgba(255,107,107,.3)',color:'var(--red)'},onClick:clearData},'Clear Data')
       )
@@ -1321,7 +1341,7 @@ function CollectionReco({salon,onNavTab,period}={}){
             React.createElement('td',null,money(r.cash)),React.createElement('td',null,money(r.card)),React.createElement('td',null,money(r.upi)),React.createElement('td',null,money(r.wallet)),React.createElement('td',null,money(r.district)),React.createElement('td',null,money(r.luzo)),React.createElement('td',null,money(r.online)),
             React.createElement('td',{style:{fontWeight:600}},money(r.total)),
             React.createElement('td',null,(r.fileTotal!=null&&Number(r.fileTotal)!==Number(r.total)?React.createElement('span',{className:'badge badge-amber',title:'The imported file said '+money(r.fileTotal)+'; Total here is Cash + Card + UPI + Wallet + District + Luzo + Online.'},'File total '+money(r.fileTotal)+' — corrected'):React.createElement('span',{className:'badge badge-green'},'Total Matched'))),
-            React.createElement('td',null,React.createElement('button',{'aria-label':'Delete',className:'btn btn-ghost btn-sm',style:{color:'var(--red)'},title:'Delete this row',onClick:()=>{if(confirm('Delete this row?'))setRows(prev=>prev.filter(x=>x.id!==r.id));}},React.createElement(IconTrash,{size:14})))
+            React.createElement('td',null,React.createElement('button',{'aria-label':'Delete',className:'btn btn-ghost btn-sm',style:{color:'var(--red)'},title:'Delete this row',onClick:()=>collRemoveRows([r],'Delete row')},React.createElement(IconTrash,{size:14})))
           ))),
           React.createElement('tfoot',null,React.createElement('tr',{style:{background:'var(--bg3)',fontWeight:700}},
             React.createElement('td',null),
@@ -1797,11 +1817,15 @@ function CollectionSheetView({salon,onNavTab,period}={}){
       if(missing.length)throw new Error('Missing required columns: '+missing.join(', '));
       const missingOptional=REQUIRED.filter(h=>!MANDATORY.includes(h)&&!headers.some(x=>String(x).trim().toLowerCase()===h.toLowerCase()));
       const dateSwap=inferDateSwap(json,['InvoiceDate','Invoice Date','invoice date']);
-      const imported=json.map((r,i)=>mapRow(r,i,dateSwap)).filter(r=>r.centerName||r.invoiceDate||r.total);
-      const note=missingOptional.length?' · '+missingOptional.join(', ')+' column'+(missingOptional.length===1?' wasn\u2019t':'s weren\u2019t')+' in this file, treated as ₹0.':'';
+      let imported=json.map((r,i)=>mapRow(r,i,dateSwap)).filter(r=>r.centerName||r.invoiceDate||r.total);
+      let note=missingOptional.length?' · '+missingOptional.join(', ')+' column'+(missingOptional.length===1?' wasn\u2019t':'s weren\u2019t')+' in this file, treated as ₹0.':'';
       // Append mode: add only rows that don't already match one on every field (same center,
       // date, and every amount column) — guards against a Cradlee export that re-covers an
       // overlapping date range, the normal case when pulling "month so far" reports repeatedly.
+      // A locked month's rows are never replaced or added to (js/76).
+      if(typeof collSplitLocked==='function'){const sp=collSplitLocked(salonId,imported);
+        if(!sp.free.length){setMessage('Nothing imported from '+file.name+' —'+collLockedNote(sp.lockedMonths));return;}
+        if(sp.locked.length){imported=sp.free;note+=' ·'+collLockedNote(sp.lockedMonths);}}
       if(importMode==='append'&&rows.length){
         const dedupeKey=(r)=>[r.centerName,r.invoiceDate,r.cash,r.card,r.upi,r.wallet,r.district,r.luzo,r.online,r.total].join('|');
         const existingKeys=new Set(rows.map(dedupeKey));
@@ -1815,9 +1839,16 @@ function CollectionSheetView({salon,onNavTab,period}={}){
           +(dupCount?' · '+dupCount+' row'+(dupCount===1?'':'s')+' already imported '+(dupCount===1?'was':'were')+' skipped as duplicate'+(dupCount===1?'':'s')+'.':'.')
           +(invalidNew?' · '+invalidNew+' total mismatch'+(invalidNew===1?'':'es')+' found in the new rows.':'')+note);
       }else{
-        setRows(imported);
+        // Replace mode replaces only the months in this file; every other month stays. This import
+        // runs silently (Downloads folder), so it doesn't ask — the replaced rows go to the undo bin.
+        const fileMonths=new Set(imported.map(r=>typeof collMonthOf==='function'?collMonthOf(r):''));
+        const replaced=typeof collMonthOf==='function'?rows.filter(r=>fileMonths.has(collMonthOf(r))):rows;
+        const keep=rows.filter(r=>!replaced.includes(r));
+        if(typeof cdStash==='function')cdStash(salonId,replaced,'Replace import ('+file.name+')');
+        let nid=keep.reduce((m,r)=>Math.max(m,Number(r.id)||0),0)+1;
+        setRows([...keep,...imported.map(r=>({...r,id:nid++}))]);
         const invalid=imported.filter(r=>!r.isValid).length;
-        setMessage('Imported '+imported.length+' row'+(imported.length===1?'':'s')+' from '+file.name+(invalid?' · '+invalid+' total mismatch'+(invalid===1?'':'es')+' found.':' · All totals are correct.')+note);
+        setMessage('Imported '+imported.length+' row'+(imported.length===1?'':'s')+' from '+file.name+(replaced.length?' · replaced '+replaced.length+' earlier row'+(replaced.length===1?'':'s')+' of the same month'+(fileMonths.size===1?'':'s'):'')+(keep.length?' · other months kept':'')+(invalid?' · '+invalid+' total mismatch'+(invalid===1?'':'es')+' found.':' · All totals are correct.')+note);
       }
     }catch(err){setMessage('Import failed: '+err.message);}
   };
@@ -1827,14 +1858,22 @@ function CollectionSheetView({salon,onNavTab,period}={}){
     const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'});
     const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='Cradlee_Collection_Import_Template.csv';a.click();URL.revokeObjectURL(url);
   };
-  const clearData=()=>{if(confirm('Remove all imported Cradlee collection data?')){setRows([]);setFileName('');setSelected(new Set());setMessage('Imported data cleared.');}};
+  // Removes rows (not in a locked month) after asking, keeping them in the undo bin (js/76).
+  const collRemoveRows=(list,why,after)=>{
+    const sp=typeof collSplitLocked==='function'?collSplitLocked(salonId,list):{free:list,locked:[],lockedMonths:[]};
+    if(!sp.free.length){setMessage('Nothing removed —'+(typeof collLockedNote==='function'?collLockedNote(sp.lockedMonths):''));return;}
+    if(typeof collConfirmRemoval==='function'?!collConfirmRemoval(sp.free,why):!confirm('Remove '+sp.free.length+' row(s)?'))return;
+    if(typeof cdStash==='function')cdStash(salonId,sp.free,why);
+    const gone=new Set(sp.free.map(r=>r.id));
+    setRows(prev=>prev.filter(r=>!gone.has(r.id)));
+    if(after)after();
+    setMessage('Removed '+sp.free.length+' row'+(sp.free.length===1?'':'s')+' — “↩ Undo last delete” puts them back.'+(typeof collLockedNote==='function'?collLockedNote(sp.lockedMonths):''));
+  };
+  const clearData=()=>collRemoveRows(rows,'Clear Data',()=>{setFileName('');setSelected(new Set());});
   const toggleSelect=(id)=>setSelected(prev=>{const n=new Set(prev);n.has(id)?n.delete(id):n.add(id);return n;});
   const deleteSelected=()=>{
     if(!selected.size)return;
-    if(confirm('Delete '+selected.size+' selected row'+(selected.size===1?'':'s')+'?')){
-      setRows(prev=>prev.filter(r=>!selected.has(r.id)));
-      setSelected(new Set());
-    }
+    collRemoveRows(rows.filter(r=>selected.has(r.id)),'Delete Selected',()=>setSelected(new Set()));
   };
   const exportData=()=>{
     if(!rows.length)return;

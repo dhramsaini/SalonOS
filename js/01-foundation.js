@@ -638,7 +638,9 @@ function safeLocalSet(key,value){
     // Many screens save their whole state straight back on mount (useEffect on [state]), even when
     // nothing was edited. Pushing those unchanged copies to the cloud overwrote other users' newer
     // edits (e.g. employees another ID added) with this browser's older copy — only push real changes.
-    const unchanged=cachedLocalGet(key)===value;
+    const before=cachedLocalGet(key);
+    const unchanged=before===value;
+    if(!unchanged)bigLossCheck(key,before,value);
     lsSet(key,value);
     _lsReadCache[key]=value; // keep the read cache in sync — safeLocalSet is the only write path
     if(!unchanged)_dataVer++;
@@ -659,6 +661,26 @@ function safeLocalSet(key,value){
     }
     return false;
   }
+}
+// ── Big-loss guard: when a save drops half or more of a sheet's entries (a list of at least 20
+// that loses 10 or more), it is recorded in the outlet's Audit Log with who did it, and a warning
+// says how to get the data back (Undo, or Master Settings → Change history, kept 90 days). Lists
+// that are trimmed on purpose (logs, undo bins, caches) are left out. Only this browser's own saves
+// pass through here — values arriving from the cloud don't. ──
+const BIG_LOSS_SKIP=/audit|_log|_deleted|_history|_cache|_snapshot|_pending|_alerts|_notif|_errors|autobackup|_seen|_recent/i;
+function bigLossCheck(key,before,value){
+  try{
+    if(!before||!value||before.charCodeAt(0)!==91||value.charCodeAt(0)!==91)return; // both JSON lists
+    if(value.length>before.length*0.7||BIG_LOSS_SKIP.test(key))return; // cheap size check first
+    const a=JSON.parse(before),b=JSON.parse(value);
+    if(!Array.isArray(a)||!Array.isArray(b)||a.length<20)return;
+    const lost=a.length-b.length;if(lost<10||b.length>a.length/2)return;
+    const m=/_outlet_(\d+)$/.exec(key);const sid=m?Number(m[1]):null;
+    let sheet=key;try{if(typeof describeDataKey==='function'&&typeof loadSalonsFromStorage==='function')sheet=describeDataKey(key,loadSalonsFromStorage()).sheet||key;}catch(e){}
+    const summary=sheet+': '+lost+' of '+a.length+' entries removed in one save ('+b.length+' left)';
+    if(sid!=null&&typeof logAuditEvent==='function')setTimeout(()=>{try{logAuditEvent(sid,{entity:'Data safety',entityId:key,action:'Large removal',summary:summary+' — restore from Undo or Master Settings → Change history if this was a mistake'});}catch(e){}},0);
+    if(_addToast)_addToast('⚠ '+summary+'. If this was a mistake, use Undo on that screen or ask a Super Admin to restore it from Master Settings → Change history (kept 90 days).','warning',15000);
+  }catch(e){}
 }
 // Keeps this tab's read cache from serving stale data after ANOTHER tab/window of this same app
 // writes a key — without this, cachedLocalGet() here could keep returning what was true before
@@ -702,7 +724,7 @@ try{
 function appYears(){const out=[];for(let y=2023;y<=new Date().getFullYear()+1;y++)out.push(y);return out;}
 // Bumped with every release, together with version.json next to this file — the app compares the
 // two to offer "A new version is available — Update now" instead of people running stale code.
-const APP_VERSION='2026.12.17.315';
+const APP_VERSION='2026.12.17.316';
 const SUPABASE_URL='https://cuvcxxjbcmctsajhctju.supabase.co';
 const SUPABASE_ANON_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImN1dmN4eGpiY21jdHNhamhjdGp1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY1NTQ5NTYsImV4cCI6MjEwMjEzMDk1Nn0.lyBbyZcX9vP8XoJ0ADoZ8K3JTwSqQeIvMEY66lqXMow';
 const CLOUD_SYNC_ENABLED=!!(SUPABASE_URL&&SUPABASE_ANON_KEY);
