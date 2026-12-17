@@ -60,6 +60,18 @@ html,body,*{overscroll-behavior-x:none}
 .nav-item .icon{width:16px;text-align:center;font-size:14px;flex-shrink:0}
 .nav-item .btn-ripple{background:rgba(47,95,224,0.3)}
 .nav-divider{height:1px;background:var(--border);margin:8px 16px}
+.outlet-menu{margin:2px 0 10px 22px;border-left:1px solid var(--border);padding-left:2px}
+.outlet-menu-find{display:block;width:calc(100% - 20px);margin:6px 10px 4px;padding:6px 9px;font:inherit;font-size:12px;color:var(--text);background:rgba(255,255,255,0.05);border:1px solid var(--border2);border-radius:var(--r);outline:none}
+.outlet-menu-find:focus{border-color:var(--accent)}
+.outlet-menu .nav-item.sub{padding:6px 12px;font-size:12.5px;gap:8px}
+.outlet-menu .nav-item.sub .icon{font-size:13px}
+.om-head{display:flex;align-items:center;gap:7px;width:100%;padding:10px 12px 4px;background:none;border:0;font-family:inherit;font-size:9.5px;letter-spacing:0.12em;text-transform:uppercase;font-weight:600;color:var(--text3);cursor:pointer;text-align:left}
+.om-head:hover{color:var(--text)}
+.om-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+.om-chev{margin-left:auto;font-size:10px}
+.om-empty{padding:8px 12px;font-size:12px;color:var(--text3)}
+.om-switch{margin-left:auto;background:none;border:0;padding:0;font-family:inherit;font-size:10px;letter-spacing:0.04em;text-transform:none;font-weight:600;color:var(--accent2);cursor:pointer}
+.om-switch:hover{text-decoration:underline}
 .sidebar-user{padding:12px 16px;border-top:1px solid var(--border)}
 .help-trigger{display:flex;align-items:center;gap:8px;width:100%;padding:8px 12px;background:var(--bg3);border:1px solid var(--border2);border-radius:var(--r);color:var(--text2);font-size:12px;cursor:pointer;font-family:var(--font);transition:background-color 150ms,border-color 150ms}
 .help-trigger:hover{background:var(--bg4);border-color:var(--accent)}
@@ -885,6 +897,10 @@ body.light .sidebar-logo{border-bottom-color:var(--sidebar-border)}
 body.light .logo-text{color:var(--accent3)}
 body.light .nav-section{color:#66748C}
 body.light .nav-divider{background:var(--sidebar-border)}
+body.light .outlet-menu{border-left-color:var(--sidebar-border)}
+body.light .outlet-menu-find{color:#E8EDF5;background:rgba(255,255,255,0.06);border-color:var(--sidebar-border)}
+body.light .om-head{color:#66748C}
+body.light .om-head:hover{color:#E8EDF5}
 body.light .sidebar-user{border-top-color:var(--sidebar-border)}
 body.light .user-name{color:#E8EDF5}
 body.light .user-role{color:#66748C}
