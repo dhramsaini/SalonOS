@@ -995,8 +995,10 @@ table.fgrid tr.fgrid-filters input:focus{border-color:var(--accent);box-shadow:0
 table.fgrid tbody tr:nth-child(odd) td{background:var(--bg2)}
 table.fgrid tbody tr:nth-child(even) td{background:var(--bg3)}
 table.fgrid tbody tr{cursor:default}
-table.fgrid tbody tr:hover td{background:rgba(47,95,224,.07)}
-table.fgrid tbody tr.fgrid-sel td{background:rgba(64,170,255,.32)}
+table.fgrid tbody tr:hover td{background:#b3e0ff;color:#1a1a1a}
+body:not(.light) table.fgrid tbody tr:hover td{background:rgba(64,170,255,.22);color:inherit}
+table.fgrid tbody tr.fgrid-sel td{background:#80ccff;color:#1a1a1a}
+body:not(.light) table.fgrid tbody tr.fgrid-sel td{background:rgba(64,170,255,.42);color:inherit}
 table.fgrid tbody td.fgrid-cell-sel{box-shadow:inset 0 0 0 2px rgba(47,95,224,.55)}
 table.fgrid td.fgrid-mono{font-family:monospace;font-size:12px}
 table.fgrid td.fgrid-act{width:1px}
@@ -1117,8 +1119,8 @@ table.fgrid tr.fgrid-filters input::placeholder{color:transparent}
 <script src="js/75-reco-review.js?v=f03fb1cf61"></script>
 <script src="js/76-collection-protect.js?v=a8a4232ec7"></script>
 <script src="js/77-filter-grid.js?v=7f48642eab"></script>
-<script src="js/60-final-freeze.js?v=f08e1fd25b"></script>
-<script src="js/14-import-and-app.js?v=cf4f6a09f7"></script>
+<script src="js/60-final-freeze.js?v=8f28a47e63"></script>
+<script src="js/14-import-and-app.js?v=ddfba2e6f4"></script>
 <script>
 // ── Phone card view for list tables — marks read-only list tables (one record per row) so the
 // CSS above can show each row as a labelled card on phones. Editable grids (text/number inputs or
