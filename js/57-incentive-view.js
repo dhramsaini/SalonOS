@@ -70,7 +70,7 @@ function incWhyZero(sid,w,appl,cols){if((Number(w.totalInc)||0)>0)return'';const
 function incPools(sid,y,m,rows){
   const W=rows||(incWorkingsFor(sid,y,m)||[]);const mgr=W.filter(w=>MANAGER_DESIGNATIONS.has(w.desig));const pool=typeof managerIncentivePoolFor==='function'?managerIncentivePoolFor(sid,y,m):0;
   const type=typeof loadMemRuleType==='function'?loadMemRuleType(sid):'A';let memPool=0;
-  try{if(type==='C'){const rws=loadMemRuleCRows(sid,y,m)||{};W.filter(w=>!MANAGER_DESIGNATIONS.has(w.desig)).forEach(w=>{const r=rws[w.id]||{};memPool+=Math.round(((Number(r.newMembership)||0)+(Number(r.walletRecharge)||0))*(Number((loadMemRuleCSettings(sid)||{}).mgrRate)||0)/100);});}
+  try{if(type==='C'){const rws=loadMemRuleCRows(sid,y,m)||{};W.filter(w=>!MANAGER_DESIGNATIONS.has(w.desig)).forEach(w=>{const r=rws[w.id]||{};memPool+=memRuleCEmpCalc(loadMemRuleCSettings(sid),false,Number(r.newMembership)||0,Number(r.walletRecharge)||0).poolContribution;});}
     else{const S=type==='B'?(loadMemRuleBSettings(sid)||{}):(loadMemRuleASettings(sid)||{});const rws=type==='B'?(loadMemRuleBRows(sid,y,m)||{}):{};W.filter(w=>!MANAGER_DESIGNATIONS.has(w.desig)).forEach(w=>{let base=Math.round(Number(w.memActual)||0);if(type==='B')base=Math.max(0,base-(Number((rws[w.id]||{}).cards)||0)*(Number(S.valuePerCard)||0));memPool+=Math.round(base*(Number(S.mgrShareRate)||0)/100);});}}catch(e){}
   return{pool,mgr:mgr.map(w=>({name:w.name,mgr:Number(w.mgrIncAmt)||0,mem:Number(w.memIncAmt)||0})),memPool,type};
 }

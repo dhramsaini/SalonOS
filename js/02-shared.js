@@ -3187,14 +3187,11 @@ function memRuleCIncentiveMapFor(salonId,year,month,EMPLOYEES,splitMode){
   const rows=loadMemRuleCRows(salonId,year,month);
   const pass1=EMPLOYEES.map(e=>{
     const s=loadMemRuleCSettings(salonId,split?incentiveGroupFor(e,salonId):undefined);
-    const newMemRate=Number(s.newMemRate)||0,walletRate=Number(s.walletRate)||0,mgrRate=Number(s.mgrRate)||0;
     const r=rows[e.id]||{};
     const newMembership=Number(r.newMembership)||0;
     const walletRecharge=Number(r.walletRecharge)||0;
-    const incNewMem=Math.round(newMembership*newMemRate/100);
-    const incWallet=Math.round(walletRecharge*walletRate/100);
     const isManager=MANAGER_DESIGNATIONS.has(e.desig);
-    const poolContribution=isManager?0:Math.round((newMembership+walletRecharge)*mgrRate/100);
+    const {incNewMem,incWallet,poolContribution}=memRuleCEmpCalc(s,isManager,newMembership,walletRecharge);
     return{id:e.id,isManager,incNewMem,incWallet,poolContribution,mgrSharePct:r.mgrSharePct};
   });
   const pool=pass1.reduce((s,e)=>s+e.poolContribution,0);
@@ -3225,7 +3222,7 @@ function membershipRateUsedFor(salonId,employee,splitMode){
   const group=split?incentiveGroupFor(employee,salonId):undefined;
   const ruleType=loadMemRuleType(salonId);
   if(ruleType==='B'){const s=loadMemRuleBSettings(salonId,group);return isManager?(Number(s.mgrRate)||0):(Number(s.staffRate)||0);}
-  if(ruleType==='C'){const s=loadMemRuleCSettings(salonId,group);return isManager?(Number(s.mgrRate)||0):(Number(s.newMemRate)||0);}
+  if(ruleType==='C'){const R=memRuleCRates(loadMemRuleCSettings(salonId,group));return isManager?R.mgrNewMemRate:R.newMemRate;}
   const s=loadMemRuleASettings(salonId,group);return isManager?(Number(s.mgrRate)||0):(Number(s.staffRate)||0);
 }
 
@@ -3531,6 +3528,30 @@ function loadMemRuleCSettings(salonId,group){
   return{newMemRate:1,walletRate:2,mgrRate:1};
 }
 function saveMemRuleCSettings(salonId,s,group){safeLocalSet(memRuleCKey(salonId,group),JSON.stringify(s));}
+// Rule C's rates with the Manager-specific ones filled in. Managers earn their own rates on their
+// OWN New Membership / Wallet Recharge (mgrNewMemRate / mgrWalletRate), and staff sales feed the
+// Manager pool at separate rates for New Membership and Wallet Recharge (mgrShareNewMemRate /
+// mgrShareWalletRate). Settings saved before these four existed fall back to the old behaviour:
+// Managers earn the staff rates on their own sales, and both pool rates are the single mgrRate.
+function memRuleCRates(s){
+  s=s||{};const n=v=>Number(v)||0;const has=v=>v!==undefined&&v!==null;
+  const newMemRate=n(s.newMemRate),walletRate=n(s.walletRate);
+  return{newMemRate,walletRate,
+    mgrNewMemRate:has(s.mgrNewMemRate)?n(s.mgrNewMemRate):newMemRate,
+    mgrWalletRate:has(s.mgrWalletRate)?n(s.mgrWalletRate):walletRate,
+    mgrShareNewMemRate:has(s.mgrShareNewMemRate)?n(s.mgrShareNewMemRate):n(s.mgrRate),
+    mgrShareWalletRate:has(s.mgrShareWalletRate)?n(s.mgrShareWalletRate):n(s.mgrRate)};
+}
+// One employee's Rule C figures: incentive on their own New Membership / Wallet Recharge (at the
+// Manager or Staff rate) and, for Staff, what their sales add to the Manager pool.
+function memRuleCEmpCalc(s,isManager,newMembership,walletRecharge){
+  const R=memRuleCRates(s);
+  const ownNewMemRate=isManager?R.mgrNewMemRate:R.newMemRate,ownWalletRate=isManager?R.mgrWalletRate:R.walletRate;
+  return{ownNewMemRate,ownWalletRate,shareNewMemRate:R.mgrShareNewMemRate,shareWalletRate:R.mgrShareWalletRate,
+    incNewMem:Math.round(newMembership*ownNewMemRate/100),
+    incWallet:Math.round(walletRecharge*ownWalletRate/100),
+    poolContribution:isManager?0:Math.round((newMembership*R.mgrShareNewMemRate+walletRecharge*R.mgrShareWalletRate)/100)};
+}
 function memRuleCRowsKey(salonId){return outletKey('salonos_mem_rule_c_rows',salonId);}
 function loadMemRuleCRowsAll(salonId){
   try{const v=JSON.parse(cachedLocalGet(memRuleCRowsKey(salonId))||'{}');return v&&typeof v==='object'?v:{};}catch(e){return{};}

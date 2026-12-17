@@ -1960,21 +1960,18 @@ function MemRuleC({salonId,selYear,selMonth,EMPLOYEES,MONTHS,splitMode,editGroup
   const th=(txt)=>React.createElement('th',{style:{padding:'7px 8px',background:'var(--bg3)',color:'var(--accent2)',fontSize:10,fontWeight:700,textTransform:'uppercase',whiteSpace:'nowrap',borderBottom:'2px solid var(--accent)',textAlign:'right'}},txt);
   const td=(val,color,bold)=>React.createElement('td',{style:{padding:'6px 8px',fontSize:11.5,textAlign:'right',color:color||'var(--text2)',fontWeight:bold?600:400,borderBottom:'1px solid var(--border)',whiteSpace:'nowrap'}},val);
 
-  // Pass 1 — per-row figures and each Staff row's contribution to the Manager pool. Manager
-  // Incentive is only ever earned from the pool of Staff-sold Membership/Wallet — a Manager's
-  // own New Membership/Wallet Recharge sales do not themselves earn Manager Incentive. Each
-  // employee's OWN designation group's rates are used when split.
+  // Pass 1 — per-row figures and each Staff row's contribution to the Manager pool. A Manager's
+  // own New Membership/Wallet Recharge earn the Manager rates; Staff sales earn the Staff rates
+  // and also feed the Manager pool at the Manager Incentive Share rates (see memRuleCEmpCalc).
+  // Each employee's OWN designation group's rates are used when split.
   const pass1=EMPLOYEES.map(e=>{
     const r=rows[e.id]||{};
     const s=split?loadMemRuleCSettings(salonId,incentiveGroupFor(e,salonId)):settings;
-    const empNewMemRate=Number(s.newMemRate)||0,empWalletRate=Number(s.walletRate)||0,empMgrRate=Number(s.mgrRate)||0;
     const newMembership=Number(r.newMembership)||0;
     const walletRecharge=Number(r.walletRecharge)||0;
-    const incNewMem=Math.round(newMembership*empNewMemRate/100);
-    const incWallet=Math.round(walletRecharge*empWalletRate/100);
     const isManager=MANAGER_DESIGNATIONS.has(e.desig);
-    const poolContribution=isManager?0:Math.round((newMembership+walletRecharge)*empMgrRate/100);
-    return{...e,newMembership,walletRecharge,incNewMem,incWallet,isManager,poolContribution,mgrSharePct:r.mgrSharePct,empNewMemRate,empWalletRate,empMgrRate};
+    const c=memRuleCEmpCalc(s,isManager,newMembership,walletRecharge);
+    return{...e,newMembership,walletRecharge,incNewMem:c.incNewMem,incWallet:c.incWallet,isManager,poolContribution:c.poolContribution,mgrSharePct:r.mgrSharePct,empNewMemRate:c.ownNewMemRate,empWalletRate:c.ownWalletRate};
   });
   const mgrSharePool=pass1.reduce((s,e)=>s+e.poolContribution,0);
   const managerRows=pass1.filter(e=>e.isManager);
@@ -2061,18 +2058,31 @@ function MemRuleC({salonId,selYear,selMonth,EMPLOYEES,MONTHS,splitMode,editGroup
 
   return React.createElement('div',{className:'card',style:{marginBottom:14,borderLeft:'4px solid var(--purple)'}},
     React.createElement('div',{style:{fontSize:11,color:'var(--purple)',marginBottom:2,textTransform:'uppercase',letterSpacing:'0.08em',fontWeight:700}},'Rule C — New Membership + Wallet Recharge'+(split?' — editing: '+editGroup:'')),
-    React.createElement('div',{style:{fontSize:11.5,color:'var(--text3)',marginBottom:10}},'Membership Incentive split between New Membership sold and Wallet Recharge, each at its own rate. Membership/Wallet sold by any Staff other than Managers also generates a Manager Incentive on top that pools for Managers and is then split between Managers by their own Share % (entered on the Manager\'s row below), same as Rule A/B. Enter figures by hand below, or import directly from a billing software export.'+(split?' Each employee\'s row below uses their OWN designation group\'s rates, regardless of which group\'s box you\'re currently editing.':'')),
-    React.createElement('div',{style:{display:'flex',gap:20,flexWrap:'wrap',marginBottom:14}},
-      [['Incentive on New Membership','newMemRate'],['Incentive on Wallet Recharge','walletRate'],['Manager Incentive','mgrRate']].map(([lbl,field])=>
-        React.createElement('div',{key:field},
-          React.createElement('div',{style:{fontSize:11,color:'var(--purple)',fontWeight:600,marginBottom:4}},lbl),
-          React.createElement('div',{style:{display:'flex',alignItems:'center',gap:6}},
-            React.createElement('input',{type:'number',step:'0.1',className:'form-control',style:{width:70,fontSize:12.5},value:settings[field],onChange:e=>setSettingField(field,e.target.value)}),
-            React.createElement('span',{style:{fontSize:12,color:'var(--text3)'}},'%')
-          )
+    React.createElement('div',{style:{fontSize:11.5,color:'var(--text3)',marginBottom:10}},'Membership Incentive split between New Membership sold and Wallet Recharge, each at its own rate. Managers earn their own Manager rates on the New Membership/Wallet Recharge they sell themselves. New Membership/Wallet sold by any Staff other than Managers also generates a Manager Incentive Share on top, at its own rate for each, that pools for Managers and is then split between Managers by their own Share % (entered on the Manager\'s row below), same as Rule A/B. Enter figures by hand below, or import directly from a billing software export.'+(split?' Each employee\'s row below uses their OWN designation group\'s rates, regardless of which group\'s box you\'re currently editing.':'')),
+    (()=>{
+      // Boxes left unset show the rate actually in use (older settings fall back to the Staff
+      // rates / the single old Manager Incentive rate — see memRuleCRates).
+      const R=memRuleCRates(settings);
+      const rateBox=([lbl,field,hint])=>React.createElement('div',{key:field,title:hint},
+        React.createElement('div',{style:{fontSize:11,color:'var(--purple)',fontWeight:600,marginBottom:4}},lbl),
+        React.createElement('div',{style:{display:'flex',alignItems:'center',gap:6}},
+          React.createElement('input',{type:'number',step:'0.1',className:'form-control',style:{width:70,fontSize:12.5},value:settings[field]!==undefined?settings[field]:R[field],onChange:e=>setSettingField(field,e.target.value)}),
+          React.createElement('span',{style:{fontSize:12,color:'var(--text3)'}},'%')
         )
-      )
-    ),
+      );
+      return React.createElement(React.Fragment,null,
+        React.createElement('div',{style:{display:'flex',gap:20,flexWrap:'wrap',marginBottom:12}},
+          [['Incentive on New Membership','newMemRate','Rate Staff earn on the New Membership they sell'],
+           ['Incentive on Wallet Recharge','walletRate','Rate Staff earn on the Wallet Recharge they sell']].map(rateBox)
+        ),
+        React.createElement('div',{style:{display:'flex',gap:20,flexWrap:'wrap',marginBottom:14}},
+          [['Manager Incentive on New Membership','mgrNewMemRate','Rate a Manager earns on the New Membership they sell themselves'],
+           ['Manager Incentive on Wallet Recharge','mgrWalletRate','Rate a Manager earns on the Wallet Recharge they sell themselves'],
+           ['Manager Incentive Share on New Membership by Staff','mgrShareNewMemRate','Rate on New Membership sold by Staff that goes into the Manager pool'],
+           ['Manager Incentive Share on Wallet Recharge by Staff','mgrShareWalletRate','Rate on Wallet Recharge sold by Staff that goes into the Manager pool']].map(rateBox)
+        )
+      );
+    })(),
     React.createElement('div',{className:'grid3',style:{marginBottom:14}},
       [{label:'Manager Incentive Pool (on New Membership + Wallet Recharge sold by Staff)',val:rupee(mgrSharePool),color:'orange'}
       ].map(m=>React.createElement('div',{key:m.label,className:`metric-card ${m.color}`},
