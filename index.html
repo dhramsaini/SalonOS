@@ -1002,22 +1002,15 @@ body:not(.light) table.fgrid tbody tr.fgrid-sel td{background:rgba(64,170,255,.4
 table.fgrid tbody td.fgrid-cell-sel{box-shadow:inset 0 0 0 2px rgba(47,95,224,.55)}
 table.fgrid td.fgrid-mono{font-family:monospace;font-size:12px}
 table.fgrid td.fgrid-act{width:1px}
+table.fgrid td.fgrid-act .btn{min-height:0!important;height:24px;padding:0 8px!important;font-size:11.5px;line-height:22px}
+table.fgrid td .badge{padding:1px 7px;font-size:11px;line-height:16px}
+table.fgrid td{line-height:1.35}
 table.fgrid td.fgrid-empty{text-align:center;padding:24px;color:var(--text3)}
 .fgrid-count{color:var(--red);font-weight:700;margin-left:4px}
 .fgrid-clear{background:none;border:none;color:var(--accent);cursor:pointer;font-size:12px;font-family:var(--font);padding:0;white-space:nowrap}
 .fgrid-foot{display:flex;justify-content:flex-end;font-size:12px;color:var(--text2);margin-top:8px}
 table.fgrid tr.fgrid-filters input::placeholder{color:transparent}
-/* Phones: rows become cards (see PHONE CARD VIEW); the filter boxes stay, two to a line, labelled. */
-@media(max-width:640px){
-  table.fgrid[data-mcards] thead{display:block}
-  table.fgrid[data-mcards] thead tr:first-child{display:none}
-  table.fgrid[data-mcards] tr.fgrid-filters{display:flex;flex-wrap:wrap;gap:6px;background:none;border:0;padding:0;margin:0 0 10px}
-  table.fgrid[data-mcards] tr.fgrid-filters th{display:block;flex:1 1 40%;padding:0;border:0;position:static;background:none}
-  table.fgrid[data-mcards] tr.fgrid-filters th:empty{display:none}
-  table.fgrid tr.fgrid-filters input{height:32px;font-size:13px}
-  table.fgrid tr.fgrid-filters input::placeholder{color:var(--text3)}
-  .fgrid-wrap{border:0;max-height:none!important}
-}
+@media(max-width:640px){table.fgrid{font-size:12.5px}table.fgrid th,table.fgrid td{padding:6px 7px}}
 
 </style>
 <style>
@@ -1118,7 +1111,7 @@ table.fgrid tr.fgrid-filters input::placeholder{color:transparent}
 <script src="js/74-presentation.js?v=2d954944f7"></script>
 <script src="js/75-reco-review.js?v=f03fb1cf61"></script>
 <script src="js/76-collection-protect.js?v=a8a4232ec7"></script>
-<script src="js/77-filter-grid.js?v=7f48642eab"></script>
+<script src="js/77-filter-grid.js?v=6ced3c8189"></script>
 <script src="js/60-final-freeze.js?v=8f28a47e63"></script>
 <script src="js/14-import-and-app.js?v=ddfba2e6f4"></script>
 <script>

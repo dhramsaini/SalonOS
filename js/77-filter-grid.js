@@ -23,7 +23,7 @@ function FilterGrid({rows,rowKey,columns,actions,countIn,emptyText,maxHeight,onR
   const anyFilter=active.length>0;
   return h('div',{className:'fgrid-box'},
     h('div',{className:'table-wrap fgrid-wrap',ref:wrapRef,style:{maxHeight:maxHeight||'62vh'}},
-      h('table',{className:'fgrid'},
+      h('table',{className:'fgrid','data-no-mcards':''}, // always a table (scrolls sideways when narrow), never phone cards
         h('thead',null,
           h('tr',null,columns.map(c=>h('th',{key:c.key,'data-label':c.label,style:{width:c.width,textAlign:'center'}},c.label,c.key===countKey&&h('span',{className:'fgrid-count'},' '+countTxt))),
             actions&&h('th',{key:'__act','data-label':'',style:{width:1}},anyFilter?h('button',{type:'button',className:'fgrid-clear',onClick:()=>setF({}),title:'Clear every filter'},'Clear filters'):'')),
