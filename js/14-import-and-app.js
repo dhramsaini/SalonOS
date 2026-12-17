@@ -226,20 +226,24 @@ function ImportCenter({salon,onNavTab}={}){
 // color clusters instead of one long undifferentiated row of icons.
 const SALON_TAB_GROUP_COLORS={
   'Overview':'var(--blue)',
-  'Front Desk':'var(--teal)',
-  'Payroll & HR':'var(--purple)',
+  'Today':'var(--teal)',
+  'Staff & Pay':'var(--purple)',
   'Money':'var(--green)',
-  'Reports & Compliance':'var(--orange)'
+  'Bank':'var(--green)',
+  'Reports':'var(--orange)',
+  'Tools':'var(--text3)'
 };
 // RGB triplets matching the hex each var() above resolves to — needed so the tab-bar CSS can
 // build rgba() glows/washes per tab group (rgba() can't extract components back out of a var()
 // that's already a color, so the triplet has to be supplied alongside it).
 const SALON_TAB_GROUP_COLORS_RGB={
   'Overview':'74,158,255',
-  'Front Desk':'78,205,196',
-  'Payroll & HR':'139,127,232',
+  'Today':'78,205,196',
+  'Staff & Pay':'139,127,232',
   'Money':'76,175,125',
-  'Reports & Compliance':'255,159,67'
+  'Bank':'76,175,125',
+  'Reports':'255,159,67',
+  'Tools':'140,150,170'
 };
 // Owner / Reviewer: reports-only accounts — only these outlet sheets (also used by Help & Guide to
 // decide which training videos a person sees).
@@ -247,39 +251,42 @@ const REPORTS_ONLY_ROLES=['Owner','Reviewer'];
 const REPORTS_ONLY_TAB_IDS=['outlet-dashboard','outlet-pnl','previous-pnl','reports','collection','collection-sheet','due-dates','audit-log'];
 // Sheets of one outlet — salon-only / restaurant-only sheets (biz) appear only on that kind of outlet.
 function salonTabsFor(sn){const k=sn&&sn.businessType==='Restaurant'?'restaurant':'salon';return SALON_TABS.filter(t=>!t.biz||t.biz===k);}
+// Listed in menu order, one section after another (SALON_MENU_GROUPS). The outlet's side menu
+// shows these sections; Tools (rarely used) starts folded.
 const SALON_TABS=[
   {id:'outlet-dashboard',label:'Dashboard',icon:'📊',group:'Overview'},
-  {id:'appointments',label:'Appointments',icon:'📅',group:'Front Desk',biz:'salon'},
-  {id:'billing',label:'Billing',icon:'🧾',group:'Front Desk',biz:'salon'},
-  {id:'clients',label:'Clients',icon:'👥',group:'Front Desk',biz:'salon'},
-  {id:'inventory',label:'Inventory',icon:'📦',group:'Front Desk',biz:'salon'},
-  {id:'master-salary',label:'Master Salary',icon:'💰',group:'Payroll & HR'},
-  {id:'daily-sales',label:'Daily Sales & Exp.',icon:'💵',group:'Money'},
-  {id:'aggregators',label:'Swiggy, Zomato & Other Apps',icon:'🛵',group:'Money',biz:'restaurant'},
-  {id:'food-cost',label:'Food Cost',icon:'🍳',group:'Money',biz:'restaurant'},
-  {id:'service-charge',label:'Service Charge',icon:'🍽',group:'Payroll & HR',biz:'restaurant'},
-  {id:'attendance',label:'Attendance',icon:'✅',group:'Payroll & HR'},
-  {id:'salary-working',label:'Salary Working',icon:'📋',group:'Payroll & HR'},
-  {id:'incentive-working',label:'Incentive Working',icon:'🏆',group:'Payroll & HR',biz:'salon'},
-  {id:'daily-incentive',label:'Daily Incentive',icon:'🎯',group:'Payroll & HR'},
-  {id:'advance',label:'Advances',icon:'💳',group:'Payroll & HR'},
-  {id:'penalty',label:'Penalties',icon:'⚠️',group:'Payroll & HR'},
-  {id:'vendors',label:'Vendors',icon:'🏭',group:'Money'},
-  {id:'due-dates',label:'Due Dates',icon:'📌',group:'Money'},
-  {id:'bank-statement',label:'Bank Statement',icon:'🏦',group:'Money'},
-  {id:'bank-reconcile',label:'Reconcile',icon:'🔁',group:'Money'},
-  {id:'bank-payment',label:'Bank Payment',icon:'🏧',group:'Money'},
-  {id:'recurring-expenses',label:'Recurring Expenses',icon:'🔁',group:'Money'},
-  {id:'fixed-assets',label:'Fixed Assets',icon:'🏢',group:'Money'},
+  {id:'appointments',label:'Appointments',icon:'📅',group:'Today',biz:'salon'},
+  {id:'billing',label:'Billing',icon:'🧾',group:'Today',biz:'salon'},
+  {id:'clients',label:'Clients',icon:'👥',group:'Today',biz:'salon'},
+  {id:'daily-sales',label:'Daily Sales & Exp.',icon:'💵',group:'Today'},
+  {id:'inventory',label:'Inventory',icon:'📦',group:'Today',biz:'salon'},
+  {id:'attendance',label:'Attendance',icon:'✅',group:'Staff & Pay'},
+  {id:'daily-incentive',label:'Daily Incentive',icon:'🎯',group:'Staff & Pay'},
+  {id:'incentive-working',label:'Incentive Working',icon:'🏆',group:'Staff & Pay',biz:'salon'},
+  {id:'service-charge',label:'Service Charge',icon:'🍽',group:'Staff & Pay',biz:'restaurant'},
+  {id:'advance',label:'Advances',icon:'💳',group:'Staff & Pay'},
+  {id:'penalty',label:'Penalties',icon:'⚠️',group:'Staff & Pay'},
+  {id:'salary-working',label:'Salary Working',icon:'📋',group:'Staff & Pay'},
+  {id:'master-salary',label:'Master Salary',icon:'💰',group:'Staff & Pay'},
   {id:'collection',label:'Collection Summary',icon:'📥',group:'Money',biz:'salon'},
   {id:'collection-sheet',label:'Collection Reco',icon:'📊',group:'Money',biz:'salon'},
-  {id:'outlet-pnl',label:'P&L (Monthly)',icon:'📈',group:'Reports & Compliance'},
-  {id:'previous-pnl',label:'Previous Months P&L',icon:'🗂️',group:'Reports & Compliance'},
-  {id:'tally-export',label:'Tally Export',icon:'🔄',group:'Reports & Compliance'},
-  {id:'reports',label:'Reports',icon:'📇',group:'Reports & Compliance'},
-  {id:'audit-log',label:'Audit Log',icon:'🕵',group:'Reports & Compliance'},
-  {id:'import-center',label:'Import Center',icon:'📥',group:'Reports & Compliance'},
+  {id:'aggregators',label:'Swiggy, Zomato & Other Apps',icon:'🛵',group:'Money',biz:'restaurant'},
+  {id:'food-cost',label:'Food Cost',icon:'🍳',group:'Money',biz:'restaurant'},
+  {id:'vendors',label:'Vendors',icon:'🏭',group:'Money'},
+  {id:'due-dates',label:'Due Dates',icon:'📌',group:'Money'},
+  {id:'recurring-expenses',label:'Recurring Expenses',icon:'🔁',group:'Money'},
+  {id:'fixed-assets',label:'Fixed Assets',icon:'🏢',group:'Money'},
+  {id:'bank-statement',label:'Bank Statement',icon:'🏦',group:'Bank'},
+  {id:'bank-reconcile',label:'Reconcile',icon:'🔁',group:'Bank'},
+  {id:'bank-payment',label:'Bank Payment',icon:'🏧',group:'Bank'},
+  {id:'outlet-pnl',label:'P&L (Monthly)',icon:'📈',group:'Reports'},
+  {id:'previous-pnl',label:'Previous Months P&L',icon:'🗂️',group:'Reports'},
+  {id:'reports',label:'Reports',icon:'📇',group:'Reports'},
+  {id:'tally-export',label:'Tally Export',icon:'🔄',group:'Tools'},
+  {id:'import-center',label:'Import Center',icon:'📥',group:'Tools'},
+  {id:'audit-log',label:'Audit Log',icon:'🕵',group:'Tools'},
 ];
+const SALON_MENU_GROUPS=['Overview','Today','Staff & Pay','Money','Bank','Reports','Tools'];
 // ── 🔔 Alerts bell (automation phase 2) — the open alerts from the nightly server check, for the
 // outlets this person can see. Refreshes every 5 minutes, on window focus, and after "Run checks
 // now"; an alert already fixed on this device is hidden until the next run closes it. ──
@@ -444,7 +451,13 @@ function App(){
   const [activePage,setActivePage]=useState('dashboard');
   const [selectedSalon,setSelectedSalon]=useState(null);
   const [salonTab,setSalonTab]=useState('master-salary');
-  const [tabGroup,setTabGroup]=useState(()=>{try{return localStorage.getItem('sos_tab_group')||'All';}catch(e){return'All';}});
+  // Outlet side menu: which sections are folded (remembered on this device; Tools starts folded)
+  // and the "Find a sheet" box above it.
+  const [menuClosed,setMenuClosed]=useState(()=>{try{const v=JSON.parse(localStorage.getItem('sos_menu_closed'));if(Array.isArray(v))return v;}catch(e){}return['Tools'];});
+  const toggleMenuGroup=(g)=>setMenuClosed(prev=>{const next=prev.includes(g)?prev.filter(x=>x!==g):[...prev,g];try{localStorage.setItem('sos_menu_closed',JSON.stringify(next));}catch(e){}return next;});
+  const [menuQuery,setMenuQuery]=useState('');
+  // With an outlet open, the side menu lists only that outlet; "Change" shows the others again.
+  const [outletPicker,setOutletPicker]=useState(false);
   const [dashTab,setDashTab]=useState('overview'); // Master Dashboard: 'overview' | 'compliance'
   // If the sheet currently open stops being accessible to this user (an admin just changed
   // their permissions, or they logged in with an account that never had access to it), move
@@ -465,19 +478,11 @@ function App(){
   useEffect(()=>{
     if(selectedSalon&&!salonTabsFor(selectedSalon).some(t=>t.id===salonTab))setSalonTab('outlet-dashboard');
   },[selectedSalon,salonTab]);
-  // Keeps the currently-active sheet visible in the horizontally-scrolling tab strip — matters
-  // most when salonTab changes from somewhere other than clicking a visible tab button (the
-  // command palette's "Go to" entries, or the permission-redirect above), where the newly active
-  // tab could otherwise be scrolled off to one side with no visual indication it changed at all.
-  const salonTabBarScrollTo=(dir)=>{
-    const el=document.getElementById('salon-tab-bar');
-    if(el)el.scrollBy({left:dir*220,behavior:'smooth'});
-  };
+  // Keeps the open sheet visible in the side menu when it changes from somewhere else (Ctrl+K,
+  // a dashboard link, the permission redirect above).
   useEffect(()=>{
-    const el=document.getElementById('salon-tab-bar');
-    if(!el)return;
-    const activeBtn=el.querySelector('.tab-btn.active');
-    if(activeBtn)activeBtn.scrollIntoView({behavior:'smooth',inline:'nearest',block:'nearest'});
+    const el=document.querySelector('.outlet-menu .nav-item.active');
+    if(el)el.scrollIntoView({block:'nearest'});
   },[salonTab,selectedSalon]);
   // Was hardcoded to '2025-26' — defaults to whatever FY today actually falls in, same as the
   // Period Gate, so the Master Dashboard doesn't quietly default to last year's FY forever.
@@ -1078,21 +1083,7 @@ function App(){
             React.createElement('span',{className:'ms-icon'},cur?cur.icon:'📋'),
             React.createElement('span',null,cur?cur.label:'Choose a sheet'),
             React.createElement('span',{className:'ms-more'},'All sheets ▾'));})(),
-        // Sheet groups: show one group's tabs at a time (the open sheet always stays visible).
-        (()=>{const groups=[...new Set(visibleSalonTabs.map(t=>t.group).filter(Boolean))];if(groups.length<3)return null;
-          return React.createElement('div',{className:'hide-phone tab-groups'},
-            ['All',...groups].map(g=>React.createElement('button',{key:g,type:'button',className:'tab-group-chip'+(tabGroup===g?' on':''),
-              style:{'--tabc':SALON_TAB_GROUP_COLORS[g]||'var(--accent)'},onClick:()=>{setTabGroup(g);try{localStorage.setItem('sos_tab_group',g);}catch(e){}}},g)));})(),
-        React.createElement('div',{className:'hide-phone',style:{display:'flex',alignItems:'center',gap:6,marginBottom:16}},
-          React.createElement('button',{type:'button','aria-label':'Scroll sheets left',className:'btn btn-ghost btn-sm',style:{flexShrink:0,padding:'6px 9px'},onClick:()=>salonTabBarScrollTo(-1)},'‹'),
-          React.createElement('div',{className:'tab-bar',id:'salon-tab-bar',style:{marginBottom:0,flex:1}},
-            visibleSalonTabs.filter(t=>tabGroup==='All'||t.group===tabGroup||t.group==='Overview'||t.id===salonTab).map(t=>React.createElement('button',{key:t.id,className:`tab-btn ${salonTab===t.id?'active':''}`,onClick:()=>setSalonTab(t.id),
-              style:{'--tabc':SALON_TAB_GROUP_COLORS[t.group]||'var(--accent)','--tabc-rgb':SALON_TAB_GROUP_COLORS_RGB[t.group]||'47,95,224'}},
-              React.createElement('span',{style:{display:'inline-block',width:7,height:7,borderRadius:'50%',background:SALON_TAB_GROUP_COLORS[t.group]||'var(--text3)',boxShadow:'0 0 5px rgba('+(SALON_TAB_GROUP_COLORS_RGB[t.group]||'47,95,224')+',0.7)',flexShrink:0}}),
-              React.createElement('span',{className:'tab-btn-icon'},t.icon),t.label))
-          ),
-          React.createElement('button',{type:'button','aria-label':'Scroll sheets right',className:'btn btn-ghost btn-sm',style:{flexShrink:0,padding:'6px 9px'},onClick:()=>salonTabBarScrollTo(1)},'›')
-        ),
+        // The outlet's sheets are in the side menu (renderOutletMenu), grouped by section.
         salonTab==='outlet-dashboard'
           ?React.createElement(OutletDashboard,{key:'dash-outlet-'+(selectedSalon?selectedSalon.id:'none'),salon:selectedSalon,period,onNavTab:navToSalonTab})
           :salonTab==='billing'
@@ -1126,6 +1117,33 @@ function App(){
     {label:'Sign out',group:'Account',icon:'⏻',run:logout},
   ];
 
+  // The open outlet's sheets, in the side menu under that outlet: a "Find a sheet" box, then one
+  // foldable section per group (SALON_MENU_GROUPS). The section holding the open sheet, and every
+  // section while searching, stays open.
+  const renderOutletMenu=()=>{
+    const q=menuQuery.trim().toLowerCase();
+    const goSheet=(id)=>{setSalonTab(id);closeSidebar();const el=document.querySelector('.content');if(el)el.scrollTop=0;};
+    const item=t=>React.createElement('div',{key:t.id,className:'nav-item sub'+(salonTab===t.id?' active':''),tabIndex:0,role:'button',
+      onClick:()=>goSheet(t.id),onKeyDown:e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();goSheet(t.id);}}},
+      React.createElement('span',{className:'icon'},t.icon),t.label);
+    const sections=SALON_MENU_GROUPS.map(g=>{
+      const tabs=visibleSalonTabs.filter(t=>t.group===g&&(!q||t.label.toLowerCase().includes(q)));
+      if(!tabs.length)return null;
+      if(g==='Overview')return React.createElement(React.Fragment,{key:g},tabs.map(item));
+      const open=!!q||!menuClosed.includes(g)||tabs.some(t=>t.id===salonTab);
+      return React.createElement('div',{key:g},
+        React.createElement('button',{type:'button',className:'om-head','aria-expanded':open,onClick:()=>toggleMenuGroup(g)},
+          React.createElement('span',{className:'om-dot',style:{background:SALON_TAB_GROUP_COLORS[g]||'var(--text3)'}}),g,
+          React.createElement('span',{className:'om-chev'},open?'▾':'▸')),
+        open&&tabs.map(item));
+    }).filter(Boolean);
+    return React.createElement('div',{className:'outlet-menu'},
+      React.createElement('input',{className:'outlet-menu-find',type:'search',placeholder:'Find a sheet…',value:menuQuery,
+        onChange:e=>setMenuQuery(e.target.value),
+        onKeyDown:e=>{if(e.key==='Escape')setMenuQuery('');if(e.key==='Enter'){const first=visibleSalonTabs.find(t=>!q||t.label.toLowerCase().includes(q));if(first&&q){goSheet(first.id);setMenuQuery('');}}}}),
+      sections.length?sections:React.createElement('div',{className:'om-empty'},'No sheet matches'));
+  };
+
   return React.createElement(React.Fragment,null,
     React.createElement(ToastContainer,{toasts,remove:removeToast}),
     showHelp&&React.createElement(HelpPanel,{onClose:()=>setShowHelp(false)}),
@@ -1145,14 +1163,20 @@ function App(){
           React.createElement('span',{className:'icon'},n.icon),n.label
         )),
         React.createElement('div',{className:'nav-divider'}),
-        React.createElement('div',{className:'nav-section'},'Outlets'),
-        accessibleSalons.map(s=>React.createElement('div',{key:s.id,
-          className:`nav-item ${activePage==='salon'&&selectedSalon?.id===s.id?'active':''}`,
+        (()=>{const inOutlet=activePage==='salon'&&!!selectedSalon&&accessibleSalons.some(s=>s.id===selectedSalon.id);const canSwitch=inOutlet&&accessibleSalons.length>1;
+          return React.createElement('div',{className:'nav-section',style:{display:'flex',alignItems:'center'}},inOutlet?'Outlet':'Outlets',
+            canSwitch&&React.createElement('button',{type:'button',className:'om-switch',onClick:()=>setOutletPicker(v=>!v)},outletPicker?'Done':'Change outlet ▾'));})(),
+        accessibleSalons.filter(s=>outletPicker||!(activePage==='salon'&&selectedSalon&&accessibleSalons.some(x=>x.id===selectedSalon.id))||s.id===selectedSalon.id).map(s=>{const isOpen=activePage==='salon'&&selectedSalon?.id===s.id;
+          const pick=()=>{setOutletPicker(false);handleSelectSalon(s);closeSidebar();};
+          return React.createElement(React.Fragment,{key:s.id},
+          React.createElement('div',{
+          className:`nav-item ${isOpen?'active':''}`,
           tabIndex:0,role:'button',
-          onClick:()=>{handleSelectSalon(s);closeSidebar();},onKeyDown:e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();handleSelectSalon(s);closeSidebar();}}},
+          onClick:pick,onKeyDown:e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick();}}},
           React.createElement('span',{className:'icon'},s.businessType==='Restaurant'?'🍽':'💈'),
           React.createElement('span',{style:{fontSize:12,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}},s.name.split('—')[0].trim())
-        ))
+          ),
+          isOpen&&period&&!gateFor&&renderOutletMenu());})
       ),
       React.createElement('div',{style:{padding:'0 12px 10px'}},
         React.createElement('button',{className:'help-trigger',onClick:()=>setShowHelp(true)},
