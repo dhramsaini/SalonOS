@@ -968,6 +968,38 @@ body.light kbd{background:#fff}
 .intake-match{border:1px solid var(--border);border-left:3px solid var(--green);border-radius:var(--r);padding:14px 16px;margin-bottom:18px;background:var(--bg3)}
 .intake-match.new{border-left-color:var(--orange)}
 .rawbox{max-height:220px;overflow:auto;background:var(--bg3);border:1px solid var(--border);border-radius:var(--r);padding:12px;font-size:11px;line-height:1.55;color:var(--text2);white-space:pre-wrap;margin-top:10px}
+/* FilterGrid (js/77) — dense list with a filter box under every heading */
+.fgrid-wrap{overflow:auto;border:1px solid var(--border2);border-radius:var(--r)}
+table.fgrid{border-collapse:collapse;width:100%;font-size:13px}
+table.fgrid th,table.fgrid td{border:1px solid var(--border);padding:7px 9px;white-space:nowrap}
+table.fgrid thead th{position:sticky;top:0;z-index:2;background:var(--bg3);font-weight:700;color:var(--text);text-transform:none;letter-spacing:0;font-size:13px}
+table.fgrid thead tr.fgrid-filters th{top:35px;padding:5px 6px;background:var(--bg3)}
+table.fgrid tr.fgrid-filters input{width:100%;min-width:60px;box-sizing:border-box;height:26px;padding:0 6px;font-size:12px;font-family:var(--font);background:var(--bg);color:var(--text);border:1px solid var(--border2);border-radius:4px;outline:none}
+table.fgrid tr.fgrid-filters input:focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(47,95,224,.18)}
+table.fgrid tbody tr:nth-child(odd) td{background:var(--bg2)}
+table.fgrid tbody tr:nth-child(even) td{background:var(--bg3)}
+table.fgrid tbody tr{cursor:default}
+table.fgrid tbody tr:hover td{background:rgba(47,95,224,.07)}
+table.fgrid tbody tr.fgrid-sel td{background:rgba(64,170,255,.32)}
+table.fgrid tbody td.fgrid-cell-sel{box-shadow:inset 0 0 0 2px rgba(47,95,224,.55)}
+table.fgrid td.fgrid-mono{font-family:monospace;font-size:12px}
+table.fgrid td.fgrid-act{width:1px}
+table.fgrid td.fgrid-empty{text-align:center;padding:24px;color:var(--text3)}
+.fgrid-count{color:var(--red);font-weight:700;margin-left:4px}
+.fgrid-clear{background:none;border:none;color:var(--accent);cursor:pointer;font-size:12px;font-family:var(--font);padding:0;white-space:nowrap}
+.fgrid-foot{display:flex;justify-content:flex-end;font-size:12px;color:var(--text2);margin-top:8px}
+table.fgrid tr.fgrid-filters input::placeholder{color:transparent}
+/* Phones: rows become cards (see PHONE CARD VIEW); the filter boxes stay, two to a line, labelled. */
+@media(max-width:640px){
+  table.fgrid[data-mcards] thead{display:block}
+  table.fgrid[data-mcards] thead tr:first-child{display:none}
+  table.fgrid[data-mcards] tr.fgrid-filters{display:flex;flex-wrap:wrap;gap:6px;background:none;border:0;padding:0;margin:0 0 10px}
+  table.fgrid[data-mcards] tr.fgrid-filters th{display:block;flex:1 1 40%;padding:0;border:0;position:static;background:none}
+  table.fgrid[data-mcards] tr.fgrid-filters th:empty{display:none}
+  table.fgrid tr.fgrid-filters input{height:32px;font-size:13px}
+  table.fgrid tr.fgrid-filters input::placeholder{color:var(--text3)}
+  .fgrid-wrap{border:0;max-height:none!important}
+}
 
 </style>
 <style>
@@ -998,7 +1030,7 @@ body.light kbd{background:#fff}
 <script src="js/05-daily-sales.js?v=192859918e"></script>
 <script src="js/06-attendance-salary.js?v=7e4c88a0f1"></script>
 <script src="js/07-incentives.js?v=66f0d6c6b3"></script>
-<script src="js/08-advances-vendors.js?v=c8dc5e0388"></script>
+<script src="js/08-advances-vendors.js?v=b41edad370"></script>
 <script src="js/09-registers-statutory.js?v=3965654911"></script>
 <script src="js/10-collections-bank.js?v=cf1ef25155"></script>
 <script src="js/11-expenses-reports.js?v=a20cd8bc6b"></script>
@@ -1068,6 +1100,7 @@ body.light kbd{background:#fff}
 <script src="js/74-presentation.js?v=2d954944f7"></script>
 <script src="js/75-reco-review.js?v=f03fb1cf61"></script>
 <script src="js/76-collection-protect.js?v=a8a4232ec7"></script>
+<script src="js/77-filter-grid.js?v=7f48642eab"></script>
 <script src="js/60-final-freeze.js?v=f08e1fd25b"></script>
 <script src="js/14-import-and-app.js?v=cf4f6a09f7"></script>
 <script>
@@ -1078,10 +1111,13 @@ body.light kbd{background:#fff}
 // it; re-checked on DOM changes (debounced). Wider screens ignore the attributes entirely. ──
 (function(){
   function labelFor(table){
-    const head=table.tHead&&table.tHead.rows[table.tHead.rows.length-1];
+    // The last heading row, skipping a row of filter boxes (data-filter-row); a heading cell may
+    // name its column with data-label when its text carries more (e.g. a record count).
+    const rows=table.tHead?[...table.tHead.rows].filter(r=>!r.hasAttribute('data-filter-row')):[];
+    const head=rows[rows.length-1];
     if(!head)return null;
     const labels=[];
-    for(const th of head.cells){const span=th.colSpan||1;const txt=(th.innerText||'').replace(/[▾▴▲▼↑↓⇅⬍]/g,'').replace(/\s+/g,' ').trim();for(let i=0;i<span;i++)labels.push(txt);}
+    for(const th of head.cells){const span=th.colSpan||1;const txt=th.hasAttribute('data-label')?th.getAttribute('data-label'):(th.innerText||'').replace(/[▾▴▲▼↑↓⇅⬍]/g,'').replace(/\s+/g,' ').trim();for(let i=0;i<span;i++)labels.push(txt);}
     return labels;
   }
   function scan(){
