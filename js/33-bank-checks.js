@@ -213,6 +213,7 @@ function markBankChangeAlertsSeen(sid,ids){const L=loadBankChangeAlerts(sid).map
 function bankCloseMarkFinal(sid,year,month,onNavTab){
   const u=currentSessionUser();if(!u||!(u.role==='Super Admin'||(typeof userCanEditSheet==='function'&&userCanEditSheet(u,sid,'outlet-pnl')))){window.alert('Only someone who can edit the P&L can mark the month Final.');return false;}
   const {fy,mi}=calToFYMI(year,month);const lbl=RPT_MONTHS[month]+' '+year;if(isPnlFinal(sid,fy,mi)){window.alert(lbl+' is already Final.');return false;}
+  const lm=typeof pnlSheetsLockedMessage==='function'?pnlSheetsLockedMessage(sid,year,month):'';if(lm){window.alert(lm);return false;}
   const cm=typeof collectionFinalBlockMessage==='function'?collectionFinalBlockMessage(sid,year,month):'';if(cm){window.alert(cm);return false;}
   if(!monthFinalMappingOk(sid,year,month,onNavTab))return false;
   if(!window.confirm('Mark '+lbl+' FINAL? The whole month locks: nobody — Super Admin included — can change Daily Sales, Vendors, Attendance, Salary, Incentive, Advances, Penalties or the P&L for it. Only a Super Admin can un-finalize it, with a reason.'))return false;
