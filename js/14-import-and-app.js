@@ -276,6 +276,7 @@ const SALON_TABS=[
   {id:'due-dates',label:'Due Dates',icon:'📌',group:'Money'},
   {id:'recurring-expenses',label:'Recurring Expenses',icon:'🔁',group:'Money'},
   {id:'fixed-assets',label:'Fixed Assets',icon:'🏢',group:'Money'},
+  {id:'bank-upload',label:'Upload',icon:'⬆',group:'Bank'},
   {id:'bank-statement',label:'Bank Statement',icon:'🏦',group:'Bank'},
   {id:'bank-reconcile',label:'Reconcile',icon:'🔁',group:'Bank'},
   {id:'bank-payment',label:'Bank Payment',icon:'🏧',group:'Bank'},
@@ -297,7 +298,7 @@ const SALON_SHEET_GROUPS=[
   {id:'g-recover',label:'Advances & Penalties',icon:'💳',section:'Staff & Pay',tabs:['advance','penalty']},
   {id:'g-collection',label:'Collection',icon:'📥',section:'Money',tabs:['collection','collection-sheet']},
   {id:'g-vendors',label:'Vendors',icon:'🏭',section:'Money',tabs:['vendors','recurring-expenses','fixed-assets']},
-  {id:'g-bank',label:'Bank',icon:'🏦',section:'Bank',tabs:['bank-statement','bank-reconcile','bank-payment']},
+  {id:'g-bank',label:'Bank',icon:'🏦',section:'Bank',tabs:['bank-upload','bank-statement','bank-reconcile','bank-payment']},
   {id:'g-pnl',label:'P&L',icon:'📈',section:'Reports',tabs:['outlet-pnl','previous-pnl']},
   {id:'g-reports',label:'Reports',icon:'📇',section:'Reports',tabs:['reports','due-dates']},
   {id:'g-tools',label:'Tools',icon:'🧰',section:'Tools',tabs:['tally-export','import-center','audit-log']},
@@ -316,6 +317,10 @@ function sheetMenuEntries(visible){
   });
   return out.sort((a,b)=>a.ord-b.ord);
 }
+// Bank → Upload / Bank Statement: one screen in two views. Declared here, not inside App, so the
+// screen isn't rebuilt (losing what was typed) every time App redraws.
+function BankUploadTab(p){return React.createElement(BankStatement,{...p,view:'upload'});}
+function BankStatementTab(p){return React.createElement(BankStatement,{...p,view:'lines'});}
 function sheetEntryMatches(e,q){return !q||e.label.toLowerCase().includes(q)||e.tabs.some(t=>t.label.toLowerCase().includes(q));}
 // The sub-tab last used in each group, so the menu entry reopens it.
 const SHEET_SUB_KEY='sos_sheet_sub';
@@ -503,9 +508,9 @@ function App(){
     if(!user||user.role==='Super Admin')return;
     const oa=(user.sheetAccessByOutlet&&selectedSalon&&user.sheetAccessByOutlet[selectedSalon.id])||user.sheetAccess;
     if(!oa)return;
-    const currentAllowed=(oa[salonTab]||'View Only')!=='No Access';
+    const currentAllowed=(oa[sheetPermId(salonTab)]||'View Only')!=='No Access';
     if(currentAllowed)return;
-    const firstAllowed=SALON_TABS.find(t=>(oa[t.id]||'View Only')!=='No Access');
+    const firstAllowed=SALON_TABS.find(t=>(oa[sheetPermId(t.id)]||'View Only')!=='No Access');
     if(firstAllowed)setSalonTab(firstAllowed.id);
   },[user,salonTab,selectedSalon]);
   // A salon-only sheet doesn't exist on a restaurant outlet (and the other way round) — opening
@@ -1026,7 +1031,7 @@ function App(){
   // working sheet, so showing the tab itself is safe regardless of the sheet-permission matrix.
   const visibleSalonTabs=((user&&user.role==='Super Admin')||!user||!outletSheetAccess
     ?salonTabsFor(selectedSalon)
-    :salonTabsFor(selectedSalon).filter(t=>(outletSheetAccess[t.id]||'View Only')!=='No Access'||(isSummaryApproverRole(user)&&(t.id==='salary-working'||t.id==='incentive-working')))
+    :salonTabsFor(selectedSalon).filter(t=>(outletSheetAccess[sheetPermId(t.id)]||'View Only')!=='No Access'||(isSummaryApproverRole(user)&&(t.id==='salary-working'||t.id==='incentive-working')))
   ).filter(t=>!isReportOnlyRole||REPORTS_ONLY_TAB_IDS.includes(t.id));
   // Guards the "🔗 jump to Bank Statement / Daily Sales & Exp" links (Collection Sheet, etc.)
   // too — a report-only user can't land on a working document by clicking through one of those
@@ -1055,7 +1060,8 @@ function App(){
     'outlet-pnl':OutletPnLSheet,
     'collection':CollectionReco,
     'collection-sheet':CollectionSheetView,
-    'bank-statement':BankStatement,
+    'bank-upload':BankUploadTab, // same screen, upload part only
+    'bank-statement':BankStatementTab, // same screen, lines only
     'bank-reconcile':function BankReconcileTab(p){return React.createElement(BankReconcileSheet,p);}, // js/72 loads after this file
     'bank-payment':BankPaymentSheet,
     'tally-export':TallyExportSheet,
@@ -1148,7 +1154,7 @@ function App(){
   const sheetsAllowedForSalon=(sn)=>{
     if(!user||user.role==='Super Admin')return salonTabsFor(sn);
     const oa=(user.sheetAccessByOutlet&&user.sheetAccessByOutlet[sn.id])||user.sheetAccess||null;
-    const base=!oa?salonTabsFor(sn):salonTabsFor(sn).filter(t=>(oa[t.id]||'View Only')!=='No Access'||(isSummaryApproverRole(user)&&(t.id==='salary-working'||t.id==='incentive-working')));
+    const base=!oa?salonTabsFor(sn):salonTabsFor(sn).filter(t=>(oa[sheetPermId(t.id)]||'View Only')!=='No Access'||(isSummaryApproverRole(user)&&(t.id==='salary-working'||t.id==='incentive-working')));
     return base.filter(t=>!isReportOnlyRole||REPORTS_ONLY_TAB_IDS.includes(t.id));
   };
   const CMD_ACTIONS=[

@@ -373,7 +373,10 @@ function userCanSeeOutlet(u,outletId){
 // Can this user change this sheet on this outlet? Same rule as the database's write check
 // (salonos_key_access): outlet level must be View and Edit, never for Reviewer / Owner roles, and
 // the sheet itself not set below Edit in User Management.
+// A sheet that shares another sheet's permission (Bank → Upload follows Bank Statement).
+function sheetPermId(id){return id==='bank-upload'?'bank-statement':id;}
 function userCanEditSheet(u,outletId,sheetId){
+  sheetId=sheetPermId(sheetId);
   if(!u)return false;
   if(u.role==='Super Admin')return true;
   if(['Reviewer','Owner'].includes(u.role))return false; // Salon Owner follows the outlet/sheet access set in User Management

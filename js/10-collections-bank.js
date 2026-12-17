@@ -2771,7 +2771,7 @@ function autoSettleSalaryRows(salonId,candidates){
   });
   return{settledByRow,total};
 }
-function BankStatement({salon,onNavTab}={}){
+function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (Bank sub-tabs) | none = everything
   const salonId=salon?.id;
   const bsWrapRef=useRef(null);
   const cellRange=useExcelCellRange(bsWrapRef);
@@ -3754,6 +3754,8 @@ function BankStatement({salon,onNavTab}={}){
     const pickedRealVendor=value!==''&&value!=='__none__'&&!value.startsWith('EMP:');
     return{...r,vendorOverride,nature:pickedRealVendor?'Vendor Payment':r.nature};
   }));
+  // Filter boxes under the headings (type to narrow; all boxes together) — on top of the ▾ filters.
+  const [bsBox,setBsBox]=useState({});
   const FILTER_COLS=[
     {key:'transactionDate',label:bankHeaders[0],type:'date',get:r=>r.transactionDate||'(blank)',raw:r=>toISO(r.transactionDate)},
     {key:'valueDate',label:bankHeaders[1],type:'date',get:r=>r.valueDate||'(blank)',raw:r=>toISO(r.valueDate)},
@@ -3832,6 +3834,8 @@ function BankStatement({salon,onNavTab}={}){
     if(acctView!=='all'&&typeof mbOn==='function'&&mbOn(salonId)&&mbAcctOf(r,salonId)!==acctView)return false;
     if(search&&![r.transactionDate,r.description,r.refNo,r.nature,r.cradleeDate].join(' ').toLowerCase().includes(search.toLowerCase()))return false;
     for(const qf of quickFilters){if(!matchesQuickFilter(r,qf))return false;}
+    for(const k in bsBox){const v=String(bsBox[k]||'').trim().toLowerCase();if(!v)continue;const col=FILTER_COLS.find(c=>c.key===k);
+      if(col&&!(String(col.get(r))+' '+(col.raw?String(col.raw(r)??''):'')).toLowerCase().includes(v))return false;}
     for(const col of FILTER_COLS){
       const active=columnFilters[col.key];
       if(active===undefined)continue;
@@ -4472,7 +4476,7 @@ function BankStatement({salon,onNavTab}={}){
       React.createElement('span',null,'⚠ ',React.createElement('b',null,setDtMismatch.length+' settlement line'+(setDtMismatch.length===1?'':'s')),' have a Date as per Cradlee different from the sale date in the bank narration (SETDT), e.g. '+(setDtMismatch[0].transactionDate||'')+': '+(setDtMismatch[0].cradleeDate||'blank')+' instead of '+settlementDateFromNarration(setDtMismatch[0].description)+'. Collection Reco adds bank credits by this date.'),
       React.createElement('button',{className:'btn btn-primary btn-sm',onClick:fixSetDt},'Fix from narration')),
     React.createElement('div',{className:'section-header'},
-      React.createElement('div',null,React.createElement('div',{className:'page-title'},'Bank Statement'),React.createElement('div',{className:'page-sub'},'Import a bank-specific statement and map transactions with Cradlee details')),
+      React.createElement('div',null,React.createElement('div',{className:'page-title'},view==='upload'?'Upload Bank Statement':'Bank Statement'),React.createElement('div',{className:'page-sub'},'Import a bank-specific statement and map transactions with Cradlee details')),
       React.createElement('div',{className:'quick-actions'},
         onNavTab&&React.createElement('button',{className:'btn btn-ghost btn-sm',title:'Jump to Due Dates',onClick:()=>onNavTab('due-dates')},'📅 Due Dates'),
         BANK_LOGIN_URLS[bank]&&React.createElement('div',{style:{display:'flex',gap:6,alignItems:'center'}},
@@ -4491,6 +4495,13 @@ function BankStatement({salon,onNavTab}={}){
         rows.length>0&&React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(255,107,107,.1)',border:'1px solid rgba(255,107,107,.3)',color:'var(--red)'},onClick:clearData},'Clear Data')
       )
     ),
+    // Bank → Statement tab (view 'lines'): the upload cards below are on the Bank → Upload tab instead.
+    view==='lines'&&React.createElement('div',{className:'card',style:{marginBottom:16,display:'flex',alignItems:'center',gap:12,flexWrap:'wrap',padding:'10px 14px'}},
+      React.createElement('span',{style:{fontSize:12.5,color:'var(--text2)'}},rows.length?rows.length+' bank lines':'No bank lines yet.'),
+      onNavTab&&React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>onNavTab('bank-upload')},'⬆ Upload a statement'),
+      message&&React.createElement('span',{style:{fontSize:12,color:message.startsWith('Import failed')?'var(--red)':'var(--green)',flex:'1 1 300px'}},message)),
+    // Bank → Upload tab (view 'upload') — and the old single screen (no view) — show the upload cards.
+    view!=='lines'&&React.createElement(React.Fragment,null,
     React.createElement('div',{className:'card',style:{marginBottom:16,background:'rgba(74,158,255,0.06)',border:'1px solid rgba(74,158,255,0.25)'}},
       React.createElement('div',{style:{display:'flex',gap:12,alignItems:'flex-start'}},
         React.createElement('div',{style:{fontSize:20}},'🏦'),
@@ -4657,7 +4668,12 @@ function BankStatement({salon,onNavTab}={}){
       ),
       message&&React.createElement('div',{style:{marginTop:12,padding:10,borderRadius:'var(--r)',fontSize:12,color:message.startsWith('Import failed')?'var(--red)':'var(--green)',background:message.startsWith('Import failed')?'rgba(255,107,107,.08)':'rgba(76,175,125,.08)'}},message)
     ),
-    rows.length>0&&React.createElement(React.Fragment,null,
+    ),
+    // Upload tab: after a file is in, a way on to the lines.
+    view==='upload'&&rows.length>0&&onNavTab&&React.createElement('div',{className:'card',style:{marginBottom:16,display:'flex',alignItems:'center',gap:12,flexWrap:'wrap'}},
+      React.createElement('span',{style:{fontSize:13}},rows.length+' bank line'+(rows.length===1?'':'s')+' imported.'),
+      React.createElement('button',{className:'btn btn-primary btn-sm',onClick:()=>onNavTab('bank-statement')},'Open Bank Statement →')),
+    view!=='upload'&&rows.length>0&&React.createElement(React.Fragment,null,
       React.createElement('div',{className:'grid3',style:{marginBottom:16}},
         React.createElement('div',{className:'metric-card blue'},React.createElement('div',{className:'metric-label'},'Transactions'),React.createElement('div',{className:'metric-value'},filtered.length)),
         React.createElement('div',{className:'metric-card red'},React.createElement('div',{className:'metric-label'},'Total Debit'),React.createElement('div',{className:'metric-value'},money(totals.debit))),
@@ -4744,7 +4760,7 @@ function BankStatement({salon,onNavTab}={}){
             !bsAll&&React.createElement('button',{className:'btn btn-ghost btn-sm',disabled:pg>=pages-1,onClick:()=>setBsPage(pg+1)},'Next ›'),
             !bsAll&&React.createElement('button',{className:'btn btn-ghost btn-sm',disabled:pg>=pages-1,onClick:()=>setBsPage(pages-1)},'Last »'),
             React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>setBsAll(a=>!a)},bsAll?'Show 100 at a time':'Show all'));})(),
-        React.createElement('div',{className:'table-wrap',ref:bsWrapRef,style:{maxHeight:'70vh',overflowY:'auto'}},React.createElement('table',null,
+        React.createElement('div',{className:'table-wrap',ref:bsWrapRef,style:{maxHeight:'70vh',overflowY:'auto'}},React.createElement('table',{className:'bsgrid','data-no-mcards':''},
           React.createElement('thead',null,React.createElement('tr',null,
             React.createElement('th',{style:{width:32,position:'sticky',top:0,left:0,zIndex:5,background:'var(--th-bg)'}},React.createElement('input',{type:'checkbox',
               checked:filtered.length>0&&filtered.every(r=>selected.has(r.id)),
@@ -4760,14 +4776,20 @@ function BankStatement({salon,onNavTab}={}){
                   style:{display:'inline-flex',alignItems:'center',gap:6,cursor:'pointer',userSelect:'none',padding:'3px 6px',borderRadius:5,background:isOpen?'rgba(47,95,224,0.16)':'transparent',transition:'background 0.12s'},
                   onClick:e=>openFilterAt(col.key,e)
                 },
-                  col.label,
+                  col.label,col.key==='description'&&React.createElement('span',{className:'fgrid-count'},' '+filtered.length+' Record(s)'),
                   React.createElement('span',{style:{display:'inline-flex',alignItems:'center',justifyContent:'center',width:14,height:14,borderRadius:3,background:active?'var(--accent)':'transparent',color:active?'#1a1410':'var(--text3)',fontSize:8}},'▾')
                 )
               );
             }),
-            React.createElement('th',{style:{position:'sticky',top:0,zIndex:4,background:'var(--th-bg)'}})
+            React.createElement('th',{style:{position:'sticky',top:0,zIndex:4,background:'var(--th-bg)'}},Object.values(bsBox).some(v=>String(v||'').trim())&&React.createElement('button',{type:'button',className:'fgrid-clear',onClick:()=>setBsBox({})},'Clear boxes'))
+          ),
+          React.createElement('tr',{className:'fgrid-filters','data-filter-row':''},
+            React.createElement('th',{style:{position:'sticky',top:'var(--bs-h1,37px)',left:0,zIndex:5,background:'var(--th-bg)'}}),
+            ...FILTER_COLS.map((col,ci)=>React.createElement('th',{key:col.key,style:{position:'sticky',top:'var(--bs-h1,37px)',zIndex:ci===0?5:4,background:'var(--th-bg)',...(ci===0?{left:32,borderRight:'2px solid var(--accent)'}:{})}},
+              React.createElement('input',{type:'search',value:bsBox[col.key]||'','aria-label':'Filter '+col.label,onChange:e=>{const v=e.target.value;setBsBox(p=>({...p,[col.key]:v}));if(typeof setBsPage==='function')setBsPage(0);}}))),
+            React.createElement('th',{style:{position:'sticky',top:'var(--bs-h1,37px)',zIndex:4,background:'var(--th-bg)'}})
           )),
-          React.createElement('tbody',null,bsSlice(filtered).map((r,ri0,_a,ri=ri0+bsStartOf(filtered))=>React.createElement('tr',{key:r.id,style:selected.has(r.id)?{background:'rgba(47,95,224,0.06)'}:undefined},
+          React.createElement('tbody',null,bsSlice(filtered).map((r,ri0,_a,ri=ri0+bsStartOf(filtered))=>React.createElement('tr',{key:r.id,className:selected.has(r.id)?'fgrid-sel':undefined},
             React.createElement('td',{style:{position:'sticky',left:0,zIndex:2,background:'var(--bg2)'}},React.createElement('input',{type:'checkbox',checked:selected.has(r.id),onChange:()=>toggleSelect(r.id)})),
             React.createElement('td',{'data-xr':ri,'data-xc':0,style:{whiteSpace:'nowrap',position:'sticky',left:32,zIndex:2,borderRight:'2px solid var(--accent)',background:opaqueStickyBg(cellRange.isSelected(ri,0)?'rgba(47,95,224,0.35)':null)}},r.transactionDate),
             React.createElement('td',{'data-xr':ri,'data-xc':1,style:{whiteSpace:'nowrap',background:cellRange.isSelected(ri,1)?'rgba(47,95,224,0.12)':undefined}},r.valueDate),
