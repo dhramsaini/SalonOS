@@ -22,6 +22,20 @@ function ffIncFinal(sid,y,m){return typeof isIWEffectiveLockedFor==='function'&&
 function ffDseFinal(sid,y,m){return typeof isManagerFinalMonth==='function'&&isManagerFinalMonth(sid,'dse',y,m);}
 function ffPnlFinal(sid,y,m){try{const p=calToFYMI(y,m);return typeof isPnlFinal==='function'&&isPnlFinal(sid,p.fy,p.mi);}catch(e){return false;}}
 function ffManualLock(sid,y,m){const r=typeof monthLockRecordFor==='function'?monthLockRecordFor(sid,y,m):null;return !!(r&&r.locked&&(r.source==='manual'||r.source==='pnl-final'));}
+// ── Before a month's P&L can be marked Final, its Salary Working, Incentive Working and Daily Sales
+// & Exp must each be locked. Returns '' when all three are, else a message naming the ones that
+// aren't and how to lock each. Used by P&L → ✓ Mark as Final and the bank ✅ Close tab. ──
+function pnlSheetsUnlocked(sid,y,m){
+  const out=[];
+  if(!ffSalaryFinal(sid,y,m))out.push({sheet:'Salary Working',how:'Salary Working → ✓ Approve All (or 🔒 Lock Entire Month)'});
+  if(!ffIncFinal(sid,y,m))out.push({sheet:'Incentive Working',how:'Incentive Working → ✓ Approve All (or 🔒 Lock Entire Month)'});
+  if(!ffDseFinal(sid,y,m))out.push({sheet:'Daily Sales & Exp',how:'Daily Sales & Exp → tick Mark Month Final'});
+  return out;
+}
+function pnlSheetsLockedMessage(sid,y,m){
+  const L=pnlSheetsUnlocked(sid,y,m);if(!L.length)return'';
+  return 'The '+FF_MON[m]+' '+y+' P&L can’t be marked Final yet — '+L.map(x=>x.sheet).join(', ')+' '+(L.length===1?'is':'are')+' not locked. Lock '+(L.length===1?'it':'them')+' first:\n• '+L.map(x=>x.how).join('\n• ');
+}
 // letters: S salary approved/locked · M month locked by hand or by P&L Final · I incentive · D Daily Sales & Exp · P P&L
 const FF_AREAS={billing:'MDP',advance:'SIDP',dsePost:'MDP',pay:'SIP'};
 // Returns [why, where to undo it, screen name, direct link] — or '' when nothing in those parts is final.
