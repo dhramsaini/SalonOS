@@ -287,6 +287,41 @@ const SALON_TABS=[
   {id:'audit-log',label:'Audit Log',icon:'🕵',group:'Tools'},
 ];
 const SALON_MENU_GROUPS=['Overview','Today','Staff & Pay','Money','Bank','Reports','Tools'];
+// ── Sheet groups: related sheets share one menu entry and open as sub-tabs of it. Every sheet keeps
+// its own id, screen, data and per-sheet permission, so links, alerts, Ctrl+K and "open this sheet"
+// still reach it (inside its group). Where a user may open only one sheet of a group, the menu shows
+// that sheet under its own name. section = where the group sits in the side menu. ──
+const SALON_SHEET_GROUPS=[
+  {id:'g-salary',label:'Salary',icon:'📋',section:'Staff & Pay',tabs:['salary-working','master-salary']},
+  {id:'g-incentive',label:'Incentive',icon:'🏆',section:'Staff & Pay',tabs:['incentive-working','daily-incentive','service-charge']},
+  {id:'g-recover',label:'Advances & Penalties',icon:'💳',section:'Staff & Pay',tabs:['advance','penalty']},
+  {id:'g-collection',label:'Collection',icon:'📥',section:'Money',tabs:['collection','collection-sheet']},
+  {id:'g-vendors',label:'Vendors',icon:'🏭',section:'Money',tabs:['vendors','recurring-expenses','fixed-assets']},
+  {id:'g-bank',label:'Bank',icon:'🏦',section:'Bank',tabs:['bank-statement','bank-reconcile','bank-payment']},
+  {id:'g-pnl',label:'P&L',icon:'📈',section:'Reports',tabs:['outlet-pnl','previous-pnl']},
+  {id:'g-reports',label:'Reports',icon:'📇',section:'Reports',tabs:['reports','due-dates']},
+  {id:'g-tools',label:'Tools',icon:'🧰',section:'Tools',tabs:['tally-export','import-center','audit-log']},
+];
+const SHEET_GROUP_OF={};SALON_SHEET_GROUPS.forEach(g=>g.tabs.forEach(id=>{SHEET_GROUP_OF[id]=g;}));
+// The menu entries for the sheets a user may open, in menu order: {key,label,icon,group,tabs:[sheets]}.
+function sheetMenuEntries(visible){
+  const idx=id=>SALON_TABS.findIndex(t=>t.id===id);const out=[];const seen=new Set();
+  (visible||[]).forEach(t=>{
+    const g=SHEET_GROUP_OF[t.id];
+    if(!g){out.push({key:t.id,label:t.label,icon:t.icon,group:t.group,tabs:[t],ord:idx(t.id)});return;}
+    if(seen.has(g.id))return;seen.add(g.id);
+    const kids=g.tabs.map(id=>visible.find(x=>x.id===id)).filter(Boolean);
+    if(kids.length===1){const k=kids[0];out.push({key:k.id,label:k.label,icon:k.icon,group:k.group,tabs:kids,ord:idx(k.id)});return;}
+    out.push({key:g.id,label:g.label,icon:g.icon,group:g.section,tabs:kids,ord:idx(kids[0].id)});
+  });
+  return out.sort((a,b)=>a.ord-b.ord);
+}
+function sheetEntryMatches(e,q){return !q||e.label.toLowerCase().includes(q)||e.tabs.some(t=>t.label.toLowerCase().includes(q));}
+// The sub-tab last used in each group, so the menu entry reopens it.
+const SHEET_SUB_KEY='sos_sheet_sub';
+function sheetSubMemo(){try{const v=JSON.parse(localStorage.getItem(SHEET_SUB_KEY)||'{}');return v&&typeof v==='object'?v:{};}catch(e){return{};}}
+function sheetSubRemember(id){const g=SHEET_GROUP_OF[id];if(!g)return;try{const m=sheetSubMemo();if(m[g.id]!==id){m[g.id]=id;localStorage.setItem(SHEET_SUB_KEY,JSON.stringify(m));}}catch(e){}}
+function sheetEntryTarget(e,current){if(e.tabs.some(t=>t.id===current))return current;const m=sheetSubMemo()[e.key];return(e.tabs.find(t=>t.id===m)||e.tabs[0]).id;}
 // ── 🔔 Alerts bell (automation phase 2) — the open alerts from the nightly server check, for the
 // outlets this person can see. Refreshes every 5 minutes, on window focus, and after "Run checks
 // now"; an alert already fixed on this device is hidden until the next run closes it. ──
@@ -1000,6 +1035,7 @@ function App(){
     if(isReportOnlyRole&&!REPORTS_ONLY_TAB_IDS.includes(tabId)){addToast('This is a working document — not available on a reports-only account.','info');return;}
     setSalonTab(tabId);
   };
+  if(activePage==='salon')sheetSubRemember(salonTab); // a group's menu entry reopens its last sub-tab (no hook: early returns above)
   const SALON_TAB_COMPONENTS={
     'outlet-dashboard':(props)=>React.createElement(OutletDashboard,{salon:selectedSalon,period}),
     'appointments':AppointmentBook,
@@ -1083,6 +1119,12 @@ function App(){
             React.createElement('span',{className:'ms-icon'},cur?cur.icon:'📋'),
             React.createElement('span',null,cur?cur.label:'Choose a sheet'),
             React.createElement('span',{className:'ms-more'},'All sheets ▾'));})(),
+        // Sub-tabs of a sheet group (SALON_SHEET_GROUPS) — each is the original sheet, unchanged.
+        (()=>{const en=sheetMenuEntries(visibleSalonTabs).find(x=>x.tabs.length>1&&x.tabs.some(t=>t.id===salonTab));if(!en)return null;
+          return React.createElement('div',{className:'sheet-subtabs',role:'tablist','aria-label':en.label},
+            React.createElement('span',{className:'sheet-subtabs-title'},en.icon+' '+en.label),
+            en.tabs.map(t=>React.createElement('button',{key:t.id,type:'button',role:'tab','aria-selected':t.id===salonTab,className:'sheet-subtab'+(t.id===salonTab?' active':''),
+              onClick:()=>{if(t.id!==salonTab)navToSalonTab(t.id);}},React.createElement('span',{'aria-hidden':true},t.icon),' ',t.label)));})(),
         // The outlet's sheets are in the side menu (renderOutletMenu), grouped by section.
         salonTab==='outlet-dashboard'
           ?React.createElement(OutletDashboard,{key:'dash-outlet-'+(selectedSalon?selectedSalon.id:'none'),salon:selectedSalon,period,onNavTab:navToSalonTab})
@@ -1123,14 +1165,17 @@ function App(){
   const renderOutletMenu=()=>{
     const q=menuQuery.trim().toLowerCase();
     const goSheet=(id)=>{setSalonTab(id);closeSidebar();const el=document.querySelector('.content');if(el)el.scrollTop=0;};
-    const item=t=>React.createElement('div',{key:t.id,className:'nav-item sub'+(salonTab===t.id?' active':''),tabIndex:0,role:'button',
-      onClick:()=>goSheet(t.id),onKeyDown:e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();goSheet(t.id);}}},
-      React.createElement('span',{className:'icon'},t.icon),t.label);
+    const entries=sheetMenuEntries(visibleSalonTabs);
+    const item=en=>{const on=en.tabs.some(t=>t.id===salonTab);const go=()=>goSheet(sheetEntryTarget(en,salonTab));
+      return React.createElement('div',{key:en.key,className:'nav-item sub'+(on?' active':''),tabIndex:0,role:'button',title:en.tabs.length>1?en.tabs.map(t=>t.label).join(' · '):undefined,
+        onClick:go,onKeyDown:e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go();}}},
+        React.createElement('span',{className:'icon'},en.icon),en.label,
+        en.tabs.length>1&&React.createElement('span',{className:'om-count'},en.tabs.length));};
     const sections=SALON_MENU_GROUPS.map(g=>{
-      const tabs=visibleSalonTabs.filter(t=>t.group===g&&(!q||t.label.toLowerCase().includes(q)));
+      const tabs=entries.filter(en=>en.group===g&&sheetEntryMatches(en,q));
       if(!tabs.length)return null;
       if(g==='Overview')return React.createElement(React.Fragment,{key:g},tabs.map(item));
-      const open=!!q||!menuClosed.includes(g)||tabs.some(t=>t.id===salonTab);
+      const open=!!q||!menuClosed.includes(g)||tabs.some(en=>en.tabs.some(t=>t.id===salonTab));
       return React.createElement('div',{key:g},
         React.createElement('button',{type:'button',className:'om-head','aria-expanded':open,onClick:()=>toggleMenuGroup(g)},
           React.createElement('span',{className:'om-dot',style:{background:SALON_TAB_GROUP_COLORS[g]||'var(--text3)'}}),g,
@@ -1140,7 +1185,7 @@ function App(){
     return React.createElement('div',{className:'outlet-menu'},
       React.createElement('input',{className:'outlet-menu-find',type:'search',placeholder:'Find a sheet…',value:menuQuery,
         onChange:e=>setMenuQuery(e.target.value),
-        onKeyDown:e=>{if(e.key==='Escape')setMenuQuery('');if(e.key==='Enter'){const first=visibleSalonTabs.find(t=>!q||t.label.toLowerCase().includes(q));if(first&&q){goSheet(first.id);setMenuQuery('');}}}}),
+        onKeyDown:e=>{if(e.key==='Escape')setMenuQuery('');if(e.key==='Enter'){const first=entries.find(en=>sheetEntryMatches(en,q));if(first&&q){const hit=first.tabs.find(t=>t.label.toLowerCase().includes(q));goSheet(hit?hit.id:sheetEntryTarget(first,salonTab));setMenuQuery('');}}}}),
       sections.length?sections:React.createElement('div',{className:'om-empty'},'No sheet matches'));
   };
 
@@ -1315,10 +1360,10 @@ function App(){
           React.createElement('button',{type:'button',className:'btn btn-ghost',onClick:()=>setModulePickerOpen(false)},'Close')
         ),
         React.createElement('div',{className:'module-grid'},
-          visibleSalonTabs.filter(t=>!moduleQuery.trim()||t.label.toLowerCase().includes(moduleQuery.trim().toLowerCase())).map(t=>
-            React.createElement('button',{key:t.id,type:'button',className:salonTab===t.id?'active':'',style:{'--mgc':SALON_TAB_GROUP_COLORS[t.group]||'var(--accent)'},
-              onClick:()=>{setSalonTab(t.id);setModulePickerOpen(false);const el=document.querySelector('.content');if(el)el.scrollTop=0;}},
-              React.createElement('span',{className:'mg-icon'},t.icon),t.label))
+          sheetMenuEntries(visibleSalonTabs).filter(en=>sheetEntryMatches(en,moduleQuery.trim().toLowerCase())).map(en=>
+            React.createElement('button',{key:en.key,type:'button',className:en.tabs.some(t=>t.id===salonTab)?'active':'',style:{'--mgc':SALON_TAB_GROUP_COLORS[en.group]||'var(--accent)'},
+              onClick:()=>{setSalonTab(sheetEntryTarget(en,salonTab));setModulePickerOpen(false);const el=document.querySelector('.content');if(el)el.scrollTop=0;}},
+              React.createElement('span',{className:'mg-icon'},en.icon),en.label))
         )
       )
     )

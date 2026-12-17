@@ -1636,13 +1636,12 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     React.createElement(BillBankMatchStrip,{salonId,onChanged:()=>setInvoices(loadVendorInvoices(salonId))}),
     // ── Tab bar ──
     React.createElement('div',{className:'tab-bar',style:{marginBottom:16}},
-      [{id:'master',label:'📋 Master Vendor List'},{id:'invoices',label:'🧾 Invoices & Payments'},{id:'messages',label:'📣 Messages'},{id:'outstanding',label:'⏳ Outstanding Invoices'},{id:'ageing',label:'⏱ Ageing'},{id:'performa',label:'📝 Performa Invoice'},{id:'dashboard',label:'📊 Dashboard'},{id:'ledger',label:'📒 Vendor Ledger'}].map(t=>
+      [{id:'master',label:'📋 Master Vendor List'},{id:'invoices',label:'🧾 Invoices & Payments'},{id:'outstanding',label:'⏳ Outstanding & Ageing'},{id:'performa',label:'📝 Performa Invoice'},{id:'dashboard',label:'📊 Dashboard & Messages'},{id:'ledger',label:'📒 Vendor Ledger'}].map(t=>
         React.createElement('button',{key:t.id,className:`tab-btn ${tab===t.id?'active':''}`,onClick:()=>setTab(t.id)},t.label)
       )
     ),
 
     tab==='ledger'&&React.createElement(VendorLedgerPanel,{salon,invoices,vendors,period}),
-    tab==='ageing'&&React.createElement(PayablesAgeingPanel,{salon}),
     showMultiPay&&React.createElement(MultiPayModal,{invoices,vendors,selectedIds:showMultiPay===true?bulkSelectedIds:new Set(),initialVendorId:typeof showMultiPay==='string'&&showMultiPay!=='pick'?showMultiPay:(filterVendor||''),initial:typeof showMultiPay==='object'?showMultiPay:null,bankRows,onSave:saveMultiPay,onClose:()=>setShowMultiPay(false)}),
 
     // ══════════════════════════════════
@@ -1825,7 +1824,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     // ══════════════════════════════════
     // TAB 3 — OUTSTANDING INVOICES (payment not yet made, in full)
     // ══════════════════════════════════
-    tab==='messages'&&React.createElement(React.Fragment,null,React.createElement(VendorPriceWatchCard,{salonId}),React.createElement(VendorMessagesPanel,{salonId,salon})),
+
     tab==='outstanding'&&(()=>{
       const outstandingInv=outstandingInvBase;
       const shown=outFilters.filteredRows;
@@ -1896,6 +1895,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     // ══════════════════════════════════
     // TAB 4 — PERFORMA INVOICE
     // ══════════════════════════════════
+    tab==='outstanding'&&React.createElement('div',{style:{marginTop:18}},React.createElement(PayablesAgeingPanel,{salon})),
     tab==='performa'&&(()=>{
       const piInv=piInvBase;
       const shown=piFilters.filteredRows;
@@ -2043,6 +2043,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
         )
       );
     })(),
+    tab==='dashboard'&&React.createElement('div',{style:{marginTop:18}},React.createElement(VendorPriceWatchCard,{salonId}),React.createElement(VendorMessagesPanel,{salonId,salon})),
 
     // ══════════════════════════════════
     // MODAL — ADD / EDIT VENDOR
