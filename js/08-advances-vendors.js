@@ -964,7 +964,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const [invoices,setInvoices]=useState(()=>loadVendorInvoices(salonId));
   useEffect(()=>{saveVendorInvoices(invoices,salonId);},[invoices,salonId]);
 
-  const [tab,setTab]=useState('invoices');
+  const [tab,setTab]=useState('master'); // opens on the vendor grid
   const [invView,setInvView]=useState('all'); // all | month | pending | pendingMonth          // 'master' | 'invoices' | 'outstanding' | 'performa' | 'dashboard'
   // Daily Sales & Exp signals here after a payment entry on a category-gated row (e.g.
   // Maintenance Expenses) — jump straight to that invoice's Record Payment modal so it can be
@@ -1527,7 +1527,15 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     {key:'cat',label:'Category',get:inv=>invCategoryOf(inv)||'(blank)'},
     {key:'pnl',label:'P&L',get:inv=>{const s=invPnlStatus(inv);return s?s.short:'—';}}
   ];
-  const invFilters=useExcelColumnFilter(filteredInv,INV_FILTER_COLS);
+  // Filter boxes under the headings (type to narrow; all boxes together) — on top of the ▾ column filters.
+  const [invBox,setInvBox]=useState({});
+  const invStatusText=inv=>isPI(inv)?(isPIOpen(inv)?'Pending Tax Invoice':'Settled'):isReducingNote(inv)?inv.docNature:getBalance(inv)<=0?'Cleared':isOverdue(inv)?'Overdue':'Pending';
+  const INV_BOX={invoiceNo:inv=>inv.invoiceNo,docNature:inv=>inv.docNature||'Tax Invoice',vendor:inv=>getVendorName(inv.vendorId)+' '+inv.vendorId,cat:inv=>invCategoryOf(inv),desc:inv=>inv.desc,
+    invoiceDate:inv=>inv.invoiceDate,dueDate:inv=>isPI(inv)?'':inv.dueDate,amount:inv=>Number(inv.amount)+' '+rupee(Number(inv.amount)),pnl:inv=>{const s=invPnlStatus(inv);return s?s.short+' '+s.where:'';},
+    paid:inv=>{const p=getPaid(inv);return p+' '+rupee(p);},balance:inv=>{const b=getBalance(inv);return b<=0?'Cleared':b+' '+rupee(b);},status:invStatusText};
+  const invBoxOn=Object.keys(invBox).filter(k=>String(invBox[k]||'').trim()&&INV_BOX[k]);
+  const boxFilteredInv=!invBoxOn.length?filteredInv:filteredInv.filter(inv=>invBoxOn.every(k=>String(INV_BOX[k](inv)??'').toLowerCase().includes(String(invBox[k]).trim().toLowerCase())));
+  const invFilters=useExcelColumnFilter(boxFilteredInv,INV_FILTER_COLS);
   const invWrapRef=useRef(null);
   const invCellRange=useExcelCellRange(invWrapRef);
   // Vendor lists (Master Vendor List tab, 📋 Vendors window) — columns for FilterGrid (js/77).
@@ -1628,7 +1636,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     React.createElement(BillBankMatchStrip,{salonId,onChanged:()=>setInvoices(loadVendorInvoices(salonId))}),
     // ── Tab bar ──
     React.createElement('div',{className:'tab-bar',style:{marginBottom:16}},
-      [{id:'invoices',label:'🧾 Invoices & Payments'},{id:'messages',label:'📣 Messages'},{id:'outstanding',label:'⏳ Outstanding Invoices'},{id:'ageing',label:'⏱ Ageing'},{id:'performa',label:'📝 Performa Invoice'},{id:'dashboard',label:'📊 Dashboard'},{id:'ledger',label:'📒 Vendor Ledger'},{id:'master',label:'📋 Master Vendor List'}].map(t=>
+      [{id:'master',label:'📋 Master Vendor List'},{id:'invoices',label:'🧾 Invoices & Payments'},{id:'messages',label:'📣 Messages'},{id:'outstanding',label:'⏳ Outstanding Invoices'},{id:'ageing',label:'⏱ Ageing'},{id:'performa',label:'📝 Performa Invoice'},{id:'dashboard',label:'📊 Dashboard'},{id:'ledger',label:'📒 Vendor Ledger'}].map(t=>
         React.createElement('button',{key:t.id,className:`tab-btn ${tab===t.id?'active':''}`,onClick:()=>setTab(t.id)},t.label)
       )
     ),
@@ -1694,18 +1702,20 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
           React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(255,107,107,0.1)',border:'1px solid rgba(255,107,107,0.3)',color:'var(--red)',padding:'5px 12px',borderRadius:'var(--r)',cursor:'pointer',fontSize:12,fontWeight:500},onClick:()=>setShowBulkDeleteConfirm(true)},'🗑 Delete Selected'),
           React.createElement('button',{className:'btn btn-ghost btn-sm',style:{marginLeft:'auto'},onClick:()=>setBulkSelectedIds(new Set())},'Clear selection')
         ),
-        React.createElement('div',{className:'table-wrap',ref:invWrapRef},
-          React.createElement('table',null,
+        React.createElement('div',{className:'table-wrap fgrid-wrap',ref:invWrapRef,style:{maxHeight:'72vh'}},
+          React.createElement('table',{className:'fgrid fgrid-inv','data-no-mcards':''},
             React.createElement('thead',null,React.createElement('tr',null,
               React.createElement('th',{key:'bulk-check',style:{width:32}},
                 invFilters.filteredRows.length>0&&React.createElement('input',{type:'checkbox',
                   checked:invFilters.filteredRows.every(inv=>bulkSelectedIds.has(inv.id)),
                   onChange:e=>setBulkSelectedIds(e.target.checked?new Set(invFilters.filteredRows.map(r=>r.id)):new Set())})),
               invFilters.TH(INV_FILTER_COLS[0]),invFilters.TH(INV_FILTER_COLS[1]),invFilters.TH(INV_FILTER_COLS[2]),invFilters.TH(INV_FILTER_COLS[6]),
-              React.createElement('th',{key:'desc'},'Description'),
+              React.createElement('th',{key:'desc','data-label':'Description'},'Description',React.createElement('span',{className:'fgrid-count'},' '+invFilters.filteredRows.length+' Record(s)')),
               invFilters.TH(INV_FILTER_COLS[3]),invFilters.TH(INV_FILTER_COLS[4]),invFilters.TH(INV_FILTER_COLS[5]),invFilters.TH(INV_FILTER_COLS[7]),
-              React.createElement('th',{key:'paid'},'Total Paid'),React.createElement('th',{key:'bal'},'Balance'),React.createElement('th',{key:'attach'},'Attach'),React.createElement('th',{key:'status'},'Status'),React.createElement('th',{key:'actions'},'Actions')
-            )),
+              React.createElement('th',{key:'paid'},'Total Paid'),React.createElement('th',{key:'bal'},'Balance'),React.createElement('th',{key:'attach'},'Attach'),React.createElement('th',{key:'status'},'Status'),React.createElement('th',{key:'actions'},invBoxOn.length?React.createElement('button',{type:'button',className:'fgrid-clear',onClick:()=>setInvBox({})},'Clear boxes'):'Actions')
+            ),
+            React.createElement('tr',{className:'fgrid-filters','data-filter-row':''},[null,'invoiceNo','docNature','vendor','cat','desc','invoiceDate','dueDate','amount','pnl','paid','balance',null,'status',null].map((k,ci)=>
+              React.createElement('th',{key:k||'x'+ci},k&&React.createElement('input',{type:'search',value:invBox[k]||'','aria-label':'Filter '+k,onChange:e=>{const v=e.target.value;setInvBox(p=>({...p,[k]:v}));}}))))),
             invFilters.filteredRows.length===0
               ?React.createElement('tbody',null,React.createElement('tr',null,React.createElement('td',{colSpan:15,style:{padding:0}},(()=>{
                 const on=[filterVendor&&'vendor: '+getVendorName(filterVendor),filterCat&&'category: '+filterCat,search&&'search: “'+search+'”',invView!=='all'&&'showing: '+({month:'invoices of '+viewMonthLabel,pending:'pending — all months',pendingMonth:'pending — '+viewMonthLabel}[invView]||invView),invFilters.hasActiveFilters&&'column filters'].filter(Boolean);

@@ -988,8 +988,9 @@ body.light kbd{background:#fff}
 .fgrid-wrap{overflow:auto;border:1px solid var(--border2);border-radius:var(--r)}
 table.fgrid{border-collapse:collapse;width:100%;font-size:13px}
 table.fgrid th,table.fgrid td{border:1px solid var(--border);padding:7px 9px;white-space:nowrap}
-table.fgrid thead th{position:sticky;top:0;z-index:2;background:var(--bg3);font-weight:700;color:var(--text);text-transform:none;letter-spacing:0;font-size:13px}
-table.fgrid thead tr.fgrid-filters th{top:35px;padding:5px 6px;background:var(--bg3)}
+table.fgrid thead{position:sticky;top:0;z-index:3}
+table.fgrid thead th{position:static;background:var(--bg3);font-weight:700;color:var(--text);text-transform:none;letter-spacing:0;font-size:13px}
+table.fgrid thead tr.fgrid-filters th{padding:5px 6px;background:var(--bg3)}
 table.fgrid tr.fgrid-filters input{width:100%;min-width:60px;box-sizing:border-box;height:26px;padding:0 6px;font-size:12px;font-family:var(--font);background:var(--bg);color:var(--text);border:1px solid var(--border2);border-radius:4px;outline:none}
 table.fgrid tr.fgrid-filters input:focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(47,95,224,.18)}
 table.fgrid tbody tr:nth-child(odd) td{background:var(--bg2)}
@@ -1041,7 +1042,7 @@ table.fgrid tr.fgrid-filters input::placeholder{color:transparent}
 <script src="js/05-daily-sales.js?v=192859918e"></script>
 <script src="js/06-attendance-salary.js?v=7e4c88a0f1"></script>
 <script src="js/07-incentives.js?v=66f0d6c6b3"></script>
-<script src="js/08-advances-vendors.js?v=9c686b5a75"></script>
+<script src="js/08-advances-vendors.js?v=23d5bffea7"></script>
 <script src="js/09-registers-statutory.js?v=3965654911"></script>
 <script src="js/10-collections-bank.js?v=cf1ef25155"></script>
 <script src="js/11-expenses-reports.js?v=a20cd8bc6b"></script>
