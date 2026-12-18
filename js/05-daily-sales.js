@@ -952,6 +952,7 @@ function DailySalesSheet({salon,period,onRequestVendorPayment,user}={}){
         const newVendor={id:newId,name:invForm.newVendorName.trim(),address:invForm.newVendorAddress,gst:invForm.newVendorGst.trim(),
           cat:invForm.newVendorCat,contact:invForm.newVendorContact,phone:invForm.newVendorPhone,terms:invForm.newVendorTerms,status:invForm.newVendorStatus,
           bankName:invForm.newVendorBankName||'',accountHolder:invForm.newVendorAccountHolder||'',accountNo:String(invForm.newVendorAccountNo||'').replace(/\s/g,''),ifsc:String(invForm.newVendorIfsc||'').trim().toUpperCase(),email:invForm.newVendorEmail||'',
+          ...(typeof accActive==='function'&&accActive(salonId)?{ledgerGroup:accVendorDefault(salonId),ledgerSoftware:accSoftOf(salonId)}:{}),
           tdsApplicable:!!invForm.newVendorTdsApplicable,tdsSection:invForm.newVendorTdsSection,tdsRate:invForm.newVendorTdsRate};
         saveVendors([...vendors,newVendor],salonId);
         vendorId=newId;
@@ -963,7 +964,9 @@ function DailySalesSheet({salon,period,onRequestVendorPayment,user}={}){
     const invFields={vendorId,invoiceNo:invForm.invoiceNo.trim(),docNature:invForm.docNature,
       invoiceDate:dmy(invForm.invoiceDate),bookingDate:dmy(invForm.bookingDate||invForm.invoiceDate),dueDate:dmy(invForm.dueDate),
       taxable:Number(invForm.taxable)||0,igst:Number(invForm.igst)||0,cgst:Number(invForm.cgst)||0,sgst:Number(invForm.sgst)||0,roundOff:Number(invForm.roundOff)||0,
-      amount:invFormTotal,category,desc:invForm.desc,attachment:invForm.attachment};
+      amount:invFormTotal,category,desc:invForm.desc,attachment:invForm.attachment,
+      ...(typeof accFillGroup==='function'&&accActive(salonId)?{ledgerGroup:accFillGroup(salonId,{ledgerGroup:invForm.ledgerGroup},'expense',category).ledgerGroup,ledgerSoftware:accSoftOf(salonId)}:{})};
+    if(invFields.ledgerGroup)accRemember(salonId,category,invFields.ledgerGroup);
     const vendors=loadVendors(salonId); // the vendors list above is only in scope when a new vendor is created
     {const dupInv=controlOn('dupInvoice',salonId)&&duplicateVendorInvoice(loadVendorInvoices(salonId),vendorId,invFields.invoiceNo,invFields.docNature,payload.mode==='pay'?payload.invoiceId:null);
      if(dupInv){dseToastErr(duplicateInvoiceMessage(dupInv,(vendors.find(v=>v.id===vendorId)||{}).name));return;}}
@@ -2055,6 +2058,7 @@ function DailySalesSheet({salon,period,onRequestVendorPayment,user}={}){
         ),
         React.createElement('div',{className:'form-group'},React.createElement('label',null,'Category *'),
           React.createElement('input',{className:'form-control',value:showInvoiceForm.category,disabled:true,style:{opacity:0.7}})),
+        typeof LedgerGroupField==='function'&&React.createElement(LedgerGroupField,{sid:salonId,form:invForm,setForm:setInvForm,kind:'expense',category:showInvoiceForm.category}),
         React.createElement('div',{className:'form-row cols2'},
           React.createElement('div',{className:'form-group'},React.createElement('label',null,'Invoice Date *'),
             React.createElement('input',{type:'date',className:'form-control',value:invForm.invoiceDate,onChange:ic2('invoiceDate')})),

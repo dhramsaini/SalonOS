@@ -1643,9 +1643,8 @@ function saveTallyLedgerMap(map,salonId){safeLocalSet(outletKey('salonos_tally_l
 // group when creating masters, and to decide whether an amount is Capex (Fixed Assets) vs a P&L
 // expense (Purchase/Indirect Expense) for anyone reconciling against Tally afterwards.
 function tallyGroupForCategory(category){
-  if(category==='Fixed Assets')return'Fixed Assets';
-  if(category==='Purchase of Cosmetic')return'Purchase Accounts';
-  return'Indirect Expenses';
+  const base=category==='Fixed Assets'?'Fixed Assets':category==='Purchase of Cosmetic'?'Purchase Accounts':'Indirect Expenses';
+  return typeof accTallyCatParent==='function'?accTallyCatParent(category,base):base; // group chosen on the bills (js/83)
 }
 
 // ── Masters (Ledgers) XML — creates one LEDGER per vendor (under Sundry Creditors), one per
@@ -1658,7 +1657,7 @@ function buildTallyMastersXml(vendors,categories,gstTypesUsed,bankLedgerName,ven
   vendors.forEach(v=>{
     const name=vendorLedgerNameFor(v.id);
     if(!name)return;
-    msgs.push('<LEDGER NAME="'+escapeTallyXml(name)+'" ACTION="Create"><PARENT>Sundry Creditors</PARENT>'
+    msgs.push('<LEDGER NAME="'+escapeTallyXml(name)+'" ACTION="Create"><PARENT>'+escapeTallyXml(typeof accTallyVendorParent==='function'?accTallyVendorParent(v):'Sundry Creditors')+'</PARENT>'
       +(v.gst?'<PARTYGSTIN>'+escapeTallyXml(v.gst)+'</PARTYGSTIN><GSTREGISTRATIONTYPE>Regular</GSTREGISTRATIONTYPE>':'<GSTREGISTRATIONTYPE>Unregistered</GSTREGISTRATIONTYPE>')
       +'<ISBILLWISEON>Yes</ISBILLWISEON></LEDGER>');
   });
@@ -1688,7 +1687,7 @@ function tallyMastersPreviewRows(vendors,categories,gstTypesUsed,bankLedgerName,
   vendors.forEach(v=>{
     const name=vendorLedgerNameFor(v.id);
     if(!name)return;
-    rows.push({name,parent:'Sundry Creditors',type:'Vendor',note:v.gst?'GSTIN: '+v.gst:'Unregistered'});
+    rows.push({name,parent:typeof accTallyVendorParent==='function'?accTallyVendorParent(v):'Sundry Creditors',type:'Vendor',note:v.gst?'GSTIN: '+v.gst:'Unregistered'});
   });
   categories.forEach(cat=>{
     const name=categoryLedgerNameFor(cat);
@@ -4154,6 +4153,7 @@ function tallyAutoSyncPending(salonId,from){
 // company, only {inv:Set, bank:Set} to send just those ids. First creates every ledger they need that
 // Tally lacks, then sends each voucher on its own so Tally's answer is recorded per voucher.
 async function tallySyncVouchers(salonId,cfg,opts){
+  if(typeof ACC_GROUP_SID!=='undefined')ACC_GROUP_SID=salonId;
   const o=opts||{};
   const salon=outletSettings(salonId);
   const map=loadTallyLedgerMap(salonId);

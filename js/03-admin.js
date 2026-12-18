@@ -1154,6 +1154,7 @@ function MasterSheet({onSelect,salons,setSalons,user}){
           ))
         ),
         typeof MsmeField==='function'&&React.createElement(MsmeField,{form,setForm,who:outletWord.toLowerCase()}),
+        typeof AccSoftwareField==='function'&&React.createElement(AccSoftwareField,{form,setForm}),
         React.createElement('div',{className:'form-row cols2'},
           FG('Manager Name',INP({value:form.manager,onChange:fc('manager'),placeholder:'Manager full name'})),
           FG('Contact Phone',React.createElement(React.Fragment,null,

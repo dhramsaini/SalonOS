@@ -1068,8 +1068,9 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     if(editVendor&&!vendorBankChangeOk(salonId,vendors.find(v=>v.id===editVendor.id)||editVendor,vForm))return;
     // Edits are matched on the vendor's original ID (invoices, payments and bank links point to it),
     // so the ID itself can't change here — it used to, and then nothing was saved at all.
-    if(editVendor){setVendors(prev=>prev.map(v=>v.id===editVendor.id?{...v,...vForm,id:editVendor.id}:v));toastSuccess('Vendor "'+vForm.name.trim()+'" updated.');}
-    else{setVendors(prev=>[...prev,{...vForm,id:vForm.id||nextVid()}]);}
+    const vF=typeof accFillGroup==='function'?accFillGroup(salonId,vForm,'vendor'):vForm;
+    if(editVendor){setVendors(prev=>prev.map(v=>v.id===editVendor.id?{...v,...vF,id:editVendor.id}:v));toastSuccess('Vendor "'+vForm.name.trim()+'" updated.');}
+    else{setVendors(prev=>[...prev,{...vF,id:vF.id||nextVid()}]);}
     setShowVendorModal(false);setVForm(BLANK_V);setEditVendor(null);
   };
   const openEditVendor=(v)=>{setVForm({...BLANK_V,...v});setEditVendor(v);setShowVendorModal(true);};
@@ -1222,7 +1223,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
       else{
         vendorId=nextPrefixedId(vendors,'V',3);
         setVendors(prev=>[...prev,{id:vendorId,name,address:'',gst:(invForm.newVendorGst||'').trim().toUpperCase(),cat:invForm.category||'Other',
-          contact:'',phone:(invForm.newVendorPhone||'').trim(),terms:invForm.newVendorTerms||'30 days',status:'Active',tdsApplicable:false,tdsSection:'',tdsRate:''}]);
+          contact:'',phone:(invForm.newVendorPhone||'').trim(),terms:invForm.newVendorTerms||'30 days',status:'Active',tdsApplicable:false,tdsSection:'',tdsRate:'',...(typeof accActive==='function'&&accActive(salonId)?{ledgerGroup:accVendorDefault(salonId),ledgerSoftware:accSoftOf(salonId)}:{})}]);
         toastSuccess('Vendor "'+name+'" added to the Master Vendor List.');
       }
     }
@@ -1230,6 +1231,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     let savedInvoice={...invFields,enteredAt:invFields.enteredAt||new Date().toISOString(),vendorId,amount,invoiceDate:dmy(invForm.invoiceDate),bookingDate:dmy(invForm.bookingDate||invForm.invoiceDate),dueDate:dmy(invForm.dueDate)};
     if(isCN)savedInvoice={...cnFlip(savedInvoice),linkedPI:'',tdsApplicable:false,tdsSection:'',tdsRate:'',tdsAmt:0,tdsManual:false}; // a Credit / Debit Note is kept as minus figures (js/02)
     if(tdsF)Object.assign(savedInvoice,tdsF);
+    if(typeof accFillGroup==='function'){savedInvoice=accFillGroup(salonId,savedInvoice,'expense',invForm.category);accRemember(salonId,invForm.category,savedInvoice.ledgerGroup);}
     if(typeof vpCrossDupOk==='function'&&!vpCrossDupOk(salonId,savedInvoice,invoices,vendors,editInvoiceId))return; // js/69
     if(typeof vpHistNote==='function')vpHistNote(salonId,editInvoiceId!==null?invoices.find(i=>i.id===editInvoiceId):null,savedInvoice,editInvoiceId!==null?editInvoiceId:nextPrefixedId(invoices,'VI-',4));
     setInvoices(prev=>{
@@ -2095,6 +2097,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
         React.createElement('div',{className:'form-group'},React.createElement('label',null,'Email (optional, some banks require it)'),React.createElement('input',{className:'form-control',value:vForm.email,onChange:vc('email'),placeholder:'vendor@company.com',type:'email'}),vForm.email&&!isValidEmailFormat(vForm.email)&&fieldWarning('Doesn\u2019t look like a valid email address.')),
         typeof VendorPanField==='function'&&React.createElement(VendorPanField,{form:vForm,setForm:setVForm}),
         typeof MsmeField==='function'&&React.createElement(MsmeField,{form:vForm,setForm:setVForm,who:'vendor'}),
+        typeof LedgerGroupField==='function'&&React.createElement(LedgerGroupField,{sid:salonId,form:vForm,setForm:setVForm,kind:'vendor'}),
         salon&&salon.tdsApplicable&&React.createElement('div',{style:{background:'var(--bg3)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:'12px 14px',marginBottom:14,marginTop:14}},
           React.createElement('label',{style:{display:'flex',alignItems:'center',gap:8,cursor:'pointer',marginBottom:vForm.tdsApplicable?10:0}},
             React.createElement('input',{type:'checkbox',checked:!!vForm.tdsApplicable,onChange:vcCheck('tdsApplicable')}),
@@ -2201,6 +2204,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
             )
           )
         ),
+        typeof LedgerGroupField==='function'&&React.createElement('div',{className:'form-row cols2'},React.createElement(LedgerGroupField,{sid:salonId,form:invForm,setForm:setInvForm,kind:'expense',category:invForm.category})),
         // ── Fixed Assets — one or more distinct assets on this single invoice, each with its own
         // name and amount (e.g. chairs ₹50,000 + mirror ₹30,000 + reception desk ₹70,000 on one
         // ₹1,50,000 bill). Each line gets its own depreciation Block later, on the Depreciation tab.
@@ -3107,7 +3111,7 @@ function VendorManagerModal({salon,vendors,setVendors,invoices,recurring,onClose
     if(typeof msmeSaveOk==='function'&&!msmeSaveOk(form))return;
     if(!confirmIdFields({gst:form.gst,phone:form.phone,email:form.email,accountNo:form.accountNo,ifsc:form.ifsc,bankName:form.bankName},'the vendor details',salonId))return;
     if(typeof ecVendorOk==='function'&&!ecVendorOk(salonId,form,editId,vendors))return;
-    const clean={...form,name,gst:String(form.gst||'').trim().toUpperCase(),ifsc:String(form.ifsc||'').trim().toUpperCase(),accountNo:String(form.accountNo||'').replace(/\s/g,'')};
+    const clean={...(typeof accFillGroup==='function'?accFillGroup(salonId,form,'vendor'):form),name,gst:String(form.gst||'').trim().toUpperCase(),ifsc:String(form.ifsc||'').trim().toUpperCase(),accountNo:String(form.accountNo||'').replace(/\s/g,'')};
     if(editId){
       const old=vendors.find(v=>v.id===editId);
       if(!vendorBankChangeOk(salonId,old,clean))return;
@@ -3179,6 +3183,7 @@ function VendorManagerModal({salon,vendors,setVendors,invoices,recurring,onClose
           FG('IFSC Code',inp('ifsc','HDFC0001234',{style:{textTransform:'uppercase'}}),form.ifsc&&!isValidIfscFormat(form.ifsc)&&fieldWarning('Not a valid IFSC (e.g. HDFC0001234).'))),
         FG('Email (optional)',inp('email','vendor@company.com',{type:'email'}),form.email&&!isValidEmailFormat(form.email)&&fieldWarning('Not a valid email.')),
         typeof MsmeField==='function'&&h(MsmeField,{form,setForm,who:'vendor'}),
+        typeof LedgerGroupField==='function'&&h(LedgerGroupField,{sid:salonId,form,setForm,kind:'vendor'}),
         salon&&salon.tdsApplicable&&h('div',{style:{background:'var(--bg3)',borderRadius:'var(--r)',padding:'10px 12px',marginTop:8}},
           h('label',{style:{display:'flex',gap:8,alignItems:'center',cursor:'pointer'}},h('input',{type:'checkbox',checked:!!form.tdsApplicable,onChange:e=>setForm(f=>({...f,tdsApplicable:e.target.checked}))}),'TDS applicable on payments to this vendor'),
           form.tdsApplicable&&h('div',{className:'form-row cols2',style:{marginTop:8}},

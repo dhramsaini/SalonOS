@@ -65,6 +65,7 @@ const TALLY_PY_INSTALL_CMD="python -c \"import urllib.request as u;exec(u.urlope
 const TALLY_PY_UNINSTALL_CMD='python "%LOCALAPPDATA%\\SalonOS\\TallyConnector\\salonos_tally_connector.py" --uninstall';
 const TALLY_INSTALL_CMD="iex ((New-Object Net.WebClient).DownloadString('https://digitalca.co.in/tally-connector/install.ps1'))";
 function TallyExportSheet({salon,onNavTab}={}){
+  if(typeof ACC_GROUP_SID!=='undefined')ACC_GROUP_SID=salon&&salon.id;
   const h=React.createElement;
   const salonId=salon?.id;
   const {success,error:tallyErr,info}=useToast();
