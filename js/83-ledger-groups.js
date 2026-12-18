@@ -133,7 +133,7 @@ function LedgerGroupField({sid,form,setForm,kind,category}){
     h('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:3}},kind==='vendor'?'The group this vendor’s ledger sits under in your books.':category?'Group for “'+category+'” expenses. Your choice is remembered for the next '+category+' bill.':'Choose the Category first.'));
 }
 // Before saving a vendor or a bill: fill the usual group if left blank, and clean helper fields.
-function accFillGroup(sid,obj,kind,category){if(!obj)return obj;const o={...obj};
+function accFillGroup(sid,obj,kind,category){if(!obj)return obj;const o={...obj};delete o.__catAuto;delete o.__catAutoNote;
   if(accActive(sid)&&!String(o.ledgerGroup||'').trim())o.ledgerGroup=kind==='vendor'?accVendorDefault(sid):accCatDefault(sid,category||o.category);
   if(o.ledgerGroup)o.ledgerSoftware=accSoftOf(sid);return o;}
 
@@ -153,12 +153,13 @@ function BillLedgerField({sid,form,setForm,cats,onCategory,fixedCat}){
   const secs=accGroupSections(sid);const order=[].concat(...secs.map(s=>s[1]));const by={};
   (cats||[]).forEach(c=>{const g=accCatDefault(sid,c);(by[g]=by[g]||[]).push(c);});
   const groups=Object.keys(by).sort((a,b)=>{const i=order.indexOf(a),j=order.indexOf(b);return(i<0?99:i)-(j<0?99:j);});
-  const pick=val=>{if(onCategory)onCategory(val);setMove(false);setForm(f=>({...f,ledgerGroup:val?accCatDefault(sid,val):'',ledgerSoftware:soft}));};
+  const pick=val=>{if(onCategory)onCategory(val);setMove(false);setForm(f=>({...f,ledgerGroup:val?accCatDefault(sid,val):'',ledgerSoftware:soft,__catAuto:false,__catAutoNote:''}));};
   return h('div',{className:'form-group',style:{gridColumn:'1 / -1'}},
     h('label',null,accFieldLabel(sid)),
     fixedCat?h('input',{className:'form-control',disabled:true,style:{opacity:.75},value:grp+'  ›  '+fixedCat})
       :h('select',{className:'form-control',value:cat,onChange:e=>pick(e.target.value)},h('option',{value:''},'— Select ledger —'),
         groups.map(g=>h('optgroup',{key:g,label:g},by[g].map(c=>h('option',{key:c,value:c},c))))),
+    form.__catAuto&&form.__catAutoNote?h('div',{style:{fontSize:11,color:'var(--green)',marginTop:3,fontWeight:600}},'✨ '+form.__catAutoNote+' — change it above if this bill is different.'):null,
     cat?h('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:3}},'Booked to “'+cat+'” under ',h('b',null,grp),' · ',
       h('a',{href:'#',onClick:e=>{e.preventDefault();setMove(m=>!m);}},move?'close':'move to another group')):null,
     move&&cat?h('div',{style:{marginTop:6}},h(LedgerGroupField,{sid,form,setForm,kind:'expense',category:cat})):null);
@@ -171,3 +172,19 @@ function accTallyGroupXml(parents){const sid=ACC_GROUP_SID;if(sid==null||!accTal
   (parents||[]).forEach(add);return out;}
 function accTallyGroupRows(parents){const sid=ACC_GROUP_SID;if(sid==null||!accTallyOn(sid))return[];const cg=accCustomGroups(sid);const out=[],done=new Set();
   const add=n=>{const g=cg.find(x=>x.name===n);if(!g||done.has(n))return;done.add(n);add(g.parent);out.push({name:g.name,parent:g.parent,type:'Group',note:'New group'});};(parents||[]).forEach(add);return out;}
+
+// ── Bills: pick the ledger from the vendor's own history ──
+// The ledger (category) used most on this vendor's last 6 bills (ties → the latest), with the group
+// that ledger was put under last time. Falls back to the vendor's own Category.
+function accLedgerFromHistory(sid,vendorId){
+  if(!vendorId)return null;const v=(loadVendors(sid)||[]).find(x=>x.id===vendorId)||{};
+  const iso=s=>{const p=String(s||'').split('/');return p.length===3?p[2]+'-'+p[1]+'-'+p[0]:String(s||'');};
+  const bills=(loadVendorInvoices(sid)||[]).filter(i=>i&&i.vendorId===vendorId&&i.category&&i.docNature!=='Performa Invoice')
+    .sort((a,b)=>(iso(b.bookingDate||b.invoiceDate)+(b.enteredAt||'')).localeCompare(iso(a.bookingDate||a.invoiceDate)+(a.enteredAt||''))).slice(0,6);
+  if(!bills.length)return v.cat?{category:v.cat,ledgerGroup:accCatDefault(sid,v.cat),n:0,note:'From the vendor’s Category — no earlier bills'}:null;
+  const cnt={};bills.forEach(b=>{cnt[b.category]=(cnt[b.category]||0)+1;});
+  let best=bills[0].category;Object.keys(cnt).forEach(c=>{if(cnt[c]>cnt[best])best=c;});
+  const last=bills.find(b=>b.category===best);
+  return{category:best,ledgerGroup:(last&&last.ledgerGroup)||accCatDefault(sid,best),n:bills.length,used:cnt[best],
+    note:'Auto-picked: '+cnt[best]+' of this vendor’s last '+bills.length+' bill'+(bills.length>1?'s':'')+' went to “'+best+'”'};
+}

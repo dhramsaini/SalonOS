@@ -1072,7 +1072,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     const vF=typeof accFillGroup==='function'?accFillGroup(salonId,vForm,'vendor'):vForm;
     if(editVendor){setVendors(prev=>prev.map(v=>v.id===editVendor.id?{...v,...vF,id:editVendor.id}:v));toastSuccess('Vendor "'+vForm.name.trim()+'" updated.');}
     else{const newId=vF.id||nextVid();setVendors(prev=>[...prev,{...vF,id:newId}]);
-      if(vendorForBill.current){setInvForm(f=>({...f,vendorId:newId,category:f.category||vF.cat||''}));toastSuccess('Vendor "'+vForm.name.trim()+'" added and put on this bill.');}}
+      if(vendorForBill.current){setInvForm(f=>({...f,vendorId:newId,category:f.category||vF.cat||'',...(!f.category&&vF.cat?{__catAuto:true,__catAutoNote:'From the new vendor’s Category'}:{})}));toastSuccess('Vendor "'+vForm.name.trim()+'" added and put on this bill.');}}
     vendorForBill.current=false;
     setShowVendorModal(false);setVForm(BLANK_V);setEditVendor(null);
   };
@@ -2168,7 +2168,11 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
               // “+ Add New Vendor” opens the full Add Vendor window; the saved vendor comes back onto this bill.
               if(vid==='__new__'){setVForm(BLANK_V);setEditVendor(null);vendorForBill.current=true;setShowVendorModal(true);return;}
               const v=vendors.find(x=>x.id===vid);
-              setInvForm(f=>({...f,vendorId:vid,category:f.category?f.category:(v?v.cat:'')}));
+              // Ledger from this vendor's past bills (js/83) — only while the ledger wasn't picked by hand.
+              const hist=typeof accLedgerFromHistory==='function'?accLedgerFromHistory(salonId,vid):null;
+              setInvForm(f=>{if(f.category&&!f.__catAuto)return{...f,vendorId:vid};const c=hist?hist.category:(v?v.cat:'');
+                return{...f,vendorId:vid,category:c||'',ledgerGroup:hist?hist.ledgerGroup:f.ledgerGroup,__catAuto:!!(hist&&c),__catAutoNote:hist?hist.note:'',
+                  assetLines:(c==='Fixed Assets'&&(!f.assetLines||!f.assetLines.length))?[{id:'AL1',name:'',amount:''}]:(f.assetLines||[])};});
             }},
               React.createElement('option',{value:''},'— Select Vendor —'),
               React.createElement('option',{value:'__new__'},'+ Add New Vendor'),
