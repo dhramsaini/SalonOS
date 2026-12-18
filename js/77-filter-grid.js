@@ -17,15 +17,18 @@ function FilterGrid({rows,rowKey,columns,actions,countIn,emptyText,maxHeight,onR
   const wrapRef=useRef(null);
   const cells=useExcelCellRange(wrapRef);
   const text=(c,r)=>String((c.get?c.get(r):r[c.key])??'');
+  const phone=typeof useIsPhone==='function'?useIsPhone():false;
   const active=columns.filter(c=>!c.noFilter&&String(f[c.key]||'').trim());
-  const shown=(rows||[]).filter(r=>active.every(c=>text(c,r).toLowerCase().includes(String(f[c.key]).trim().toLowerCase())));
+  const qAll=String(f.__q||'').trim().toLowerCase();
+  const shown=(rows||[]).filter(r=>active.every(c=>text(c,r).toLowerCase().includes(String(f[c.key]).trim().toLowerCase()))&&(!qAll||columns.some(c=>text(c,r).toLowerCase().includes(qAll))));
   const countKey=countIn||(columns[1]||columns[0]).key;
   const n=shown.length,all=(rows||[]).length;
   const countTxt=(n===all?n:n+' of '+all)+' record'+(all===1?'':'s');
-  const anyFilter=active.length>0;
+  const anyFilter=active.length>0||!!qAll;
   return h('div',{className:'fgrid-box'},
+    phone&&h('input',{type:'search',className:'form-control ux-phone-search',placeholder:'Search '+countTxt,value:f.__q||'',onChange:e=>{const v=e.target.value;setF(p=>({...p,__q:v}));}}),
     h('div',{className:'table-wrap fgrid-wrap',ref:wrapRef,style:{maxHeight:maxHeight||'62vh'}},
-      h('table',{className:'fgrid','data-no-mcards':''}, // always a table (scrolls sideways when narrow), never phone cards
+      h('table',phone?{className:'fgrid'}:{className:'fgrid','data-no-mcards':''}, // always a table (scrolls sideways when narrow), never phone cards
         h('thead',null,
           h('tr',null,columns.map(c=>h('th',{key:c.key,'data-label':c.label,style:{width:c.width,textAlign:'center'}},c.label,c.key===countKey&&h('span',{className:'fgrid-count'},' '+countTxt))),
             actions&&h('th',{key:'__act','data-label':'',style:{width:1}},anyFilter?h('button',{type:'button',className:'fgrid-clear',onClick:()=>setF({}),title:'Clear every filter'},'Clear filters'):'')),

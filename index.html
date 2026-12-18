@@ -1100,6 +1100,44 @@ table.fgrid tr.fgrid-filters input::placeholder{color:transparent}
   body:not(.no-fd-mobile) .modal{max-width:100vw!important;width:100%!important;border-radius:14px 14px 0 0;max-height:94vh!important}
   body:not(.no-fd-mobile) .section-header{flex-wrap:wrap;gap:8px}body:not(.no-fd-mobile) .grid4{grid-template-columns:1fr 1fr}}
 </style>
+<style>
+.ux-zoomed .content{zoom:var(--ux-zoom,1)}
+.ux-msg-ov{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:4000;display:flex;align-items:center;justify-content:center;padding:16px}
+.ux-msg{background:var(--bg2);color:var(--text);border:1px solid var(--border);border-radius:14px;width:440px;max-width:100%;padding:18px 20px;box-shadow:0 12px 40px rgba(0,0,0,.25)}
+.ux-msg-head{display:flex;gap:12px;align-items:flex-start}
+.ux-msg-ic{width:34px;height:34px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:17px}
+.ux-msg-ic.err{background:rgba(224,82,82,.14);color:var(--red)}.ux-msg-ic.info{background:rgba(74,158,255,.14);color:var(--blue)}
+.ux-msg-title{font-weight:600;font-size:15px;line-height:1.35}
+.ux-msg-body{font-size:13px;color:var(--text2);margin-top:5px;white-space:pre-wrap;max-height:45vh;overflow:auto}
+.ux-msg-fix{background:var(--bg3);border-radius:8px;padding:10px 12px;margin-top:14px;font-size:13px}
+.ux-msg-act{display:flex;justify-content:flex-end;gap:8px;margin-top:16px;flex-wrap:wrap}
+.ux-checks-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ux-checks-lbl{font-size:12px;color:var(--text3);margin-right:4px}
+.ux-chip{font-size:12px;padding:5px 11px;border-radius:999px;border:1px solid transparent;cursor:pointer;font-weight:500;line-height:1.2}
+.ux-chip.on{border-color:currentColor}
+.ux-red{background:rgba(224,82,82,.12);color:var(--red)}.ux-amber{background:rgba(240,160,40,.14);color:#b26b00}.ux-green{background:rgba(76,175,125,.13);color:var(--green)}.ux-gray{background:var(--bg3);color:var(--text3)}
+body:not(.light) .ux-amber{color:#f0b54a}
+.ux-chev{opacity:.7}
+.ux-checks-open{margin-top:12px}
+.ux-checks-open>.card{margin-bottom:0!important}
+.ux-pill{font-size:11.5px;padding:2px 9px;border-radius:999px;white-space:nowrap;font-weight:500}
+.ux-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}
+.ux-metric{background:var(--bg3);border-radius:10px;padding:12px}
+.ux-metric-l{font-size:12px;color:var(--text3)}.ux-metric-v{font-size:21px;font-weight:700;margin:2px 0}.ux-metric-s{font-size:11.5px;color:var(--text3)}
+.ux-dofirst{border:1px solid rgba(224,82,82,.4);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:13px}
+.ux-dofirst-row{display:flex;justify-content:space-between;gap:10px;padding:3px 0}
+.ux-link{background:none;border:0;color:var(--blue);cursor:pointer;white-space:nowrap;font-size:12.5px;padding:0}
+table.ux-otable{width:100%;border-collapse:collapse}
+table.ux-otable th{text-align:left;font-size:12px;color:var(--text3);font-weight:500;padding:6px 8px;border-bottom:1px solid var(--border)}
+table.ux-otable td{padding:8px;font-size:13px;border-bottom:1px solid var(--border)}
+table.ux-otable tbody tr:hover td{background:var(--bg3)}
+.fgrid-count{display:inline-block;background:rgba(224,82,82,.12);border-radius:999px;padding:1px 8px;font-size:11px}
+.ux-phonebar{position:sticky;bottom:0;z-index:20;display:flex;background:var(--bg2);border-top:1px solid var(--border);margin:12px -12px -12px;padding-bottom:env(safe-area-inset-bottom)}
+.ux-phonebar button{flex:1;background:none;border:0;color:var(--text);padding:9px 0 8px;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:2px;min-height:52px}
+.ux-pb-ic{font-size:19px;line-height:1}
+.ux-phone-search{width:100%;margin-bottom:10px}
+@media (max-width:640px){.ux-metrics{grid-template-columns:1fr 1fr}.ux-metric-v{font-size:18px}.btn,.btn-sm{min-height:36px}.ux-chip{padding:7px 12px;font-size:12.5px}table[data-mcards] tr.fgrid-filters{display:none}table.fgrid-inv[data-mcards] td:is([data-label="Doc Nature"],[data-label="Due Date"],[data-label="P&L"],[data-label="Total Paid"]){display:none!important}body:has(.content table[data-mcards]) .tscroll-bar{display:none!important}}
+</style>
 </head>
 <body class="light">
 <script>try{var t=localStorage.getItem('salonos_theme')||'light';document.body.className=(t==='light'?'light':'');}catch(e){}</script>
@@ -1110,17 +1148,17 @@ table.fgrid tr.fgrid-filters input::placeholder{color:transparent}
 <!-- App code, split by area (js/). Load order matters; ?v= is each file's content fingerprint (set by tools/bump-version.ps1), so a release only re-downloads the files that changed. -->
 <script src="js/01-foundation.js?v=67863e7c8b"></script>
 <script src="js/02-shared.js?v=647bbe726f"></script>
-<script src="js/03-admin.js?v=347d8de361"></script>
-<script src="js/04-outlet-staff.js?v=481e264355"></script>
+<script src="js/03-admin.js?v=468b68adca"></script>
+<script src="js/04-outlet-staff.js?v=92aa8cc534"></script>
 <script src="js/05-daily-sales.js?v=c9566c60b8"></script>
 <script src="js/06-attendance-salary.js?v=7e4c88a0f1"></script>
 <script src="js/07-incentives.js?v=66f0d6c6b3"></script>
-<script src="js/08-advances-vendors.js?v=63fd138868"></script>
+<script src="js/08-advances-vendors.js?v=d807d728a4"></script>
 <script src="js/09-registers-statutory.js?v=45dd69eae6"></script>
 <script src="js/10-collections-bank.js?v=5f13b92ceb"></script>
 <script src="js/11-expenses-reports.js?v=a20cd8bc6b"></script>
 <script src="js/12-front-desk.js?v=b6eec82d43"></script>
-<script src="js/13-pnl.js?v=a046b1f6ff"></script>
+<script src="js/13-pnl.js?v=ca62623237"></script>
 <script src="js/13a-insights.js?v=9e0811b70c"></script>
 <script src="js/13b-whatsapp.js?v=fa00edfbfd"></script>
 <script src="js/13c-email.js?v=65b1b6607e"></script>
@@ -1185,7 +1223,7 @@ table.fgrid tr.fgrid-filters input::placeholder{color:transparent}
 <script src="js/74-presentation.js?v=2d954944f7"></script>
 <script src="js/75-reco-review.js?v=f03fb1cf61"></script>
 <script src="js/76-collection-protect.js?v=a8a4232ec7"></script>
-<script src="js/77-filter-grid.js?v=bcf74fedb4"></script>
+<script src="js/77-filter-grid.js?v=fd7926bc1a"></script>
 <script src="js/78-bank-dup-guard.js?v=1d6be1f243"></script>
 <script src="js/79-bank-auto.js?v=8cdb0d62ae"></script>
 <script src="js/80-bank-tally-send.js?v=953c450010"></script>
@@ -1195,8 +1233,9 @@ table.fgrid tr.fgrid-filters input::placeholder{color:transparent}
 <script src="js/84-pnl-expense-watch.js?v=39b3e5d7f3"></script>
 <script src="js/85-more-checks.js?v=c37df89071"></script>
 <script src="js/86-owner-tools.js?v=aec4e4e0f0"></script>
+<script src="js/87-uiux.js?v=f9fd8d02b2"></script>
 <script src="js/60-final-freeze.js?v=86ed33eca2"></script>
-<script src="js/14-import-and-app.js?v=8d0622ec35"></script>
+<script src="js/14-import-and-app.js?v=54f4e65cf6"></script>
 <script>
 // ── Phone card view for list tables — marks read-only list tables (one record per row) so the
 // CSS above can show each row as a labelled card on phones. Editable grids (text/number inputs or
@@ -1219,7 +1258,7 @@ table.fgrid tr.fgrid-filters input::placeholder{color:transparent}
       if(table.hasAttribute('data-no-mcards'))return;
       const labels=labelFor(table);
       const body=table.tBodies[0];
-      const editable=body&&body.querySelector('input:not([type=checkbox]):not([type=radio]),select,textarea');
+      const editable=body&&body.querySelector('input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden]),select,textarea');
       // Grid-style reports (months / dates / numbers across the top) read better as a table.
       const gridish=labels&&labels.filter(l=>/^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b|^\d|^day\b|^fy\b/i.test(l)).length>labels.length/3;
       const ok=labels&&labels.length>=2&&labels.length<=16&&!gridish&&body&&!editable;

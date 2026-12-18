@@ -139,9 +139,7 @@ function OutletDashboard({salon,period,onNavTab}){
   return React.createElement('div',{className:'fade-in'},
     React.createElement(OutletSetupChecklist,{salon,onNavTab}),
     React.createElement(DataGapsCard,{salon,onNavTab}),
-    typeof DuePaymentsCard==='function'&&React.createElement(DuePaymentsCard,{salon,onNavTab}),
-    typeof CashOutlookCard==='function'&&React.createElement(CashOutlookCard,{salon,onNavTab}),
-    typeof CashBookCheck==='function'&&React.createElement(CashBookCheck,{sid:salon&&salon.id}),
+    typeof OutletChecksStrip==='function'?React.createElement(OutletChecksStrip,{salon,onNavTab}):typeof DuePaymentsCard==='function'&&React.createElement(DuePaymentsCard,{salon,onNavTab}),
     React.createElement(BudgetPaceStrip,{salon}),
     typeof MonthPulseCard==='function'&&React.createElement(MonthPulseCard,{salon,period,onNavTab}), // js/74: the month at a glance
     React.createElement(YoyCard,{salon,period}),

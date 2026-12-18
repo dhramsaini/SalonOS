@@ -1346,6 +1346,7 @@ function App(){
             {label:(user?.name||user?.email||'')+' · '+(user?.role||''),style:{color:'var(--text3)',cursor:'default',fontSize:11.5},keepOpen:true},
             {label:'⟳ Refresh the app',onClick:()=>window.location.reload()},
             {label:theme==='light'?'☾ Dark mode':'☀ Light mode',onClick:()=>setTheme(theme==='light'?'dark':'light')},
+            typeof uxNextFontScale==='function'&&{label:'Aa Text size: '+uxFontScale()+'% (tap for bigger)',keepOpen:true,onClick:()=>{uxNextFontScale();setPhoneMenuOpen(false);}},
             {label:'⎋ Sign Out',style:{color:'var(--red)'},onClick:requestLogout}]})),
           // Phone: everything above folds into one ⋯ menu so the topbar stays a single row.
           React.createElement('button',{className:'topbar-icon-btn show-phone','aria-label':'More options','aria-expanded':phoneMenuOpen,style:{fontSize:18,padding:'4px 12px',minHeight:38},onClick:()=>setPhoneMenuOpen(o=>!o)},'⋯')
@@ -1355,6 +1356,7 @@ function App(){
           React.createElement('div',{className:'phone-menu',role:'menu'},
             React.createElement('button',{onClick:()=>{setPhoneMenuOpen(false);setCmdOpen(true);}},React.createElement(IconSearch,{size:16}),'Search sheets & outlets'),
             React.createElement('button',{onClick:()=>window.location.reload()},React.createElement(IconRefresh,null),'Refresh'),
+            typeof uxNextFontScale==='function'&&React.createElement('button',{onClick:()=>uxNextFontScale()},React.createElement('span',{style:{fontWeight:700,width:16,display:'inline-block'}},'Aa'),'Text size (tap for bigger)'),
             React.createElement('button',{onClick:()=>setTheme(theme==='light'?'dark':'light')},theme==='light'?React.createElement(IconMoon,null):React.createElement(IconSun,null),theme==='light'?'Dark mode':'Light mode'),
             activePage==='salon'&&period
               ?React.createElement('div',{className:'pm-row',style:{color:'var(--text2)'}},'📅 '+pgLabel(period))

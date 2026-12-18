@@ -997,6 +997,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const [showInvModal,setShowInvModal]=useState(false);
   const [editInvoiceId,setEditInvoiceId]=useState(null); // null = adding new, string = editing the invoice with this id
   const [showIntake,setShowIntake]=useState(false);
+  const invPhone=typeof useIsPhone==='function'?useIsPhone():false;
   const [intakeInitial,setIntakeInitial]=useState(null); // {ai, attachment, draftId} — a bill from the WhatsApp inbox
   const [showWaInbox,setShowWaInbox]=useState(false);
   const waNew=waInboxLoad(salonId).filter(x=>x.status==='new').length;
@@ -1556,7 +1557,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const invCategoryOf=inv=>inv.category||((vendors.find(v=>v.id===inv.vendorId)||{}).cat)||'';
   // js/83: the bill's ledger group (saved, else the group its ledger falls under).
   const invGroupOf=inv=>inv.ledgerGroup||(typeof accCatDefault==='function'&&invCategoryOf(inv)?accCatDefault(salonId,invCategoryOf(inv)):'');
-  const invGroupLabel=typeof accChosen==='function'&&accChosen(salonId)?'Ledger group ('+accSoftLabel(salonId)+')':'Ledger group';
+  const invGroupLabel='Ledger';
   const invPvcCtx=typeof pvcCtx==='function'&&salonId!=null?pvcCtx(salonId):null;const invPnlMemo=new Map();
   const invPnlStatus=inv=>{if(!invPvcCtx)return null;if(!invPnlMemo.has(inv.id))invPnlMemo.set(inv.id,pvcInvoiceStatus(salonId,inv,invPvcCtx));return invPnlMemo.get(inv.id);};
   const PNL_MARK={in:{c:'var(--green)',bg:'rgba(76,175,125,0.13)'},recurring:{c:'var(--teal)',bg:'rgba(43,170,170,0.12)'},asset:{c:'var(--blue)',bg:'rgba(47,95,224,0.10)'},pi:{c:'var(--text3)',bg:'rgba(128,128,128,0.10)'},out:{c:'var(--red)',bg:'rgba(224,82,82,0.12)'}};
@@ -1567,7 +1568,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     {key:'invoiceDate',label:'Invoice Date',get:inv=>inv.invoiceDate||'(blank)'},
     {key:'dueDate',label:'Due Date',get:inv=>isPI(inv)?'—':(inv.dueDate||'(blank)')},
     {key:'amount',label:'Invoice Amt',get:inv=>rupee(Number(inv.amount))},
-    {key:'cat',label:invGroupLabel,get:inv=>invGroupOf(inv)||'(blank)'},
+    {key:'cat',label:invGroupLabel,get:inv=>((invCategoryOf(inv)||'')+' '+(invGroupOf(inv)||'')).trim()||'(blank)'},
     {key:'pnl',label:'P&L',get:inv=>{const s=invPnlStatus(inv);return s?s.short:'—';}}
   ];
   // Filter boxes under the headings (type to narrow; all boxes together) — on top of the ▾ column filters.
@@ -1760,7 +1761,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
           React.createElement('button',{className:'btn btn-ghost btn-sm',style:{marginLeft:'auto'},onClick:()=>setBulkSelectedIds(new Set())},'Clear selection')
         ),
         React.createElement('div',{className:'table-wrap fgrid-wrap',ref:invWrapRef,style:{maxHeight:'72vh'}},
-          React.createElement('table',{className:'fgrid fgrid-inv','data-no-mcards':''},
+          React.createElement('table',invPhone?{className:'fgrid fgrid-inv'}:{className:'fgrid fgrid-inv','data-no-mcards':''},
             React.createElement('thead',null,React.createElement('tr',null,
               React.createElement('th',{key:'bulk-check',style:{width:32}},
                 invFilters.filteredRows.length>0&&React.createElement('input',{type:'checkbox',
@@ -1804,9 +1805,9 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                     React.createElement('div',{style:{fontWeight:500,color:'var(--text)',whiteSpace:'nowrap',fontSize:12}},getVendorName(inv.vendorId)),
                     React.createElement('div',{style:{fontSize:10,color:'var(--text3)'}},inv.vendorId)
                   ),
-                  React.createElement('td',{'data-xr':i,'data-xc':3,style:{background:sel(3)}},invGroupOf(inv)?React.createElement('div',null,
-                    React.createElement('span',{className:'badge badge-gray',style:{whiteSpace:'nowrap'},title:inv.ledgerGroup?'Ledger group saved on this bill':'Group of its ledger — saved when the bill is next saved'},invGroupOf(inv)),
-                    invCategoryOf(inv)&&React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:3,whiteSpace:'nowrap'}},'Ledger: '+invCategoryOf(inv)))
+                  React.createElement('td',{'data-xr':i,'data-xc':3,style:{background:sel(3)}},(invCategoryOf(inv)||invGroupOf(inv))?React.createElement('div',null,
+                    React.createElement('div',{style:{fontSize:12,fontWeight:500,whiteSpace:'nowrap'}},invCategoryOf(inv)||'—'),
+                    invGroupOf(inv)&&React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:2,whiteSpace:'nowrap'},title:inv.ledgerGroup?'Ledger group saved on this bill':'Group of its ledger — saved when the bill is next saved'},invGroupOf(inv)))
                     :React.createElement('span',{style:{color:'var(--red)',fontSize:11.5}},'No ledger')),
                   React.createElement('td',{'data-xr':i,'data-xc':4,style:{background:sel(4)}},React.createElement('span',{style:{fontSize:12,color:'var(--text2)'}},inv.desc||'—')),
                   React.createElement('td',{'data-xr':i,'data-xc':5,style:{background:sel(5)}},React.createElement('span',{style:{fontSize:12}},inv.invoiceDate||'—')),
@@ -2176,6 +2177,10 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     // ══════════════════════════════════
     showWaInbox&&React.createElement(WhatsAppInbox,{salonId,onClose:()=>setShowWaInbox(false),
       onReview:(draft)=>{setShowWaInbox(false);setInvForm(BLANK_INV);setEditInvoiceId(null);setIntakeInitial({ai:draft.ai,attachment:draft.file,draftId:draft.id});setShowIntake(true);}}),
+    tab==='invoices'&&typeof PhoneActionBar==='function'&&React.createElement(PhoneActionBar,{actions:[
+      {icon:'＋',label:'Add bill',onClick:()=>{setInvForm(BLANK_INV);setEditInvoiceId(null);setIntakeInitial(null);setShowIntake(true);}},
+      {icon:'📷',label:'Photo',onClick:()=>{setInvForm(BLANK_INV);setEditInvoiceId(null);setIntakeInitial(null);setShowIntake(true);setTimeout(()=>{const c=document.getElementById('intake-camera');if(c)c.click();},300);}},
+      {icon:'⌕',label:'Search',onClick:()=>{const i=document.querySelector('.content input[type=search]');if(i){i.scrollIntoView({block:'center'});i.focus();}}}]}),
     showIntake&&React.createElement(InvoiceIntake,{vendors,salonId,initial:intakeInitial,
       onClose:()=>setShowIntake(false),
       onManual:()=>{setShowIntake(false);setInvForm(intakeInitial?{...BLANK_INV,attachment:intakeInitial.attachment}:BLANK_INV);if(intakeInitial)waInboxSetStatus(salonId,intakeInitial.draftId,'used');setShowInvModal(true);},

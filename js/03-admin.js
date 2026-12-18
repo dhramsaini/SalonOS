@@ -356,7 +356,7 @@ function MasterDashboard({selFY,setSelFY,FYS,accessibleSalons,dashTab,setDashTab
       ?h('div',null,h('div',{className:'page-title'},'Due Date Compliance register'),
           h('div',{className:'page-sub'},'Payments and compliance across all your outlets — overdue, due this week, pending and paid'),
           h(ComplianceRegister,{accessibleSalons,onOpenOutletTab}))
-      :h(MasterDashboardOverview,{selFY,setSelFY,FYS,accessibleSalons}));
+      :h('div',null,typeof GroupOverviewCard==='function'&&h(GroupOverviewCard,{accessibleSalons,onOpenOutletTab}),h(MasterDashboardOverview,{selFY,setSelFY,FYS,accessibleSalons})));
 }
 const _mdAggCache={key:null,aggs:null};
 function MasterDashboardOverview({selFY,setSelFY,FYS,accessibleSalons}){
