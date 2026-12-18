@@ -261,7 +261,7 @@ function TallyExportSheet({salon,onNavTab}={}){
   const markSent=(keys,sent)=>{
     const next={inv:{...pushed.inv},bank:{...pushed.bank},pay:{...(pushed.pay||{})},payroll:{...(pushed.payroll||{})}};
     const at=new Date().toISOString();
-    vouchers.filter(v=>keys.has(v.key)).forEach(v=>{
+    vouchers.filter(v=>keys.has(v.key)&&!(sent&&v.status==='sent')).forEach(v=>{
       if(v.kind==='inv'){const inv=invoices.find(x=>x.id===v.id);if(sent)next.inv[v.id]={at,sig:tallyInvSig(inv),manual:true};else delete next.inv[v.id];}
       else if(v.kind==='payroll'){const e=payrollItems.find(x=>x.key===v.id);if(sent&&e)next.payroll[v.id]={at,sig:tallyPayrollSig(e),manual:true};else delete next.payroll[v.id];}
       else if(v.kind==='pay'){const g=payItems.find(x=>x.key===v.id);if(sent&&g)next.pay[v.id]={at,sig:tallyPaySig(g),manual:true};else delete next.pay[v.id];}
@@ -280,41 +280,68 @@ function TallyExportSheet({salon,onNavTab}={}){
     logIt({action:'Downloaded Masters XML'});
     success('Masters XML downloaded — import it FIRST: Gateway of Tally → Import Data → Masters.');
   };
+  // Never put an entry already sent in a file again (js/83). After a download, offer to mark it as sent.
+  const unsentInv=filteredInvoices.filter(inv=>inv.docNature!=='Performa Invoice'&&!pushed.inv[inv.id]);
+  const unsentBank=filteredBankRows.filter(r=>!pushed.bank[r.id]);
+  const unsentPays=filteredPays.filter(g=>!(pushed.pay||{})[g.key]);
+  const unsentPayroll=payrollItems.filter(e=>!(pushed.payroll||{})[e.key]);
+  const softName=typeof accSoftOf==='function'?accSoftOf(salonId):'Tally';
+  const allSentMsg=(n,what)=>tallyErr('All '+n+' '+what+' in '+periodLabel+' are already sent to '+softName+' — nothing to send. An entry can’t be sent twice (Vouchers tab → Mark as not sent, with a reason, only if it was deleted from '+softName+').');
+  const offerMark=(kind,list,idOf,sigOf,labelOf,what)=>{
+    if(!list.length)return;
+    if(!confirm(list.length+' '+what+' put in the file.\n\nMark them as SENT to '+softName+' now, so they can never go twice?\n\nOK = mark as sent now (then import the file in '+softName+').\nCancel = mark later on the Vouchers tab.'))return;
+    const p=loadTallyPushed(salonId);p[kind]=p[kind]||{};const at=new Date().toISOString();
+    list.forEach(x=>{if(!p[kind][idOf(x)])p[kind][idOf(x)]={at,sig:sigOf(x),manual:true,how:'File download'};});
+    saveTallyPushed(salonId,p);setPushed(p);
+    try{logAuditEvent(salonId,{entity:'Tally',entityId:kind,action:'Marked as sent to '+softName,summary:list.length+' '+what+' (file download): '+list.slice(0,8).map(labelOf).join(', ')});}catch(e){}
+    logIt({action:'Marked as sent (file download)',period:periodLabel,sent:list.length});
+  };
   const downloadPurchase=()=>{
     if(!filteredInvoices.length){tallyErr('No supplier invoices in '+periodLabel+'.');return;}
-    downloadTextFile(buildTallyPurchaseVouchersXml(filteredInvoices,vendorLedgerNameFor,categoryLedgerNameFor,gstInputBlocked),'Tally_Purchase_'+outletTag+'.xml');
-    logIt({action:'Downloaded Purchase vouchers XML',period:periodLabel,sent:filteredInvoices.length});
-    success(filteredInvoices.length+' purchase voucher(s) — import via Gateway of Tally → Import Data → Vouchers (after Masters). Then mark them “already in Tally” on the Vouchers tab.');
+    if(!unsentInv.length){allSentMsg(filteredInvoices.length,'supplier invoices');return;}
+    downloadTextFile(buildTallyPurchaseVouchersXml(unsentInv,vendorLedgerNameFor,categoryLedgerNameFor,gstInputBlocked),'Tally_Purchase_'+outletTag+'.xml');
+    logIt({action:'Downloaded Purchase vouchers XML',period:periodLabel,sent:unsentInv.length});
+    success(unsentInv.length+' purchase voucher(s)'+(filteredInvoices.length>unsentInv.length?' (already-sent ones left out)':'')+' — import via Gateway of Tally → Import Data → Vouchers (after Masters).');
+    offerMark('inv',unsentInv,x=>x.id,tallyInvSig,x=>x.invoiceNo||x.id,'purchase voucher(s)');
   };
   const downloadBank=()=>{
     if(!map.bankLedger){setTab('ledgers');tallyErr('Enter the Bank ledger name first (Ledgers tab).');return;}
     if(!filteredBankRows.length){tallyErr('No bank transactions in '+periodLabel+'.');return;}
-    {const gap=typeof mbTallyGap==='function'?mbTallyGap(salonId,map,filteredBankRows):[];if(gap.length){setTab('ledgers');tallyErr('Enter the Tally ledger for '+gap.join(', ')+' first (Ledgers tab).');return;}}
-    downloadTextFile(buildTallyBankVouchersXml(filteredBankRows,map.bankLedger,vendors,{vendorLedgerNameFor,map}),'Tally_Bank_'+outletTag+'.xml');
-    logIt({action:'Downloaded Bank vouchers XML',period:periodLabel,sent:filteredBankRows.length});
-    success(filteredBankRows.length+' bank voucher(s) — import via Gateway of Tally → Import Data → Vouchers. Then mark them “already in Tally” on the Vouchers tab.');
+    if(!unsentBank.length){allSentMsg(filteredBankRows.length,'bank transactions');return;}
+    {const gap=typeof mbTallyGap==='function'?mbTallyGap(salonId,map,unsentBank):[];if(gap.length){setTab('ledgers');tallyErr('Enter the Tally ledger for '+gap.join(', ')+' first (Ledgers tab).');return;}}
+    downloadTextFile(buildTallyBankVouchersXml(unsentBank,map.bankLedger,vendors,{vendorLedgerNameFor,map}),'Tally_Bank_'+outletTag+'.xml');
+    logIt({action:'Downloaded Bank vouchers XML',period:periodLabel,sent:unsentBank.length});
+    success(unsentBank.length+' bank voucher(s)'+(filteredBankRows.length>unsentBank.length?' (already-sent ones left out)':'')+' — import via Gateway of Tally → Import Data → Vouchers.');
+    offerMark('bank',unsentBank,x=>x.id,tallyBankSig,x=>x.transactionDate+' '+String(x.description||'').slice(0,20),'bank voucher(s)');
   };
   const downloadPays=()=>{
     if(!filteredPays.length){tallyErr('No vendor payments to send in '+periodLabel+' (payments on the Bank Statement go with the Bank XML).');return;}
-    if(filteredPays.some(g=>g.kind==='bank')&&!map.bankLedger){setTab('ledgers');tallyErr('Enter the Bank ledger name first (Ledgers tab).');return;}
-    downloadTextFile(buildTallyVendorPaymentVouchersXml(filteredPays,vendorLedgerNameFor,map),'Tally_VendorPayments_'+outletTag+'.xml');
-    logIt({action:'Downloaded Vendor payments XML',period:periodLabel,sent:filteredPays.length});
-    success(filteredPays.length+' vendor payment voucher(s) — import via Gateway of Tally → Import Data → Vouchers (after Masters and Purchase). Then mark them “already in Tally” on the Vouchers tab.');
+    if(!unsentPays.length){allSentMsg(filteredPays.length,'vendor payments');return;}
+    if(unsentPays.some(g=>g.kind==='bank')&&!map.bankLedger){setTab('ledgers');tallyErr('Enter the Bank ledger name first (Ledgers tab).');return;}
+    downloadTextFile(buildTallyVendorPaymentVouchersXml(unsentPays,vendorLedgerNameFor,map),'Tally_VendorPayments_'+outletTag+'.xml');
+    logIt({action:'Downloaded Vendor payments XML',period:periodLabel,sent:unsentPays.length});
+    success(unsentPays.length+' vendor payment voucher(s) — import via Gateway of Tally → Import Data → Vouchers (after Masters and Purchase).');
+    offerMark('pay',unsentPays,x=>x.key,tallyPaySig,x=>x.date+' '+x.invoiceNos.join('/'),'vendor payment voucher(s)');
   };
   const downloadVouchersExcel=()=>{
-    const entries=tallyVoucherEntries({invoices:filteredInvoices,bankRows:filteredBankRows,payItems:filteredPays,payroll:payrollItems,vendors,vName:vendorLedgerNameFor,cName:categoryLedgerNameFor,gstBlocked:gstInputBlocked,map});
+    if(!unsentInv.length&&!unsentBank.length&&!unsentPays.length&&!unsentPayroll.length&&(filteredInvoices.length||filteredBankRows.length||filteredPays.length||payrollItems.length)){allSentMsg(filteredInvoices.length+filteredBankRows.length+filteredPays.length+payrollItems.length,'vouchers');return;}
+    const entries=tallyVoucherEntries({invoices:unsentInv,bankRows:unsentBank,payItems:unsentPays,payroll:unsentPayroll,vendors,vName:vendorLedgerNameFor,cName:categoryLedgerNameFor,gstBlocked:gstInputBlocked,map});
     if(!entries.length){tallyErr('No vouchers in '+periodLabel+'.');return;}
     if(filteredBankRows.length&&!map.bankLedger){setTab('ledgers');tallyErr('Enter the Bank ledger name first (Ledgers tab).');return;}
-    {const gap=typeof mbTallyGap==='function'?mbTallyGap(salonId,map,filteredBankRows):[];if(gap.length){setTab('ledgers');tallyErr('Enter the Tally ledger for '+gap.join(', ')+' first (Ledgers tab).');return;}}
+    {const gap=typeof mbTallyGap==='function'?mbTallyGap(salonId,map,unsentBank):[];if(gap.length){setTab('ledgers');tallyErr('Enter the Tally ledger for '+gap.join(', ')+' first (Ledgers tab).');return;}}
     XLSX.writeFile(buildTallyVouchersWorkbook(entries,outletTag.slice(0,6).toUpperCase()),'Tally_Vouchers_'+outletTag+'.xlsx');
     logIt({action:'Downloaded Vouchers Excel',period:periodLabel,sent:entries.length});
     success(entries.length+' voucher(s) in Excel, each with its narration — Gateway of Tally → Import → Vouchers (Excel). Import Masters first.');
+    offerMark('inv',unsentInv,x=>x.id,tallyInvSig,x=>x.invoiceNo||x.id,'purchase voucher(s)');offerMark('bank',unsentBank,x=>x.id,tallyBankSig,x=>x.transactionDate,'bank voucher(s)');
+    offerMark('pay',unsentPays,x=>x.key,tallyPaySig,x=>x.date,'vendor payment voucher(s)');offerMark('payroll',unsentPayroll,x=>x.key,tallyPayrollSig,x=>x.key,'salary / incentive journal(s)');
   };
   const downloadPayroll=()=>{
     if(!payrollItems.length){tallyErr('No final Salary / Incentive month in '+periodLabel+' (Salary needs Attendance Month Final; Incentive needs Incentive Working locked).');return;}
-    downloadTextFile(buildTallyEntryVouchersXml(payrollItems),'Tally_Salary_Incentive_'+outletTag+'.xml');
-    logIt({action:'Downloaded Salary & Incentive XML',period:periodLabel,sent:payrollItems.length});
-    success(payrollItems.length+' Salary / Incentive journal(s) — import via Gateway of Tally → Import Data → Vouchers (after Masters).');
+    if(!unsentPayroll.length){allSentMsg(payrollItems.length,'Salary / Incentive journals');return;}
+    downloadTextFile(buildTallyEntryVouchersXml(unsentPayroll),'Tally_Salary_Incentive_'+outletTag+'.xml');
+    logIt({action:'Downloaded Salary & Incentive XML',period:periodLabel,sent:unsentPayroll.length});
+    offerMark('payroll',unsentPayroll,x=>x.key,tallyPayrollSig,x=>x.key,'salary / incentive journal(s)');
+    success(unsentPayroll.length+' Salary / Incentive journal(s) — import via Gateway of Tally → Import Data → Vouchers (after Masters).');
   };
   const downloadExcelTemplate=()=>{XLSX.writeFile(buildTallyVouchersTemplateWorkbook(),'Tally_Voucher_Import_Template.xlsx');};
   const downloadVoucherCsv=()=>{
@@ -420,7 +447,7 @@ function TallyExportSheet({salon,onNavTab}={}){
       h('b',null,selKeys.size+' selected'),
       live&&h('button',{className:'btn btn-primary btn-sm',disabled:!!busy,onClick:()=>{const only={inv:new Set(),bank:new Set(),pay:new Set(),payroll:new Set()};vouchers.filter(v=>selKeys.has(v.key)&&v.status==='new').forEach(v=>(v.kind==='inv'?only.inv:v.kind==='pay'?only.pay:v.kind==='payroll'?only.payroll:only.bank).add(v.id));if(!only.inv.size&&!only.bank.size&&!only.pay.size&&!only.payroll.size){info('Only New vouchers can be sent.');return;}askSync(only);}},'👁 Preview & send'),
       h('button',{className:'btn btn-ghost btn-sm',onClick:()=>{if(confirm('Mark '+selKeys.size+' voucher(s) as already in Tally? They won’t be sent by SalonOS.'))markSent(selKeys,true);}},'Mark as already in Tally'),
-      h('button',{className:'btn btn-ghost btn-sm',onClick:()=>{if(confirm('Mark '+selKeys.size+' voucher(s) as NOT sent? The next sync will send them again — only do this if they are not in Tally.'))markSent(selKeys,false);}},'Mark as not sent'),
+      h('button',{className:'btn btn-ghost btn-sm',onClick:()=>{const why=typeof accAskUnmarkReason==='function'?accAskUnmarkReason(salonId,selKeys.size):(confirm('Mark '+selKeys.size+' voucher(s) as NOT sent?')?'—':null);if(why){markSent(selKeys,false);try{logAuditEvent(salonId,{entity:'Tally',entityId:'vouchers',action:'Unmarked — not in Tally',summary:selKeys.size+' voucher(s) — reason: '+why});}catch(e){}}}},'Mark as not sent'),
       h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setSel(new Set())},'Clear')),
     vShown.length===0?h('div',{style:{padding:24,textAlign:'center',color:'var(--text3)',fontSize:12.5}},'No vouchers match — change the period or filters.'):
     h('div',{className:'table-wrap',style:{maxHeight:520,overflowY:'auto'}},h('table',null,

@@ -216,3 +216,40 @@ const GST_MISSING_MSG='Party GSTIN is missing — enter the GSTIN first (Vendors
 function billGstBlocked(vendorId,gst){return!!vendorId&&vendorId!=='__new__'?!gstinValid(gst):(vendorId==='__new__'&&!gstinValid(gst));}
 function billGstSaveOk(vendorId,gst,inv){if(!billGstBlocked(vendorId,gst))return true;
   if((Number(inv.igst)||0)||(Number(inv.cgst)||0)||(Number(inv.sgst)||0)){window.alert(GST_MISSING_MSG+'\n\nOr set CGST, SGST and IGST to 0.');return false;}return true;}
+
+// ── Sent to Tally Prime (or the outlet's software): mark entries as sent and never send one twice ──
+// Uses the same record as the direct Tally sync (kv salonos_tally_pushed_outlet_<id>, js/02), so an
+// entry marked here is skipped by "Sync to Tally", by Bank → Send to Tally and by every file download.
+// Unmarking needs a reason and is written to the audit log.
+function accSentShort(sid){const s=accSoftOf(sid);return s==='Tally ERP 9'?'Tally':s.replace(/ (Prime|Books|ERP|Business One)$/,'');}
+function accSentInfo(sid,kind,id,sig){const p=loadTallyPushed(sid);const e=(p[kind]||{})[id];if(!e)return null;return{...e,changed:sig!=null&&e.sig!==sig};}
+function accSentWhen(at){try{const d=new Date(at);return d.toLocaleDateString('en-GB')+' '+d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});}catch(e){return'';}}
+// items: [{id, sig, label}]. Returns {done, skipped:[labels already sent]}.
+function accMarkSent(sid,kind,items,how){
+  const p=loadTallyPushed(sid);p[kind]=p[kind]||{};const at=new Date().toISOString();const done=[],skipped=[];
+  items.forEach(it=>{if(p[kind][it.id]){skipped.push(it.label+' (sent '+accSentWhen(p[kind][it.id].at)+')');return;}
+    p[kind][it.id]={at,sig:it.sig,manual:true,how:how||'Marked as sent'};done.push(it.label);});
+  if(done.length){saveTallyPushed(sid,p);
+    try{logAuditEvent(sid,{entity:'Tally',entityId:kind,action:'Marked as sent to '+accSoftOf(sid),summary:done.length+' entr'+(done.length===1?'y':'ies')+': '+done.slice(0,8).join(', ')+(done.length>8?' …':'')+(how?' — '+how:'')});}catch(e){}}
+  return{done,skipped};
+}
+function accUnmarkSent(sid,kind,items,reason){
+  const p=loadTallyPushed(sid);p[kind]=p[kind]||{};const done=[];
+  items.forEach(it=>{if(p[kind][it.id]){delete p[kind][it.id];done.push(it.label);}});
+  if(done.length){saveTallyPushed(sid,p);
+    try{logAuditEvent(sid,{entity:'Tally',entityId:kind,action:'Unmarked — not in '+accSoftOf(sid),summary:done.length+' entr'+(done.length===1?'y':'ies')+': '+done.slice(0,8).join(', ')+' — reason: '+reason});}catch(e){}}
+  return done;
+}
+// Ask for a reason before unmarking (a second send would duplicate the entry in Tally).
+function accAskUnmarkReason(sid,n){
+  const soft=accSoftOf(sid);
+  const r=window.prompt('Unmark '+n+' entr'+(n===1?'y':'ies')+' as NOT sent to '+soft+'?\n\nThey will be sent again with the next send. Do this ONLY if they were deleted from '+soft+' or the import failed — otherwise they will be doubled.\n\nType the reason (required):','');
+  if(r==null)return null;const t=String(r).trim();if(t.length<4){window.alert('A reason is needed to unmark (at least 4 letters). Nothing was changed.');return null;}return t;
+}
+// Small badge for grids.
+function AccSentBadge({sid,kind,id,sig}){
+  const s=accSentInfo(sid,kind,id,sig);if(!s)return null;const short=accSentShort(sid);
+  return React.createElement('span',{className:'badge '+(s.changed?'badge-amber':'badge-blue'),style:{marginLeft:4,fontSize:10},
+    title:(s.changed?'Edited after it was sent to '+accSoftOf(sid)+' — correct it in '+accSoftOf(sid)+' too. ':'')+'Sent to '+accSoftOf(sid)+' on '+accSentWhen(s.at)+(s.manual?' (marked by hand)':'')+'. It will not be sent again.'},
+    (s.changed?'⚠ ':'✓ ')+'In '+short);
+}

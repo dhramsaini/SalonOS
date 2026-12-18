@@ -1316,6 +1316,19 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   // and Recurring Expenses. ──
   const [bulkSelectedIds,setBulkSelectedIds]=useState(()=>new Set());
   const toggleBulkSelect=(id)=>setBulkSelectedIds(prev=>{const n=new Set(prev);if(n.has(id))n.delete(id);else n.add(id);return n;});
+  // js/83: mark selected bills as sent to Tally Prime (or the outlet's software) — never twice.
+  const bulkTallyItems=()=>invoices.filter(inv=>bulkSelectedIds.has(inv.id)&&inv.docNature!=='Performa Invoice').map(inv=>({id:inv.id,sig:tallyInvSig(inv),label:'Bill '+(inv.invoiceNo||inv.id)}));
+  const bulkMarkTallySent=()=>{const items=bulkTallyItems();const soft=accSoftOf(salonId);
+    if(!items.length){alert('Performa Invoices are not sent to '+soft+'. Select tax invoices / bills.');return;}
+    const fresh=items.filter(it=>!accSentInfo(salonId,'inv',it.id));
+    if(!fresh.length){alert('All '+items.length+' selected bill(s) are already marked as sent to '+soft+'. A bill can’t be sent twice.');return;}
+    if(!confirm('Mark '+fresh.length+' bill(s) as sent to '+soft+'?'+(items.length>fresh.length?'\n\n'+(items.length-fresh.length)+' selected bill(s) are already sent and will be left as they are.':'')+'\n\nSalonOS will never send these to '+soft+' again (sync, Send to Tally or file download).'))return;
+    const r=accMarkSent(salonId,'inv',fresh,'Marked from Invoices grid');setBulkSelectedIds(new Set());if(typeof refreshAll==='function')refreshAll();
+    if(typeof success==='function')success(r.done.length+' bill(s) marked as sent to '+soft+'.');else alert(r.done.length+' bill(s) marked as sent to '+soft+'.');};
+  const bulkUnmarkTallySent=()=>{const soft=accSoftOf(salonId);const items=bulkTallyItems().filter(it=>accSentInfo(salonId,'inv',it.id));
+    if(!items.length){alert('None of the selected bills is marked as sent to '+soft+'.');return;}
+    const why=accAskUnmarkReason(salonId,items.length);if(!why)return;const d=accUnmarkSent(salonId,'inv',items,why);setBulkSelectedIds(new Set());if(typeof refreshAll==='function')refreshAll();
+    alert(d.length+' bill(s) unmarked — they will be sent to '+soft+' with the next send.');};
   const bulkMarkPaidInFull=()=>{
     const ids=bulkSelectedIds;
     const today=localTodayIso();
@@ -1561,7 +1574,11 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const vendorGridColumns=full=>[
     {key:'id',label:'Code',width:80,mono:true},
     {key:'name',label:'Vendor Name',render:v=>React.createElement('span',{style:{fontWeight:600}},v.name)},
-    full&&{key:'address',label:'Address',render:v=>React.createElement('span',{style:{fontSize:11.5,color:'var(--text2)',maxWidth:200,display:'block',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'},title:v.address||''},v.address||'—')},
+    // State (js/83): the saved State, else the state of the GSTIN (grey, until the vendor is saved with it).
+    {key:'state',label:'State',width:130,get:v=>v.state||(typeof gstStateNameFor==='function'?gstStateNameFor(gstStateCodeOf(v.gst)?v.gst:''):''),
+      render:v=>{const g=gstStateCodeOf(v.gst)?gstStateNameFor(v.gst):'';const bad=v.state&&typeof gstStateMismatch==='function'&&gstStateMismatch(v);
+        return v.state?React.createElement('span',{style:bad?{color:'var(--red)',fontWeight:600}:undefined,title:bad||''},(bad?'⚠ ':'')+v.state)
+          :g?React.createElement('span',{style:{color:'var(--text3)'},title:'From the GSTIN — open and save the vendor to store it'},g):'—';}},
     {key:'gst',label:'GSTIN',width:150,mono:true},
     {key:'cat',label:'Category',width:130},
     {key:'contact',label:'Contact Person',width:130},
@@ -1718,6 +1735,8 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
           React.createElement('span',{style:{fontSize:12.5,fontWeight:600,color:'var(--text)'}},bulkSelectedIds.size+' selected'),
           React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(76,175,125,0.15)',border:'1px solid rgba(76,175,125,0.4)',color:'var(--green)',padding:'5px 12px',borderRadius:'var(--r)',cursor:'pointer',fontSize:12,fontWeight:500},onClick:bulkMarkPaidInFull},'✓ Mark Paid in Full'),
           React.createElement('button',{className:'btn btn-primary btn-sm',onClick:()=>setShowMultiPay(true),title:'One cheque / transfer paid against several bills of the same vendor'},'💳 One payment for selected'),
+          typeof accMarkSent==='function'&&React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(74,158,255,0.12)',border:'1px solid rgba(74,158,255,0.4)',color:'var(--blue)',padding:'5px 12px',borderRadius:'var(--r)',cursor:'pointer',fontSize:12,fontWeight:600},onClick:bulkMarkTallySent,title:'Record that these bills are already in '+accSoftOf(salonId)+' — they will never be sent again'},'📤 Mark as sent to '+accSoftOf(salonId)),
+          typeof accMarkSent==='function'&&invoices.some(inv=>bulkSelectedIds.has(inv.id)&&accSentInfo(salonId,'inv',inv.id))&&React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:bulkUnmarkTallySent,title:'Only if they were deleted from '+accSoftOf(salonId)+' — needs a reason'},'↩ Unmark sent'),
           React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(255,107,107,0.1)',border:'1px solid rgba(255,107,107,0.3)',color:'var(--red)',padding:'5px 12px',borderRadius:'var(--r)',cursor:'pointer',fontSize:12,fontWeight:500},onClick:()=>setShowBulkDeleteConfirm(true)},'🗑 Delete Selected'),
           React.createElement('button',{className:'btn btn-ghost btn-sm',style:{marginLeft:'auto'},onClick:()=>setBulkSelectedIds(new Set())},'Clear selection')
         ),
@@ -1819,7 +1838,8 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                       :isReducingNote(inv)?React.createElement('span',{className:'badge badge-purple',title:'Reduces what is owed to this vendor'},inv.docNature)
                       :React.createElement('span',{className:`badge ${cleared?'badge-green':overdue?'badge-red':'badge-amber'}`},
                         cleared?'Cleared':overdue?'Overdue':'Pending'
-                      )
+                      ),
+                    !pi&&typeof AccSentBadge==='function'&&React.createElement(AccSentBadge,{sid:salonId,kind:'inv',id:inv.id,sig:tallyInvSig(inv)})
                   ),
                   // Actions
                   React.createElement('td',null,
