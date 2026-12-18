@@ -1004,6 +1004,10 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const bulkFileRef=useRef(null);
   const [bulkBusy,setBulkBusy]=useState(false);
   const [showPayModal,setShowPayModal]=useState(false);
+  const [payMode,setPayMode]=useState('pay'); // 'pay' | 'paid' (mark as paid with date) | 'bank' (map with bank statement)
+  const [bankAll,setBankAll]=useState(false);const [bankQ,setBankQ]=useState('');
+  const [bulkPaidAsk,setBulkPaidAsk]=useState(null); // bulk Mark Paid in Full: {date, mode, ref}
+  const openPayFor=(inv,mode)=>{setPayForm({...BLANK_PAY,invoiceId:inv.id,paidAmount:getBalance(inv),paidDate:localTodayIso()});setMatchedBankRowId(null);setPayMode(mode||'pay');setBankAll(mode==='bank');setBankQ('');setShowPayModal(true);};
   const [showViewModal,setShowViewModal]=useState(false);
   const [editVendor,setEditVendor]=useState(null);  // null=add, obj=edit
   const [vForm,setVForm]=useState(BLANK_V);
@@ -1329,18 +1333,20 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     if(!items.length){alert('None of the selected bills is marked as sent to '+soft+'.');return;}
     const why=accAskUnmarkReason(salonId,items.length);if(!why)return;const d=accUnmarkSent(salonId,'inv',items,why);setBulkSelectedIds(new Set());if(typeof refreshAll==='function')refreshAll();
     alert(d.length+' bill(s) unmarked — they will be sent to '+soft+' with the next send.');};
-  const bulkMarkPaidInFull=()=>{
+  const bulkMarkPaidInFull=(entry)=>{
     const ids=bulkSelectedIds;
-    const today=localTodayIso();
+    if(!entry){setBulkPaidAsk({date:localTodayIso(),mode:'NEFT',ref:''});return;} // ask the payment date first
+    const today=entry.date;if(vendBlockIfLocked(today))return;
     const eligible=invoices.filter(inv=>ids.has(inv.id)&&!isPI(inv)&&getBalance(inv)>0);
     if(!eligible.length){toastError('Nothing to mark paid — every selected row is either a Performa Invoice or already cleared.');return;}
     setInvoices(prev=>prev.map(inv=>{
       if(!eligible.some(e=>e.id===inv.id))return inv;
       const bal=getBalance(inv);
-      return{...inv,payments:[...inv.payments,{id:nextPrefixedId(inv.payments,'PMT-',3),paidAmount:bal,paidDate:today,mode:'Bank Transfer',ref:'',note:'Marked Paid in Full (bulk action)'}]};
+      return{...inv,payments:[...inv.payments,{id:nextPrefixedId(inv.payments,'PMT-',3),paidAmount:bal,paidDate:today,mode:entry.mode||'Bank Transfer',ref:entry.ref||'',note:'Marked Paid in Full (bulk action)'}]};
     }));
-    toastSuccess(eligible.length+' invoice'+(eligible.length===1?'':'s')+' marked Paid in Full');
-    setBulkSelectedIds(new Set());
+    toastSuccess(eligible.length+' invoice'+(eligible.length===1?'':'s')+' marked Paid in Full on '+today.split('-').reverse().join('/'));
+    try{logAuditEvent(salonId,{entity:'Vendor Payment',entityId:'bulk',action:'Marked Paid in Full',summary:eligible.length+' bill(s) paid on '+today.split('-').reverse().join('/')+' by '+(entry.mode||'')+(entry.ref?' ref '+entry.ref:'')+': '+eligible.map(e=>e.invoiceNo).slice(0,10).join(', ')});}catch(e){}
+    setBulkSelectedIds(new Set());setBulkPaidAsk(null);
   };
   const [showBulkDeleteConfirm,setShowBulkDeleteConfirm]=useState(false);
   const [showMultiPay,setShowMultiPay]=useState(false); // true = from ticked rows; 'pick' = choose a vendor; vendor id; {vid,ids,...} from Record Payment
@@ -1736,7 +1742,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
         // ── Bulk action toolbar — appears only once at least one row is selected. ──
         bulkSelectedIds.size>0&&React.createElement('div',{style:{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',padding:'10px 14px',background:'rgba(47,95,224,0.08)',border:'1px solid rgba(47,95,224,0.3)',borderRadius:'var(--r)',marginBottom:14}},
           React.createElement('span',{style:{fontSize:12.5,fontWeight:600,color:'var(--text)'}},bulkSelectedIds.size+' selected'),
-          React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(76,175,125,0.15)',border:'1px solid rgba(76,175,125,0.4)',color:'var(--green)',padding:'5px 12px',borderRadius:'var(--r)',cursor:'pointer',fontSize:12,fontWeight:500},onClick:bulkMarkPaidInFull},'✓ Mark Paid in Full'),
+          React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(76,175,125,0.15)',border:'1px solid rgba(76,175,125,0.4)',color:'var(--green)',padding:'5px 12px',borderRadius:'var(--r)',cursor:'pointer',fontSize:12,fontWeight:500},onClick:()=>bulkMarkPaidInFull()},'✓ Mark Paid in Full…'),
           React.createElement('button',{className:'btn btn-primary btn-sm',onClick:()=>setShowMultiPay(true),title:'One cheque / transfer paid against several bills of the same vendor'},'💳 One payment for selected'),
           typeof accMarkSent==='function'&&React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(74,158,255,0.12)',border:'1px solid rgba(74,158,255,0.4)',color:'var(--blue)',padding:'5px 12px',borderRadius:'var(--r)',cursor:'pointer',fontSize:12,fontWeight:600},onClick:bulkMarkTallySent,title:'Record that these bills are already in '+accSoftOf(salonId)+' — they will never be sent again'},'📤 Mark as sent to '+accSoftOf(salonId)),
           typeof accMarkSent==='function'&&invoices.some(inv=>bulkSelectedIds.has(inv.id)&&accSentInfo(salonId,'inv',inv.id))&&React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:bulkUnmarkTallySent,title:'Only if they were deleted from '+accSoftOf(salonId)+' — needs a reason'},'↩ Unmark sent'),
@@ -1851,11 +1857,13 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                   // Actions
                   React.createElement('td',null,
                     React.createElement('div',{style:{display:'flex',gap:4}},
-                      !pi&&!cleared&&(invoiceNeedsApproval(inv,salonId)?approvalCell(inv):React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(76,175,125,0.15)',border:'1px solid rgba(76,175,125,0.4)',color:'var(--green)',padding:'4px 8px',borderRadius:'var(--r)',cursor:'pointer',fontSize:11,fontWeight:500},onClick:()=>{setPayForm({...BLANK_PAY,invoiceId:inv.id,paidAmount:balance});setMatchedBankRowId(null);setShowPayModal(true);}},'Pay')),
+                      !pi&&!cleared&&(invoiceNeedsApproval(inv,salonId)?approvalCell(inv):React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(76,175,125,0.15)',border:'1px solid rgba(76,175,125,0.4)',color:'var(--green)',padding:'4px 8px',borderRadius:'var(--r)',cursor:'pointer',fontSize:11,fontWeight:500},onClick:()=>openPayFor(inv,'pay')},'Pay')),
                       // View / Edit / Delete in one ⋯ menu — the row keeps only its main action (Pay)
                       React.createElement(MenuButton,{label:'⋯',fixed:true,title:'View, edit or delete this bill',className:'btn btn-ghost btn-sm',style:{padding:'2px 10px',fontSize:16,lineHeight:1},items:[
                         {label:'👁 View',onClick:()=>{setViewInv({inv,id:inv.id});setShowViewModal(true);}},
                         {label:'✎ Edit',onClick:()=>editInvoice(inv.id)},
+                        !pi&&!cleared&&!invoiceNeedsApproval(inv,salonId)&&{label:'✓ Mark as paid (with date)',onClick:()=>openPayFor(inv,'paid')},
+                        !pi&&!cleared&&!invoiceNeedsApproval(inv,salonId)&&{label:'🔗 Map with bank statement',onClick:()=>openPayFor(inv,'bank')},
                         {label:'🗑 Delete',style:{color:'var(--red)'},onClick:()=>deleteInvoice(inv.id)}]})
                     )
                   )
@@ -1926,7 +1934,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                     React.createElement('td',null,React.createElement('span',{style:{fontWeight:700,color:overdue?'var(--red)':'var(--orange)'}},rupee(balance))),
                     React.createElement('td',null,React.createElement('span',{className:'badge '+(overdue?'badge-red':'badge-amber')},overdue?'Overdue':'Pending')),
                     React.createElement('td',null,React.createElement('div',{style:{display:'flex',gap:4}},
-                      (invoiceNeedsApproval(inv,salonId)?approvalCell(inv):React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(76,175,125,0.15)',border:'1px solid rgba(76,175,125,0.4)',color:'var(--green)',padding:'4px 8px',borderRadius:'var(--r)',cursor:'pointer',fontSize:11,fontWeight:500},onClick:()=>{setPayForm({...BLANK_PAY,invoiceId:inv.id,paidAmount:balance});setMatchedBankRowId(null);setShowPayModal(true);}},'Pay')),
+                      (invoiceNeedsApproval(inv,salonId)?approvalCell(inv):React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(76,175,125,0.15)',border:'1px solid rgba(76,175,125,0.4)',color:'var(--green)',padding:'4px 8px',borderRadius:'var(--r)',cursor:'pointer',fontSize:11,fontWeight:500},onClick:()=>openPayFor(inv,'pay')},'Pay')),
                       React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>editInvoice(inv.id)},'Edit')
                     ))
                   );
@@ -2404,9 +2412,21 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     // ══════════════════════════════════
     // MODAL — RECORD PAYMENT
     // ══════════════════════════════════
+    bulkPaidAsk&&React.createElement('div',{className:'modal-overlay',onClick:()=>setBulkPaidAsk(null)},
+      React.createElement('div',{className:'modal',style:{width:440},onClick:e=>e.stopPropagation()},
+        React.createElement('div',{className:'modal-title'},'✓ Mark '+bulkSelectedIds.size+' bill'+(bulkSelectedIds.size===1?'':'s')+' as Paid in Full'),
+        React.createElement('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:12}},'Each selected bill gets a payment of its full balance on this date. For one bank payment covering several bills, use “💳 One payment for selected” instead — it also maps the bank line.'),
+        React.createElement('div',{className:'form-row cols2'},
+          React.createElement('div',{className:'form-group'},React.createElement('label',null,'Date of Payment *'),React.createElement('input',{type:'date',className:'form-control',value:bulkPaidAsk.date,max:localTodayIso(),onChange:e=>{const v=e.target.value;setBulkPaidAsk(p=>({...p,date:v}));}})),
+          React.createElement('div',{className:'form-group'},React.createElement('label',null,'Payment Mode'),React.createElement('select',{className:'form-control',value:bulkPaidAsk.mode,onChange:e=>{const v=e.target.value;setBulkPaidAsk(p=>({...p,mode:v}));}},PAY_MODES.filter(m=>m!=='Cash').map(m=>React.createElement('option',{key:m},m))))),
+        React.createElement('div',{className:'form-group'},React.createElement('label',null,'Reference / UTR No.'),React.createElement('input',{className:'form-control',value:bulkPaidAsk.ref,placeholder:'Optional',onChange:e=>{const v=e.target.value;setBulkPaidAsk(p=>({...p,ref:v}));}})),
+        React.createElement('div',{style:{fontSize:11,color:'var(--text3)',marginBottom:12}},'Cash payments: use Pay on each bill, so the cash is also entered in Daily Sales & Exp.'),
+        React.createElement('div',{className:'modal-actions'},
+          React.createElement('button',{className:'btn btn-ghost',onClick:()=>setBulkPaidAsk(null)},'Cancel'),
+          React.createElement('button',{className:'btn btn-primary',disabled:!bulkPaidAsk.date,onClick:()=>bulkMarkPaidInFull(bulkPaidAsk)},'✓ Mark Paid on '+String(bulkPaidAsk.date||'').split('-').reverse().join('/'))))),
     showPayModal&&React.createElement('div',{className:'modal-overlay',onClick:()=>setShowPayModal(false)},
       React.createElement('div',{className:'modal',style:{width:500},onClick:e=>e.stopPropagation()},
-        React.createElement('div',{className:'modal-title'},payForm.editingPaymentId!==null?'Edit Payment':'Record Payment'),
+        React.createElement('div',{className:'modal-title'},payForm.editingPaymentId!==null?'Edit Payment':payMode==='paid'?'✓ Mark as Paid':payMode==='bank'?'🔗 Map with Bank Statement':'Record Payment'),
         payForm.invoiceId!==null&&(()=>{
           const payInv=invoices.find(x=>x.id===payForm.invoiceId);
           return React.createElement('div',{style:{background:'var(--bg3)',borderRadius:'var(--r)',padding:'10px 14px',marginBottom:16,fontSize:12}},
@@ -2433,17 +2453,25 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
         })(),
         payForm.invoiceId!==null&&payForm.editingPaymentId===null&&payForm.fromDailySales&&React.createElement('div',{style:{fontSize:11,color:'var(--text3)',background:'var(--bg3)',borderRadius:'var(--r)',padding:'8px 12px',marginBottom:16}},
           '💵 Recorded as Cash from Daily Sales & Exp — no bank statement to match against.'),
-        payForm.invoiceId!==null&&payForm.editingPaymentId===null&&!payForm.fromDailySales&&(()=>{
-          const vendorId=invoices.find(x=>x.id===payForm.invoiceId)?.vendorId;
-          const vendor=vendors.find(v=>v.id===vendorId);
-          const candidates=bankRows.filter(r=>r.debit>0&&!r.linkedInvoice&&vendor&&findVendorMatch(r.description,[vendor]));
+        payForm.invoiceId!==null&&payForm.editingPaymentId===null&&!payForm.fromDailySales&&payMode!=='paid'&&(()=>{
+          const payInv0=invoices.find(x=>x.id===payForm.invoiceId);const vendorId=payInv0?.vendorId;
+          const vendor=vendors.find(v=>v.id===vendorId);const bal0=payInv0?getBalance(payInv0):0;
+          // Suggested: description names the vendor, or the amount equals the balance. "All" lists every unmapped debit.
+          const free=bankRows.filter(r=>Number(r.debit)>0&&!r.linkedInvoice&&!(r.linkedInvoices&&r.linkedInvoices.length));
+          const suggested=r=>(vendor&&findVendorMatch(r.description,[vendor]))||Math.abs(Number(r.debit)-bal0)<1;
+          const q=bankQ.trim().toLowerCase();
+          const candidates=free.filter(r=>(bankAll||suggested(r))&&(!q||(String(r.description||'')+' '+(r.refNo||'')+' '+r.transactionDate+' '+r.debit).toLowerCase().includes(q)))
+            .sort((a,b)=>(suggested(b)-suggested(a))||(Math.abs(Number(a.debit)-bal0)-Math.abs(Number(b.debit)-bal0))).slice(0,60);
           return React.createElement('div',{style:{marginBottom:16}},
             React.createElement('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:8}},
               React.createElement('div',{style:{fontSize:11.5,fontWeight:600,color:'var(--text2)',textTransform:'uppercase',letterSpacing:'0.06em'}},'🔗 Match from Bank Statement'),
-              React.createElement('button',{className:'btn btn-ghost btn-sm',style:{fontSize:10.5,padding:'2px 8px'},onClick:refreshBankRows},'⟳ Refresh')
+              React.createElement('div',{style:{display:'flex',gap:6,alignItems:'center'}},
+                React.createElement('label',{style:{fontSize:11,display:'flex',gap:4,alignItems:'center',cursor:'pointer'}},React.createElement('input',{type:'checkbox',checked:bankAll,onChange:e=>setBankAll(e.target.checked)}),'All unmapped debits'),
+                React.createElement('button',{className:'btn btn-ghost btn-sm',style:{fontSize:10.5,padding:'2px 8px'},onClick:refreshBankRows},'⟳ Refresh'))
             ),
+            React.createElement('input',{type:'search',className:'form-control',style:{marginBottom:8,fontSize:12,padding:'6px 10px'},placeholder:'Search bank lines — description, UTR, date or amount',value:bankQ,onChange:e=>setBankQ(e.target.value)}),
             candidates.length===0
-              ?React.createElement('div',{style:{fontSize:11.5,color:'var(--text3)',padding:'10px 0'}},'No unmatched debit transactions found for this vendor in Bank Statement.')
+              ?React.createElement('div',{style:{fontSize:11.5,color:'var(--text3)',padding:'10px 0'}},bankAll||q?'No unmapped bank debit matches. Upload the bank statement for this month in Bank → Upload, or use ✓ Mark as paid for a cash / other payment.':'No bank line names this vendor or has the same amount (₹'+Math.round(bal0).toLocaleString('en-IN')+'). Tick “All unmapped debits” to pick from every payment, or search above.')
               :React.createElement('div',{style:{maxHeight:140,overflowY:'auto'}},
                   candidates.map(r=>React.createElement('div',{key:r.id,
                     onClick:()=>applyBankMatch(r,payForm.invoiceId),
