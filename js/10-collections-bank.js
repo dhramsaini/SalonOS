@@ -3756,6 +3756,10 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
   }));
   // Filter boxes under the headings (type to narrow; all boxes together) — on top of the ▾ filters.
   const [bsBox,setBsBox]=useState({});
+  // Suggested match (Reconcile's engine, js/72 rcBuild): {rowId:{it,bucket}} plus rowIds already done.
+  const [rcMap,setRcMap]=useState(null);const [rcTick,setRcTick]=useState(0);const [rcBusy,setRcBusy]=useState(null);
+  const matchOf=r=>{if(!rcMap)return null;const m=rcMap.by[r.id];if(m)return m;return rcMap.done.has(r.id)?{done:true}:null;};
+  const matchText=r=>{const m=matchOf(r);if(!m)return rcMap?'(no line)':'…';if(m.done)return'Done';const s=m.it.s;if(!s)return m.it.newPayee?'New payee · '+m.it.newPayee:'No suggestion';return(m.bucket==='sure'?'Sure':'Check')+' · '+s.label;};
   const FILTER_COLS=[
     {key:'transactionDate',label:bankHeaders[0],type:'date',get:r=>r.transactionDate||'(blank)',raw:r=>toISO(r.transactionDate)},
     {key:'valueDate',label:bankHeaders[1],type:'date',get:r=>r.valueDate||'(blank)',raw:r=>toISO(r.valueDate)},
@@ -3776,7 +3780,8 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
       if(!v)return'No Vendor';
       const openCount=vendorInvoices.filter(inv=>inv.vendorId===v.id&&invBalance(inv)>0).length;
       return openCount>0?'Open Invoices':'No Open Invoices';
-    }}
+    }},
+    {key:'match',label:'Suggested match',type:'text',get:r=>matchText(r)}
   ];
   // Returns [{value,count}] sorted by value, for the popover's checklist (with counts shown).
   const uniqueValuesFor=(col)=>{
@@ -3898,6 +3903,13 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
   const [linkSelected,setLinkSelected]=useState(()=>new Set());
   const [linkAllocations,setLinkAllocations]=useState({});
   const [vendorInvoices,setVendorInvoices]=useState(()=>loadVendorInvoices(salonId));
+  useEffect(()=>{if(view==='upload'||typeof rcBuild!=='function')return;const tm=setTimeout(()=>{try{const d=rcBuild(salonId,null);const by={};
+      d.items.forEach(it=>{by[it.x.id]={it,bucket:it.bucket};});setRcMap({by,done:new Set(d.done.map(r=>r.id))});}catch(e){setRcMap(null);}},250);return()=>clearTimeout(tm);},[salonId,rows,vendorInvoices,rcTick,view]);
+  const okMatch=(r)=>{const m=matchOf(r);if(!m||!m.it||!m.it.s||rcBusy)return;const s=m.it.s;
+    if(m.it.dup&&!confirm('This may be a duplicate of '+m.it.dup[0].transactionDate+'. Map it anyway as: '+s.label+'?'))return;
+    if(m.bucket!=='sure'&&!confirm('Check this match before you confirm it:\n\n'+s.label+(s.why?'\n'+s.why:'')+'\n\nConfirm?'))return;
+    setRcBusy(r.id);let e='';try{e=rcApply(salonId,m.it,s);}catch(x){e=(x&&x.message)||String(x);}setRcBusy(null);
+    if(e){if(_addToast)_addToast(e,'warning',5000);return;}setRows(bankRowsFor(salonId));setVendorInvoices(loadVendorInvoices(salonId));setRcTick(k=>k+1);if(_addToast)_addToast('Mapped · '+s.label,'success',3000);};
   const refreshVendorInvoices=()=>setVendorInvoices(loadVendorInvoices(salonId));
   const openLinkModal=(row)=>{
     const freshInvoices=loadVendorInvoices(salonId);
@@ -4923,6 +4935,16 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
               }
               return React.createElement('td',{'data-xr':ri,'data-xc':10,style:{minWidth:170,background:cellRange.isSelected(ri,10)?'rgba(47,95,224,0.12)':undefined}},body);
             })(),
+            (()=>{const m=matchOf(r);const st={minWidth:230,maxWidth:340,fontSize:12,background:cellRange.isSelected(ri,11)?'rgba(47,95,224,0.12)':undefined};
+              if(!m)return React.createElement('td',{'data-xr':ri,'data-xc':11,style:{...st,color:'var(--text3)'}},rcMap?'—':'…');
+              if(m.done)return React.createElement('td',{'data-xr':ri,'data-xc':11,style:st},React.createElement('span',{className:'bsm-badge bsm-done'},'✓ Done'));
+              const s=m.it.s;if(!s)return React.createElement('td',{'data-xr':ri,'data-xc':11,style:{...st,color:'var(--text3)'}},m.it.newPayee?'New payee: '+m.it.newPayee+' — map it in Reconcile':'No suggestion — map by hand');
+              const sure=m.bucket==='sure';
+              return React.createElement('td',{'data-xr':ri,'data-xc':11,style:st,title:[s.why,...(s.reasons||[])].filter(Boolean).join(' · ')},
+                React.createElement('div',{style:{display:'flex',gap:6,alignItems:'flex-start'}},
+                  React.createElement('span',{className:'bsm-badge '+(sure?'bsm-sure':'bsm-check')},(sure?'Sure ':'Check ')+Math.round((s.score||0)*100)+'%'),
+                  React.createElement('div',{style:{flex:1,minWidth:0}},React.createElement('div',{style:{fontWeight:600}},s.label),s.why&&React.createElement('div',{style:{fontSize:11,color:'var(--text3)'}},s.why),m.it.dup&&React.createElement('div',{style:{fontSize:11,color:'var(--red)'}},'Possible duplicate of '+m.it.dup[0].transactionDate)),
+                  React.createElement('button',{type:'button',className:'btn btn-primary btn-sm bsm-ok',disabled:rcBusy!=null,title:'Confirm this match (same as OK in Reconcile — undo from Reconcile → Recent changes)',onClick:e=>{e.stopPropagation();okMatch(r);}},rcBusy===r.id?'…':'✓')));})(),
             React.createElement('td',null,
               React.createElement('button',{'aria-label':'Delete',className:'btn btn-ghost btn-sm',style:{color:'var(--red)'},title:'Delete this transaction',onClick:()=>{if(confirm('Delete this transaction?'))setRows(prev=>prev.filter(x=>x.id!==r.id));}},React.createElement(IconTrash,{size:14}))
             )
