@@ -228,7 +228,7 @@ function accSentWhen(at){try{const d=new Date(at);return d.toLocaleDateString('e
 function accMarkSent(sid,kind,items,how){
   const p=loadTallyPushed(sid);p[kind]=p[kind]||{};const at=new Date().toISOString();const done=[],skipped=[];
   items.forEach(it=>{if(p[kind][it.id]){skipped.push(it.label+' (sent '+accSentWhen(p[kind][it.id].at)+')');return;}
-    p[kind][it.id]={at,sig:it.sig,manual:true,how:how||'Marked as sent'};done.push(it.label);});
+    p[kind][it.id]={at,sig:it.sig,manual:true,how:how||'Marked as sent',snap:it.snap};done.push(it.label);});
   if(done.length){saveTallyPushed(sid,p);
     try{logAuditEvent(sid,{entity:'Tally',entityId:kind,action:'Marked as sent to '+accSoftOf(sid),summary:done.length+' entr'+(done.length===1?'y':'ies')+': '+done.slice(0,8).join(', ')+(done.length>8?' …':'')+(how?' — '+how:'')});}catch(e){}}
   return{done,skipped};
@@ -257,7 +257,7 @@ function AccSentBadge({sid,kind,id,sig}){
 // Bank statement grid: mark / unmark selected lines as sent (same record as Send to Tally).
 function BankSentButtons({sid,ids,rows,onDone}){
   const h=React.createElement;const soft=accSoftOf(sid);const sel=rows.filter(r=>ids.includes(r.id)&&(Number(r.debit)||Number(r.credit)));
-  const item=r=>({id:r.id,sig:tallyBankSig(r),label:(r.transactionDate||'')+' '+String(r.description||'').slice(0,24)});
+  const item=r=>({id:r.id,sig:tallyBankSig(r),snap:typeof tallyBankSnap==='function'?tallyBankSnap(r):undefined,label:(r.transactionDate||'')+' '+String(r.description||'').slice(0,24)});
   const sent=sel.filter(r=>accSentInfo(sid,'bank',r.id));const fresh=sel.filter(r=>!accSentInfo(sid,'bank',r.id));
   const mark=()=>{if(!sel.length){alert('The selected lines have no amount — nothing to send to '+soft+'.');return;}
     if(!fresh.length){alert('All '+sel.length+' selected line(s) are already marked as sent to '+soft+'. A line can’t be sent twice.');return;}

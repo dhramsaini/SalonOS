@@ -3781,7 +3781,9 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
     if(_addToast)_addToast(money(adv.amount)+' recorded as advance to '+vendor.name,'success',3500);setVAdvFor(null);};
   const undoVendorAdvance=(r)=>{if(!confirm('Remove the advance mark from this payment?'))return;setRows(p=>p.map(x=>{if(x.id!==r.id)return x;const n={...x};delete n.vendorAdvance;return n;}));};
   // Filter boxes under the headings (type to narrow; all boxes together) — on top of the ▾ filters.
-  const [bsBox,setBsBox]=useState({});
+  const [bsBox,setBsBox]=useState(()=>{let j='';try{j=sessionStorage.getItem('sos_jump_bank')||'';if(j)sessionStorage.removeItem('sos_jump_bank');}catch(e){}
+    if(j)return{description:j};return typeof gridMemGet==='function'?gridMemGet('bank'):{};});
+  useEffect(()=>{if(typeof gridMemSet==='function')gridMemSet('bank',bsBox);},[bsBox]);
   const [bsDupSkipped,setBsDupSkipped]=useState(null); // lines the last upload left out as already there
   // Suggested match (Reconcile's engine, js/72 rcBuild): {rowId:{it,bucket}} plus rowIds already done.
   const [rcMap,setRcMap]=useState(null);const [rcTick,setRcTick]=useState(0);const [rcBusy,setRcBusy]=useState(null);

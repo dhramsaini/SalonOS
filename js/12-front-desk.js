@@ -66,7 +66,7 @@ function CommandPalette({open,setOpen,actions}){
   const ref=useRef(null);
   useEffect(()=>{if(open){setQ('');setI(0);setTimeout(()=>ref.current&&ref.current.focus(),30)}},[open]);
   if(!open)return null;
-  const list=actions.filter(a=>(a.label+' '+a.group).toLowerCase().includes(q.toLowerCase())).slice(0,40);
+  const list=actions.filter(a=>(a.label+' '+a.group).toLowerCase().includes(q.toLowerCase())).slice(0,40).concat(typeof appDataSearch==='function'?appDataSearch(q):[]).slice(0,60);
   const run=(a)=>{if(a){a.run();setOpen(false)}};
   const key=e=>{
     if(e.key==='Escape')return setOpen(false);

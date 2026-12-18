@@ -1451,9 +1451,20 @@ if('serviceWorker' in navigator){
       +'<button type="button" class="tscroll-v" data-v="-1" title="Up — hold to keep going" aria-label="Scroll table up">▲</button>'
       +'<span class="tscroll-rows"></span>'
       +'<button type="button" class="tscroll-v" data-v="1" title="Down — hold to keep going" aria-label="Scroll table down">▼</button>'
+      +'<button type="button" class="tscroll-full tscroll-xl" title="Download this table to Excel (as filtered)" aria-label="Download to Excel">⬇</button>'
       +'<button type="button" class="tscroll-full" title="Full screen" aria-label="Full screen">⛶</button>';
     document.body.appendChild(bar);
-    const fullBtn=bar.querySelector('.tscroll-full');const [upBtn,downBtn]=bar.querySelectorAll('.tscroll-v');const rowsLbl=bar.querySelector('.tscroll-rows');
+    const fullBtn=bar.querySelector('.tscroll-full:not(.tscroll-xl)');const xlBtn=bar.querySelector('.tscroll-xl');
+    // ⬇ Excel: the table as it is on screen (filters applied), without tick-box / action columns.
+    xlBtn.addEventListener('click',()=>{const w=activeWrap;const t=w&&w.querySelector('table');if(!t||typeof XLSX==='undefined')return;
+      const head=t.tHead&&t.tHead.rows[0];const hc=head?[...head.cells].map(c=>(c.innerText||'').replace(/[▾▴]|\d+ Record\(s\)|\d+ records?/g,'').replace(/\s+/g,' ').trim()):[];
+      const keep=hc.map((x,i)=>x&&!/^(Actions?|Attach)$/i.test(x)&&!(head.cells[i].querySelector('input[type=checkbox]')));
+      const txt=c=>{const i=c.querySelector('input:not([type=checkbox]),select');const v=i?(i.tagName==='SELECT'?(i.options[i.selectedIndex]||{}).text:i.value):(c.innerText||'');return String(v||'').replace(/\s*\n\s*/g,' / ').trim();};
+      const num=v=>{const m=/^[−-]?\s*₹?\s*[\d,]+(\.\d+)?$/.test(v);return m?Number(v.replace(/[₹,\s]/g,'').replace('−','-')):v;};
+      const rows=[...t.querySelectorAll('tbody tr')].filter(r=>r.offsetParent!==null&&r.cells.length>1).map(r=>[...r.cells].filter((c,i)=>i<hc.length&&keep[i]).map(c=>num(txt(c))));
+      const aoa=[hc.filter((x,i)=>keep[i]),...rows];const ws=XLSX.utils.aoa_to_sheet(aoa);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Table');
+      const pt=document.querySelector('.content .page-title');const name=((pt&&pt.textContent)||'Table').replace(/[^\w&\- ]+/g,'').trim().slice(0,40).replace(/\s+/g,'_')||'Table';
+      XLSX.writeFile(wb,name+'_'+new Date().toISOString().slice(0,10)+'.xlsx');});const [upBtn,downBtn]=bar.querySelectorAll('.tscroll-v');const rowsLbl=bar.querySelector('.tscroll-rows');
     // ── Up / down ── The table's own box when it scrolls inside itself (grids, full screen), else the page.
     const canScrollY=el=>{const cs=getComputedStyle(el);return/auto|scroll/.test(cs.overflowY)&&el.scrollHeight>el.clientHeight+2;};
     function vTarget(w){if(canScrollY(w))return w;let a=w.parentElement;while(a&&a!==document.body&&a!==document.documentElement){if(canScrollY(a))return a;a=a.parentElement;}return document.scrollingElement||document.documentElement;}

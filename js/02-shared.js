@@ -4200,13 +4200,13 @@ async function tallySyncVouchers(salonId,cfg,opts){
   const ok=r=>!r.errors&&!r.exceptions&&(r.created||r.altered);
   for(const inv of invs){
     const r=parseTallyImportResult(await tallySend(c,buildTallyPurchaseVouchersXml([inv],vName,cName,gstBlocked)));
-    if(ok(r)){pushed.inv[inv.id]={at:out.at,sig:tallyInvSig(inv)};out.sent++;saveTallyPushed(salonId,pushed);}
+    if(ok(r)){pushed.inv[inv.id]={at:out.at,sig:tallyInvSig(inv),snap:typeof tallyInvSnap==='function'?tallyInvSnap(inv):undefined};out.sent++;saveTallyPushed(salonId,pushed);}
     else out.failed.push('Invoice '+(inv.invoiceNo||inv.id)+': '+(r.lineErrors[0]||tallyResultText(r)));
     if(o.onProgress)o.onProgress(out.sent+out.failed.length,invs.length+rows.length);
   }
   for(const row of rows){
     const r=parseTallyImportResult(await tallySend(c,buildTallyBankVouchersXml([row],map.bankLedger,vendors,{vendorLedgerNameFor:vName,map})));
-    if(ok(r)){pushed.bank[row.id]={at:out.at,sig:tallyBankSig(row)};out.sent++;saveTallyPushed(salonId,pushed);}
+    if(ok(r)){pushed.bank[row.id]={at:out.at,sig:tallyBankSig(row),snap:typeof tallyBankSnap==='function'?tallyBankSnap(row):undefined};out.sent++;saveTallyPushed(salonId,pushed);}
     else out.failed.push('Bank '+row.transactionDate+' '+String(row.description||'').slice(0,30)+': '+(r.lineErrors[0]||tallyResultText(r)));
     if(o.onProgress)o.onProgress(out.sent+out.failed.length,invs.length+rows.length+pays.length);
   }

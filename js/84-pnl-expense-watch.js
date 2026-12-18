@@ -57,14 +57,18 @@ function pewAnalyse(sid,year,month){
   missing.forEach(x=>{x.ok=!!ok[x.key];});
   missing.sort((a,b)=>(a.ok-b.ok)||(b.usual-a.usual));
   moves.sort((a,b)=>Math.max(Math.abs(b.dPrev),Math.abs(b.dAvg))-Math.max(Math.abs(a.dPrev),Math.abs(a.dAvg)));
-  return{missing,moves,ym,lim};
+  // Same month last year, bills without an attachment, bank charges too high for revenue.
+  try{const ly=operatingExpensesFor(sid,year-1,month).lines;moves.forEach(x=>{const l=ly.find(q=>q.name===x.name);x.ly=l?l.amt:0;});}catch(e){}
+  let noAttach=[];try{noAttach=loadVendorInvoices(sid).filter(i=>i.docNature!=='Performa Invoice'&&(tallyIsoOf(i.bookingDate||i.invoiceDate)||'').slice(0,7)===ym&&!i.attachment);}catch(e){}
+  const bankWarn=typeof pewBankChargeWarn==='function'?pewBankChargeWarn(sid,year,month):null;
+  return{missing,moves,ym,lim,noAttach,bankWarn};
 }
 
 function PnlExpenseWatch({salon,period,onNavTab}){
   const h=React.createElement;const sid=salon&&salon.id;const [open,setOpen]=useState(true);const [tick,setTick]=useState(0);
   const cal=sid!=null&&typeof periodToCalendar==='function'?periodToCalendar(period):null;
   const a=useMemo(()=>cal?pewAnalyse(sid,cal.year,cal.month):null,[sid,cal&&cal.year,cal&&cal.month,tick]);
-  if(!a||(!a.missing.length&&!a.moves.length))return null;
+  if(!a)return null;
   const mon=PEW_MONTHS[cal.month]+' '+cal.year;const open_=a.missing.filter(x=>!x.ok);
   const notes=(typeof bpNotes==='function'?bpNotes(sid)[a.ym]:null)||{};
   const go=x=>{if(!onNavTab)return;if(x.kind==='vendor')onNavTab('vendors');else onNavTab(/rent|electric|internet|telephone|water|maintenance/i.test(x.name)&&typeof SALON_TABS!=='undefined'&&SALON_TABS.some(t=>t.id==='recurring-expenses')?'recurring-expenses':'daily-sales');};
@@ -77,8 +81,16 @@ function PnlExpenseWatch({salon,period,onNavTab}){
       open_.length?h('span',{className:'badge badge-amber'},open_.length+' likely missing'):h('span',{className:'badge badge-green'},'✓ nothing missing'),
       (()=>{const n=new Date();return n.getFullYear()===cal.year&&n.getMonth()===cal.month;})()&&h('span',{style:{fontSize:11.5,color:'var(--text3)'}},'month still running — some bills may not have come yet'),
       a.moves.length>0&&h('span',{className:'badge badge-red'},a.moves.length+' big change'+(a.moves.length===1?'':'s')),
+      a.bankWarn&&h('span',{className:'badge badge-red'},'bank charges '+a.bankWarn.pct+'% of revenue'),
+      a.noAttach&&a.noAttach.length>0&&h('span',{className:'badge badge-amber'},a.noAttach.length+' bill'+(a.noAttach.length===1?'':'s')+' without attachment'),
       h('span',{style:{marginLeft:'auto',fontSize:12,color:'var(--text3)'}},open?'▲ Hide':'▼ Show')),
     open&&h('div',{style:{marginTop:10}},
+      a.bankWarn&&h('div',{style:{marginBottom:12,padding:'8px 10px',borderRadius:8,background:'rgba(224,82,82,0.07)',border:'1px solid rgba(224,82,82,0.35)',fontSize:12.5}},
+        h('b',null,'⚠ Bank Charges look wrong: '+pewR(a.bankWarn.amt)+' = '+a.bankWarn.pct+'% of revenue ('+pewR(a.bankWarn.rev)+').'),
+        h('div',{style:{marginTop:3,color:'var(--text2)'}},'Card / UPI charges are normally 0–3% of revenue. This line comes from Collection Reco → Reco of Actual Bank Charges: check the collection and bank figures entered there for this month.'),
+        onNavTab&&h('button',{className:'btn btn-ghost btn-sm',style:{marginTop:6},onClick:()=>onNavTab('collection-sheet')},'Open Collection Reco →')),
+      a.noAttach&&a.noAttach.length>0&&h('div',{style:{marginBottom:12,fontSize:12.5}},h('b',null,'📎 Bills without the bill copy attached: '),a.noAttach.slice(0,8).map(i=>i.invoiceNo).join(', ')+(a.noAttach.length>8?' …':''),
+        onNavTab&&h('button',{className:'btn btn-ghost btn-sm',style:{marginLeft:8},onClick:()=>onNavTab('vendors')},'Attach →')),
       a.missing.length>0&&h('div',{style:{marginBottom:14}},
         h('div',{style:{fontSize:12.5,fontWeight:700,marginBottom:4}},'Likely missing this month'),
         h('div',{style:{fontSize:11.5,color:'var(--text3)',marginBottom:6}},'Came every month before, but nothing is booked for '+mon+'. Add the bill or entry — or mark it not needed if it really didn’t happen.'),
@@ -94,19 +106,23 @@ function PnlExpenseWatch({salon,period,onNavTab}){
         h('div',{style:{fontSize:12.5,fontWeight:700,marginBottom:4}},'Big changes'),
         h('div',{style:{fontSize:11.5,color:'var(--text3)',marginBottom:6}},'Moved '+a.lim+'% or more (and ₹1,000 or more) from last month or from the 3-month average. Check the entries before marking P&L Final. The % limit is in Controls → P&L line notes.'),
         h('div',{style:{overflowX:'auto'}},h('table',{style:{width:'100%',borderCollapse:'collapse'}},
-          h('thead',null,h('tr',null,['Expense','This month','Last month','vs last month','3-month avg','vs average','Reason'].map((t,i)=>h('th',{key:i,style:th},t)))),
+          h('thead',null,h('tr',null,['Expense','This month','Last month','vs last month','3-month avg','vs average','Same month last year','Reason'].map((t,i)=>h('th',{key:i,style:th},t)))),
           h('tbody',null,a.moves.map(x=>h('tr',{key:x.name},
             h('td',{style:{...td,fontWeight:600}},x.name),h('td',{style:td},pewR(x.cur)),h('td',{style:td},pewR(x.prev)),
             h('td',{style:{...td,background:x.bigPrev?(x.dPrev>0?'rgba(224,82,82,0.08)':'rgba(76,175,125,0.08)'):undefined}},x.dPrev?(x.prev?pct(x.pPrev,x.dPrev):h('span',{style:{color:'var(--red)',fontWeight:600}},'new · +'+pewR(x.dPrev))):'—'),
             h('td',{style:td},pewR(x.avg3)),
             h('td',{style:{...td,background:x.bigAvg?(x.dAvg>0?'rgba(224,82,82,0.08)':'rgba(76,175,125,0.08)'):undefined}},x.dAvg?(x.avg3?pct(x.pAvg,x.dAvg):h('span',{style:{color:'var(--red)',fontWeight:600}},'new · +'+pewR(x.dAvg))):'—'),
-            h('td',{style:{...td,whiteSpace:'normal',maxWidth:260,color:notes[x.name]?'var(--text2)':'var(--text3)'}},notes[x.name]?notes[x.name].text:(typeof bpOn==='function'&&bpOn('pnlLineNotes',sid)?'— add it on the line in the P&L below':'—')))))))))
+            h('td',{style:td},x.ly?pewR(x.ly)+' ('+(x.cur>=x.ly?'+':'−')+Math.abs(Math.round((x.cur-x.ly)/x.ly*100))+'%)':h('span',{style:{color:'var(--text3)'}},'—')),
+            h('td',{style:{...td,whiteSpace:'normal',maxWidth:260,color:notes[x.name]?'var(--text2)':'var(--text3)'}},notes[x.name]?notes[x.name].text:(typeof bpOn==='function'&&bpOn('pnlLineNotes',sid)?'— add it on the line in the P&L below':'—')))))))),
+      typeof PnlBudgetBox==='function'&&h(PnlBudgetBox,{sid,year:cal.year,month:cal.month}))
   );
 }
 
 // Asked at P&L Final (js/13): list what still looks missing, so it isn't finalised by mistake.
 function pewFinalOk(sid,year,month){
   let a;try{a=pewAnalyse(sid,year,month);}catch(e){return true;}
+  if(a.bankWarn&&!window.confirm('Bank Charges for '+PEW_MONTHS[month]+' are '+pewR(a.bankWarn.amt)+' — '+a.bankWarn.pct+'% of revenue. That usually means a wrong figure in Collection Reco.\n\nMark P&L Final anyway?'))return false;
+  if(a.noAttach&&a.noAttach.length&&!window.confirm(a.noAttach.length+' bill(s) of this month have no bill copy attached ('+a.noAttach.slice(0,5).map(i=>i.invoiceNo).join(', ')+(a.noAttach.length>5?' …':'')+').\n\nTo fix: Vendors → Invoices → Attach on each bill.\n\nMark P&L Final anyway?'))return false;
   const miss=a.missing.filter(x=>!x.ok);if(!miss.length)return true;
   return window.confirm(miss.length+' expense'+(miss.length===1?'':'s')+' that came every month '+(miss.length===1?'is':'are')+' missing in '+PEW_MONTHS[month]+' '+year+':\n\n'
     +miss.slice(0,8).map(x=>'• '+x.name+(x.kind==='vendor'?' (bill)':'')+' — usually '+pewR(x.usual)).join('\n')+(miss.length>8?'\n• …':'')

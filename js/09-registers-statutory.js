@@ -262,10 +262,10 @@ function TallyExportSheet({salon,onNavTab}={}){
     const next={inv:{...pushed.inv},bank:{...pushed.bank},pay:{...(pushed.pay||{})},payroll:{...(pushed.payroll||{})}};
     const at=new Date().toISOString();
     vouchers.filter(v=>keys.has(v.key)&&!(sent&&v.status==='sent')).forEach(v=>{
-      if(v.kind==='inv'){const inv=invoices.find(x=>x.id===v.id);if(sent)next.inv[v.id]={at,sig:tallyInvSig(inv),manual:true};else delete next.inv[v.id];}
+      if(v.kind==='inv'){const inv=invoices.find(x=>x.id===v.id);if(sent)next.inv[v.id]={at,sig:tallyInvSig(inv),manual:true,snap:typeof tallyInvSnap==='function'?tallyInvSnap(inv):undefined};else delete next.inv[v.id];}
       else if(v.kind==='payroll'){const e=payrollItems.find(x=>x.key===v.id);if(sent&&e)next.payroll[v.id]={at,sig:tallyPayrollSig(e),manual:true};else delete next.payroll[v.id];}
       else if(v.kind==='pay'){const g=payItems.find(x=>x.key===v.id);if(sent&&g)next.pay[v.id]={at,sig:tallyPaySig(g),manual:true};else delete next.pay[v.id];}
-      else{const r=bankRows.find(x=>x.id===v.id);if(sent)next.bank[v.id]={at,sig:tallyBankSig(r),manual:true};else delete next.bank[v.id];}
+      else{const r=bankRows.find(x=>x.id===v.id);if(sent)next.bank[v.id]={at,sig:tallyBankSig(r),manual:true,snap:typeof tallyBankSnap==='function'?tallyBankSnap(r):undefined};else delete next.bank[v.id];}
     });
     saveTallyPushed(salonId,next);setPushed(next);
     logIt({action:sent?'Marked as already in Tally':'Marked as not sent',sent:keys.size});
@@ -291,7 +291,7 @@ function TallyExportSheet({salon,onNavTab}={}){
     if(!list.length)return;
     if(!confirm(list.length+' '+what+' put in the file.\n\nMark them as SENT to '+softName+' now, so they can never go twice?\n\nOK = mark as sent now (then import the file in '+softName+').\nCancel = mark later on the Vouchers tab.'))return;
     const p=loadTallyPushed(salonId);p[kind]=p[kind]||{};const at=new Date().toISOString();
-    list.forEach(x=>{if(!p[kind][idOf(x)])p[kind][idOf(x)]={at,sig:sigOf(x),manual:true,how:'File download'};});
+    list.forEach(x=>{if(!p[kind][idOf(x)])p[kind][idOf(x)]={at,sig:sigOf(x),manual:true,how:'File download',snap:kind==='inv'&&typeof tallyInvSnap==='function'?tallyInvSnap(x):kind==='bank'&&typeof tallyBankSnap==='function'?tallyBankSnap(x):undefined};});
     saveTallyPushed(salonId,p);setPushed(p);
     try{logAuditEvent(salonId,{entity:'Tally',entityId:kind,action:'Marked as sent to '+softName,summary:list.length+' '+what+' (file download): '+list.slice(0,8).map(labelOf).join(', ')});}catch(e){}
     logIt({action:'Marked as sent (file download)',period:periodLabel,sent:list.length});
@@ -691,6 +691,7 @@ function TallyExportSheet({salon,onNavTab}={}){
 
   return h('div',{className:'fade-in'},
     previewModal,
+    typeof TallyMonthReport==='function'&&h(TallyMonthReport,{sid:salonId,onSend:ym=>{const y=Number(ym.slice(0,4)),m=Number(ym.slice(5));const last=new Date(y,m,0).getDate();setFromDate(ym+'-01');setToDate(ym+'-'+String(last).padStart(2,'0'));setTab('vouchers');}}),
     h('div',{className:'section-header'},
       h('div',null,
         h('div',{className:'page-title'},'Tally Integration'),

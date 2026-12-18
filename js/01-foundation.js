@@ -455,12 +455,13 @@ function ToastContainer({toasts,remove}){
   return React.createElement('div',{className:'toast-container'},
     toasts.map(t=>React.createElement('div',{key:t.id,className:'toast '+t.type+(t.leaving?' toast-leaving':''),style:t.leaving?{animation:'toastOut 0.2s ease-in forwards'}:undefined},
       React.createElement('span',{className:'toast-icon'},icons[t.type]||'ℹ'),
-      React.createElement('span',{className:'toast-msg'},t.msg),
+      React.createElement('span',{className:'toast-msg'},t.msg,(()=>{const fx=!MSG_LINKS.get(t.msg)&&(t.type==='error'||t.type==='warning')&&typeof fixHintFor==='function'?fixHintFor(t.msg):null;
+        return fx?React.createElement('span',{style:{display:'block',fontSize:11.5,marginTop:4,opacity:0.9}},'💡 How to fix: '+fx.hint):null;})()),
       // Undo — only present when the action that fired this toast passed one (see addToast's
       // 4th argument). Clicking it runs the restore callback then dismisses the toast right
       // away, rather than waiting for its normal auto-dismiss timer.
       t.onUndo&&React.createElement('button',{className:'btn btn-ghost btn-sm',style:{padding:'3px 10px',fontSize:11,flexShrink:0},onClick:()=>{t.onUndo();remove(t.id);}},'Undo'),
-      (MSG_LINKS.get(t.msg)||[]).map((l,i)=>React.createElement('button',{key:'lk'+i,className:'btn btn-ghost btn-sm',style:{padding:'3px 10px',fontSize:11,flexShrink:0,whiteSpace:'nowrap'},onClick:()=>{openLink(l.href);remove(t.id);}},l.label)),
+      (MSG_LINKS.get(t.msg)||((t.type==='error'||t.type==='warning')&&typeof fixHintFor==='function'&&(fixHintFor(t.msg)||{}).links)||[]).map((l,i)=>React.createElement('button',{key:'lk'+i,className:'btn btn-ghost btn-sm',style:{padding:'3px 10px',fontSize:11,flexShrink:0,whiteSpace:'nowrap'},onClick:()=>{openLink(l.href);remove(t.id);}},l.label)),
       React.createElement('button',{'aria-label':'Close',className:'toast-close',onClick:()=>remove(t.id)},'✕')
     ))
   );
@@ -472,7 +473,7 @@ function useToast(){
   // 4th arg (onUndo) is optional — only the base `toast()` function threads it through, since
   // that's the one call sites use for "X was deleted" style messages. success/error/warn/info
   // stay simple messages, no undo affordance.
-  const add=(msg,type='success',dur=3000,onUndo)=>{if(_addToast)_addToast(msg,type,MSG_LINKS.has(msg)?Math.max(dur,10000):dur,onUndo);};
+  const add=(msg,type='success',dur=3000,onUndo)=>{if(_addToast)_addToast(msg,type,MSG_LINKS.has(msg)||((type==='error'||type==='warning')&&typeof fixHintFor==='function'&&fixHintFor(msg))?Math.max(dur,10000):dur,onUndo);};
   return{toast:add,success:(m)=>add(m,'success'),error:(m)=>add(m,'error'),warn:(m)=>add(m,'warning'),info:(m)=>add(m,'info')};
 }
 

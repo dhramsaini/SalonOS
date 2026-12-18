@@ -1042,7 +1042,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const [filterCat,setFilterCat]=useState(''); // Invoices & Payments: category filter (the bill's own category, else its vendor's)
   const [outstandingSearch,setOutstandingSearch]=useState('');
   const [performaSearch,setPerformaSearch]=useState('');
-  const [search,setSearch]=useState('');
+  const [search,setSearch]=useState(()=>{try{const j=sessionStorage.getItem('sos_jump_inv');if(j){sessionStorage.removeItem('sos_jump_inv');return j;}}catch(e){}return'';});
 
   const vc=(k)=>(e)=>setVForm(f=>({...f,[k]:e.target.value}));
   const vcCheck=(k)=>(e)=>setVForm(f=>({...f,[k]:e.target.checked}));
@@ -1193,6 +1193,9 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     if(!invForm.invoiceDate){alert((invForm.docNature==='Performa Invoice'?'PI':'Invoice')+' Date is required.');return;}
     {const dupInv=invForm.vendorId!=='__new__'&&controlOn('dupInvoice',salonId)&&duplicateVendorInvoice(invoices,invForm.vendorId,invForm.invoiceNo,invForm.docNature,editInvoiceId);
      if(dupInv){alert(duplicateInvoiceMessage(dupInv,getVendorName(invForm.vendorId)));return;}}
+    {const amt=Number(invForm.amount)||((Number(invForm.taxable)||0)+(Number(invForm.igst)||0)+(Number(invForm.cgst)||0)+(Number(invForm.sgst)||0)+(Number(invForm.freight)||0)+(Number(invForm.roundOff)||0));const dIso=String(invForm.invoiceDate||'');const dmy=dIso.includes('-')?dIso.split('-').reverse().join('/'):dIso;
+     const twin=invForm.vendorId&&invForm.vendorId!=='__new__'&&amt>0&&invoices.find(i=>i.id!==editInvoiceId&&String(i.vendorId)===String(invForm.vendorId)&&Math.abs((Number(i.amount)||0)-amt)<1&&(i.invoiceDate===dmy||i.invoiceDate===dIso)&&i.docNature===invForm.docNature);
+     if(twin&&!confirm('Possible duplicate: '+getVendorName(invForm.vendorId)+' already has bill '+twin.invoiceNo+' for ₹'+Math.round(amt).toLocaleString('en-IN')+' on '+dmy+'.\n\nSave this one as a separate bill anyway?'))return;}
     {const orig=editInvoiceId?invoices.find(i=>i.id===editInvoiceId):null;const ym=invoiceBookMonthOf(invForm);
      if((!orig||invoiceBookMonthOf(orig)!==ym)&&!canBookInvoiceInMonth(ym)){alert(invoiceMonthBlockMessage());return;}}
     if(!computedTotal){alert('Enter at least a Taxable Value.');return;}
@@ -1321,7 +1324,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const [bulkSelectedIds,setBulkSelectedIds]=useState(()=>new Set());
   const toggleBulkSelect=(id)=>setBulkSelectedIds(prev=>{const n=new Set(prev);if(n.has(id))n.delete(id);else n.add(id);return n;});
   // js/83: mark selected bills as sent to Tally Prime (or the outlet's software) — never twice.
-  const bulkTallyItems=()=>invoices.filter(inv=>bulkSelectedIds.has(inv.id)&&inv.docNature!=='Performa Invoice').map(inv=>({id:inv.id,sig:tallyInvSig(inv),label:'Bill '+(inv.invoiceNo||inv.id)}));
+  const bulkTallyItems=()=>invoices.filter(inv=>bulkSelectedIds.has(inv.id)&&inv.docNature!=='Performa Invoice').map(inv=>({id:inv.id,sig:tallyInvSig(inv),snap:typeof tallyInvSnap==='function'?tallyInvSnap(inv):undefined,label:'Bill '+(inv.invoiceNo||inv.id)}));
   const bulkMarkTallySent=()=>{const items=bulkTallyItems();const soft=accSoftOf(salonId);
     if(!items.length){alert('Performa Invoices are not sent to '+soft+'. Select tax invoices / bills.');return;}
     const fresh=items.filter(it=>!accSentInfo(salonId,'inv',it.id));
@@ -1565,7 +1568,8 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     {key:'pnl',label:'P&L',get:inv=>{const s=invPnlStatus(inv);return s?s.short:'—';}}
   ];
   // Filter boxes under the headings (type to narrow; all boxes together) — on top of the ▾ column filters.
-  const [invBox,setInvBox]=useState({});
+  const [invBox,setInvBox]=useState(()=>typeof gridMemGet==='function'?gridMemGet('inv'):{});
+  useEffect(()=>{if(typeof gridMemSet==='function')gridMemSet('inv',invBox);},[invBox]);
   const invStatusText=inv=>isPI(inv)?(isPIOpen(inv)?'Pending Tax Invoice':'Settled'):isReducingNote(inv)?inv.docNature:getBalance(inv)<=0?'Cleared':isOverdue(inv)?'Overdue':'Pending';
   const INV_BOX={invoiceNo:inv=>inv.invoiceNo,docNature:inv=>inv.docNature||'Tax Invoice',vendor:inv=>getVendorName(inv.vendorId)+' '+inv.vendorId,cat:inv=>invGroupOf(inv)+' '+invCategoryOf(inv),desc:inv=>inv.desc,
     invoiceDate:inv=>inv.invoiceDate,dueDate:inv=>isPI(inv)?'':inv.dueDate,amount:inv=>Number(inv.amount)+' '+rupee(Number(inv.amount)),pnl:inv=>{const s=invPnlStatus(inv);return s?s.short+' '+s.where:'';},
@@ -1694,6 +1698,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     // TAB 1 — MASTER VENDOR LIST
     // ══════════════════════════════════
     tab==='master'&&React.createElement('div',{className:'card'},
+      typeof VendorFillButton==='function'&&React.createElement('div',{style:{display:'flex',justifyContent:'flex-end',marginBottom:6}},React.createElement(VendorFillButton,{sid:salonId,vendors,setVendors})),
       React.createElement('div',{style:{fontSize:11,color:'var(--text3)',margin:'0 0 8px'}},'Type in the boxes under the headings to filter. Double-click a vendor to edit it. Click a cell — or drag across several — then Ctrl/Cmd+C to copy, just like Excel.'),
       React.createElement(FilterGrid,{rows:[...vendors].sort((a,b)=>String(a.name).localeCompare(String(b.name))),rowKey:v=>v.id,countIn:'name',
         emptyText:'No vendors yet. Click + Add Vendor to begin.',onRowOpen:openEditVendor,maxHeight:'68vh',
@@ -1739,6 +1744,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
       ),
       React.createElement('div',{className:'card'},
         React.createElement('div',{style:{fontSize:11,color:'var(--text3)',marginBottom:8}},'Click a cell — or drag across several — then Ctrl/Cmd+C to copy, just like Excel.'),
+        typeof BulkBankMatch==='function'&&React.createElement(BulkBankMatch,{sid:salonId,invoices,setInvoices,needsApproval:inv=>invoiceNeedsApproval(inv,salonId),isLocked:d=>vendIsLocked(d),invoiceKeyFor,onBankChange:setBankRows}),
         // ── Bulk action toolbar — appears only once at least one row is selected. ──
         bulkSelectedIds.size>0&&React.createElement('div',{style:{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',padding:'10px 14px',background:'rgba(47,95,224,0.08)',border:'1px solid rgba(47,95,224,0.3)',borderRadius:'var(--r)',marginBottom:14}},
           React.createElement('span',{style:{fontSize:12.5,fontWeight:600,color:'var(--text)'}},bulkSelectedIds.size+' selected'),

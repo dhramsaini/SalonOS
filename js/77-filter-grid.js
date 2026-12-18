@@ -10,7 +10,9 @@
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 function FilterGrid({rows,rowKey,columns,actions,countIn,emptyText,maxHeight,onRowOpen,footer}){
   const h=React.createElement;
-  const [f,setF]=useState({});
+  const memId='fg_'+(columns||[]).filter(Boolean).map(c=>c.key).join('.');
+  const [f,setF]=useState(()=>typeof gridMemGet==='function'?gridMemGet(memId):{});
+  useEffect(()=>{if(typeof gridMemSet==='function')gridMemSet(memId,f);},[f]);
   const [sel,setSel]=useState(null);
   const wrapRef=useRef(null);
   const cells=useExcelCellRange(wrapRef);
