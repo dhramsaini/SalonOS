@@ -374,7 +374,7 @@ function userCanSeeOutlet(u,outletId){
 // (salonos_key_access): outlet level must be View and Edit, never for Reviewer / Owner roles, and
 // the sheet itself not set below Edit in User Management.
 // A sheet that shares another sheet's permission (Bank → Upload follows Bank Statement).
-function sheetPermId(id){return id==='bank-upload'?'bank-statement':id;}
+function sheetPermId(id){return id==='bank-upload'?'bank-statement':id==='collection-checks'?'collection-sheet':id==='vendor-checks'?'vendors':id;}
 function userCanEditSheet(u,outletId,sheetId){
   sheetId=sheetPermId(sheetId);
   if(!u)return false;

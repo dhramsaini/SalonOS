@@ -4548,6 +4548,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
         rows.length>0&&React.createElement('button',{className:'btn btn-ghost btn-sm'+(aiBusy?' btn-loading':''),disabled:aiBusy,title:'Ask the AI to suggest a Nature for every row that has none yet (needs the AI key in Master Settings). Only confident suggestions are applied; they show a 🤖 mark.',onClick:aiTagRows},aiBusy?'AI tagging…':'🤖 AI: tag untagged rows'),
         React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>setShowRulesModal(true)},'ℹ️ How classification works'),
         typeof BankUndoBar==='function'&&React.createElement(BankUndoBar,{sid:salonId,rows,setRows,onMessage:setMessage}),
+        selected.size>1&&typeof BankBulkBar==='function'&&React.createElement(BankBulkBar,{sid:salonId,ids:[...selected],rows,natures,update,onDone:()=>setSelected(new Set())}),
         selected.size>0&&React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(255,107,107,.15)',border:'1px solid rgba(255,107,107,.4)',color:'var(--red)',fontWeight:600},onClick:deleteSelected},'🗑 Delete Selected ('+selected.size+')'),
         rows.length>0&&React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(255,107,107,.1)',border:'1px solid rgba(255,107,107,.3)',color:'var(--red)'},onClick:clearData},'Clear Data')
       )

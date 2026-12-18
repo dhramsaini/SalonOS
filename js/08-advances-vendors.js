@@ -1062,6 +1062,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     if(!(vForm.name||'').trim()){alert('Vendor name is required');return;}
     const sameName=vendors.find(v=>v.name.trim().toLowerCase()===vForm.name.trim().toLowerCase()&&(!editVendor||v.id!==editVendor.id));
     if(sameName){alert('A vendor named "'+sameName.name+'" already exists ('+sameName.id+').');return;}
+    if(typeof msmeSaveOk==='function'&&!msmeSaveOk(vForm))return;
     if(!confirmIdFields({gst:vForm.gst,phone:vForm.phone,email:vForm.email,accountNo:vForm.accountNo,ifsc:vForm.ifsc,bankName:vForm.bankName},'the vendor details',salonId))return;
     if(typeof ecVendorOk==='function'&&!ecVendorOk(salonId,vForm,editVendor?editVendor.id:null,vendors))return;
     if(editVendor&&!vendorBankChangeOk(salonId,vendors.find(v=>v.id===editVendor.id)||editVendor,vForm))return;
@@ -2093,6 +2094,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
         ),
         React.createElement('div',{className:'form-group'},React.createElement('label',null,'Email (optional, some banks require it)'),React.createElement('input',{className:'form-control',value:vForm.email,onChange:vc('email'),placeholder:'vendor@company.com',type:'email'}),vForm.email&&!isValidEmailFormat(vForm.email)&&fieldWarning('Doesn\u2019t look like a valid email address.')),
         typeof VendorPanField==='function'&&React.createElement(VendorPanField,{form:vForm,setForm:setVForm}),
+        typeof MsmeField==='function'&&React.createElement(MsmeField,{form:vForm,setForm:setVForm,who:'vendor'}),
         salon&&salon.tdsApplicable&&React.createElement('div',{style:{background:'var(--bg3)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:'12px 14px',marginBottom:14,marginTop:14}},
           React.createElement('label',{style:{display:'flex',alignItems:'center',gap:8,cursor:'pointer',marginBottom:vForm.tdsApplicable?10:0}},
             React.createElement('input',{type:'checkbox',checked:!!vForm.tdsApplicable,onChange:vcCheck('tdsApplicable')}),
@@ -2665,6 +2667,8 @@ function BankPaymentSheet({period,salon,onNavTab}={}){
   // ── Vendor rows ──
   const [selVendor,setSelVendor]=useState(new Set());
   useEffect(()=>{setSelVendor(new Set());},[salonId,refreshTick]);
+  // Payables & Checks → 💸 Payment run (js/82): open on Vendor with those bills ticked.
+  useEffect(()=>{const p=typeof BPAY_PICK_ONCE!=='undefined'?BPAY_PICK_ONCE:null;if(!p||p.sid!==salonId)return;BPAY_PICK_ONCE=null;const ok=new Set(vendorRows.map(r=>r.invId));setSubTab('vendor');setSelVendor(new Set(p.ids.filter(id=>ok.has(id))));},[salonId,vendorRows]);
   const [vendorAmt,setVendorAmt]=useState({});
   const vendorAmtFor=(r)=>vendorAmt[r.invId]!=null?vendorAmt[r.invId]:r.balance;
   // One bank transfer per vendor: the ticked invoices of a vendor go as ONE line (total amount, all
@@ -3100,6 +3104,7 @@ function VendorManagerModal({salon,vendors,setVendors,invoices,recurring,onClose
     if(!name){window.alert('Vendor name is required.');return;}
     const same=vendors.find(v=>String(v.name).trim().toLowerCase()===name.toLowerCase()&&v.id!==editId);
     if(same){window.alert('A vendor named "'+same.name+'" already exists ('+same.id+').');return;}
+    if(typeof msmeSaveOk==='function'&&!msmeSaveOk(form))return;
     if(!confirmIdFields({gst:form.gst,phone:form.phone,email:form.email,accountNo:form.accountNo,ifsc:form.ifsc,bankName:form.bankName},'the vendor details',salonId))return;
     if(typeof ecVendorOk==='function'&&!ecVendorOk(salonId,form,editId,vendors))return;
     const clean={...form,name,gst:String(form.gst||'').trim().toUpperCase(),ifsc:String(form.ifsc||'').trim().toUpperCase(),accountNo:String(form.accountNo||'').replace(/\s/g,'')};
@@ -3173,6 +3178,7 @@ function VendorManagerModal({salon,vendors,setVendors,invoices,recurring,onClose
           FG('Account Number',inp('accountNo','Account number',{inputMode:'numeric'}),form.accountNo&&!isValidBankAccountNo(form.accountNo)&&fieldWarning('Account number must be 9 to 18 digits.')),
           FG('IFSC Code',inp('ifsc','HDFC0001234',{style:{textTransform:'uppercase'}}),form.ifsc&&!isValidIfscFormat(form.ifsc)&&fieldWarning('Not a valid IFSC (e.g. HDFC0001234).'))),
         FG('Email (optional)',inp('email','vendor@company.com',{type:'email'}),form.email&&!isValidEmailFormat(form.email)&&fieldWarning('Not a valid email.')),
+        typeof MsmeField==='function'&&h(MsmeField,{form,setForm,who:'vendor'}),
         salon&&salon.tdsApplicable&&h('div',{style:{background:'var(--bg3)',borderRadius:'var(--r)',padding:'10px 12px',marginTop:8}},
           h('label',{style:{display:'flex',gap:8,alignItems:'center',cursor:'pointer'}},h('input',{type:'checkbox',checked:!!form.tdsApplicable,onChange:e=>setForm(f=>({...f,tdsApplicable:e.target.checked}))}),'TDS applicable on payments to this vendor'),
           form.tdsApplicable&&h('div',{className:'form-row cols2',style:{marginTop:8}},

@@ -837,6 +837,7 @@ function MasterSheet({onSelect,salons,setSalons,user}){
   const save=()=>{
     if(!form.name.trim()){toast(outletWord+' name is required','error');return;}
     if(!form.city.trim()){toast('City is required','error');return;}
+    if(typeof msmeSaveOk==='function'&&!msmeSaveOk(form))return;
     const bankMismatch=bankIfscMismatch(form.bankName,form.bankIFSC);
     if(bankMismatch){toast(bankMismatch,'error');return;}
     {const p=[...idFieldProblems({gst:form.gst,pan:form.pan,pin:form.pin,phone:form.phone,email:form.email,accountNo:form.bankAccountNo,ifsc:form.bankIFSC}),
@@ -1152,6 +1153,7 @@ function MasterSheet({onSelect,salons,setSalons,user}){
             form.pan&&!isValidPANFormat(form.pan)&&fieldWarning('Doesn\u2019t look like a valid PAN (e.g. AABCX1234R).')
           ))
         ),
+        typeof MsmeField==='function'&&React.createElement(MsmeField,{form,setForm,who:outletWord.toLowerCase()}),
         React.createElement('div',{className:'form-row cols2'},
           FG('Manager Name',INP({value:form.manager,onChange:fc('manager'),placeholder:'Manager full name'})),
           FG('Contact Phone',React.createElement(React.Fragment,null,

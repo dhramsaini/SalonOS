@@ -270,10 +270,12 @@ const SALON_TABS=[
   {id:'master-salary',label:'Master Salary',icon:'💰',group:'Staff & Pay'},
   {id:'collection',label:'Collection Summary',icon:'📥',group:'Money',biz:'salon'},
   {id:'collection-sheet',label:'Collection Reco',icon:'📊',group:'Money',biz:'salon'},
+  {id:'collection-checks',label:'Collection Checks',icon:'🔎',group:'Money',biz:'salon'},
   {id:'aggregators',label:'Swiggy, Zomato & Other Apps',icon:'🛵',group:'Money',biz:'restaurant'},
   {id:'food-cost',label:'Food Cost',icon:'🍳',group:'Money',biz:'restaurant'},
   {id:'vendors',label:'Vendors',icon:'🏭',group:'Money'},
   {id:'due-dates',label:'Due Dates',icon:'📌',group:'Money'},
+  {id:'vendor-checks',label:'Payables & Checks',icon:'📋',group:'Money'},
   {id:'recurring-expenses',label:'Recurring Expenses',icon:'🔁',group:'Money'},
   {id:'fixed-assets',label:'Fixed Assets',icon:'🏢',group:'Money'},
   {id:'bank-upload',label:'Upload Statement',icon:'⬆',group:'Bank'},
@@ -295,8 +297,8 @@ const SALON_SHEET_GROUPS=[
   {id:'g-salary',label:'Salary',icon:'📋',section:'Staff & Pay',tabs:['salary-working','master-salary']},
   {id:'g-incentive',label:'Incentive',icon:'🏆',section:'Staff & Pay',tabs:['incentive-working','daily-incentive','service-charge']},
   {id:'g-recover',label:'Advances & Penalties',icon:'💳',section:'Staff & Pay',tabs:['advance','penalty']},
-  {id:'g-collection',label:'Collection',icon:'📥',section:'Money',tabs:['collection','collection-sheet']},
-  {id:'g-vendors',label:'Vendors',icon:'🏭',section:'Money',tabs:['vendors','recurring-expenses','fixed-assets']},
+  {id:'g-collection',label:'Collection',icon:'📥',section:'Money',tabs:['collection','collection-sheet','collection-checks']},
+  {id:'g-vendors',label:'Vendors',icon:'🏭',section:'Money',tabs:['vendors','vendor-checks','recurring-expenses','fixed-assets']},
   {id:'g-bank',label:'Bank',icon:'🏦',section:'Bank',tabs:['bank-upload','bank-statement','bank-payment']},
   {id:'g-pnl',label:'P&L',icon:'📈',section:'Reports',tabs:['outlet-pnl','previous-pnl']},
   {id:'g-reports',label:'Reports',icon:'📇',section:'Reports',tabs:['reports','due-dates']},
@@ -331,9 +333,9 @@ function BankMappingPage(p){
   const B=(m,label)=>h('button',{type:'button',role:'tab','aria-selected':mode===m,className:'bank-mode'+(mode===m?' active':''),onClick:()=>setMode(m)},label);
   return h(React.Fragment,null,
     h('div',{className:'bank-mode-bar',role:'tablist','aria-label':'Bank Statement view'},
-      B('lines','📋 All lines'),B('map',h(React.Fragment,null,'🔁 To map / reconcile',todo?h('span',{className:'bank-mode-n'},todo):null)),B('setup','⚙ Setup & history'),
+      B('lines','📋 All lines'),B('map',h(React.Fragment,null,'🔁 To map / reconcile',todo?h('span',{className:'bank-mode-n'},todo):null)),B('checks','📊 Checks'),B('setup','⚙ Setup & history'),
       typeof TallyBankSendButton==='function'&&sid!=null?h(TallyBankSendButton,{sid}):null),
-    mode==='map'?h(BankReconcileSheet,{...p,onNavTab:nav}):mode==='setup'?h(BankMappingSetup,{sid,onNavTab:nav}):h(BankStatement,{...p,view:'lines',onNavTab:nav}));
+    mode==='map'?h(BankReconcileSheet,{...p,onNavTab:nav}):mode==='checks'&&typeof BankChecksPanel==='function'?h(BankChecksPanel,{sid,salon:p.salon}):mode==='setup'?h(BankMappingSetup,{sid,onNavTab:nav}):h(BankStatement,{...p,view:'lines',onNavTab:nav}));
 }
 // Mapping → ⚙ Setup & history: what mapping depends on, in one place (each is the original panel).
 function BankMappingSetup({sid,onNavTab}){
@@ -1096,6 +1098,8 @@ function App(){
     'outlet-pnl':OutletPnLSheet,
     'collection':CollectionReco,
     'collection-sheet':CollectionSheetView,
+    'collection-checks':p=>typeof CollectionChecksTab==='function'?React.createElement(CollectionChecksTab,p):null,
+    'vendor-checks':p=>typeof VendorChecksTab==='function'?React.createElement(VendorChecksTab,p):null,
     'bank-upload':BankUploadTab, // same screen, upload part only
     'bank-statement':BankStatementTab, // same screen, lines only
     'bank-reconcile':BankReconcileRoute, // old address: opens Bank Statement switched to To map (App redirects)
