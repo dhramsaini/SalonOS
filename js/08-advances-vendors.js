@@ -1542,6 +1542,9 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   });
   // Category (the bill's own, else its vendor's) and whether / where the bill reaches the P&L (js/67).
   const invCategoryOf=inv=>inv.category||((vendors.find(v=>v.id===inv.vendorId)||{}).cat)||'';
+  // js/83: the bill's ledger group (saved, else the group its ledger falls under).
+  const invGroupOf=inv=>inv.ledgerGroup||(typeof accCatDefault==='function'&&invCategoryOf(inv)?accCatDefault(salonId,invCategoryOf(inv)):'');
+  const invGroupLabel=typeof accChosen==='function'&&accChosen(salonId)?'Ledger group ('+accSoftLabel(salonId)+')':'Ledger group';
   const invPvcCtx=typeof pvcCtx==='function'&&salonId!=null?pvcCtx(salonId):null;const invPnlMemo=new Map();
   const invPnlStatus=inv=>{if(!invPvcCtx)return null;if(!invPnlMemo.has(inv.id))invPnlMemo.set(inv.id,pvcInvoiceStatus(salonId,inv,invPvcCtx));return invPnlMemo.get(inv.id);};
   const PNL_MARK={in:{c:'var(--green)',bg:'rgba(76,175,125,0.13)'},recurring:{c:'var(--teal)',bg:'rgba(43,170,170,0.12)'},asset:{c:'var(--blue)',bg:'rgba(47,95,224,0.10)'},pi:{c:'var(--text3)',bg:'rgba(128,128,128,0.10)'},out:{c:'var(--red)',bg:'rgba(224,82,82,0.12)'}};
@@ -1552,13 +1555,13 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     {key:'invoiceDate',label:'Invoice Date',get:inv=>inv.invoiceDate||'(blank)'},
     {key:'dueDate',label:'Due Date',get:inv=>isPI(inv)?'—':(inv.dueDate||'(blank)')},
     {key:'amount',label:'Invoice Amt',get:inv=>rupee(Number(inv.amount))},
-    {key:'cat',label:'Category',get:inv=>invCategoryOf(inv)||'(blank)'},
+    {key:'cat',label:invGroupLabel,get:inv=>invGroupOf(inv)||'(blank)'},
     {key:'pnl',label:'P&L',get:inv=>{const s=invPnlStatus(inv);return s?s.short:'—';}}
   ];
   // Filter boxes under the headings (type to narrow; all boxes together) — on top of the ▾ column filters.
   const [invBox,setInvBox]=useState({});
   const invStatusText=inv=>isPI(inv)?(isPIOpen(inv)?'Pending Tax Invoice':'Settled'):isReducingNote(inv)?inv.docNature:getBalance(inv)<=0?'Cleared':isOverdue(inv)?'Overdue':'Pending';
-  const INV_BOX={invoiceNo:inv=>inv.invoiceNo,docNature:inv=>inv.docNature||'Tax Invoice',vendor:inv=>getVendorName(inv.vendorId)+' '+inv.vendorId,cat:inv=>invCategoryOf(inv),desc:inv=>inv.desc,
+  const INV_BOX={invoiceNo:inv=>inv.invoiceNo,docNature:inv=>inv.docNature||'Tax Invoice',vendor:inv=>getVendorName(inv.vendorId)+' '+inv.vendorId,cat:inv=>invGroupOf(inv)+' '+invCategoryOf(inv),desc:inv=>inv.desc,
     invoiceDate:inv=>inv.invoiceDate,dueDate:inv=>isPI(inv)?'':inv.dueDate,amount:inv=>Number(inv.amount)+' '+rupee(Number(inv.amount)),pnl:inv=>{const s=invPnlStatus(inv);return s?s.short+' '+s.where:'';},
     paid:inv=>{const p=getPaid(inv);return p+' '+rupee(p);},balance:inv=>{const b=getBalance(inv);return b<=0?'Cleared':b+' '+rupee(b);},status:invStatusText};
   const invBoxOn=Object.keys(invBox).filter(k=>String(invBox[k]||'').trim()&&INV_BOX[k]);
@@ -1769,7 +1772,8 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                 const settledTaxInv=pi&&!openPI?linkingTaxInvoiceFor(inv):null;
                 const sourcePI=!pi?linkedPIFor(inv):null;
                 const sel=(c)=>invCellRange.isSelected(i,c)?'rgba(47,95,224,0.12)':undefined;
-                return React.createElement('tr',{key:inv.id,style:openPI?{background:'rgba(255,107,107,0.08)',borderLeft:'3px solid var(--red)'}:undefined},
+                return React.createElement('tr',{key:inv.id,title:'Double-click to edit',style:{cursor:'default',...(openPI?{background:'rgba(255,107,107,0.08)',borderLeft:'3px solid var(--red)'}:{})},
+                  onDoubleClick:e=>{if(e.target.closest('button,a,input,select,label,textarea'))return;try{window.getSelection().removeAllRanges();}catch(_){}editInvoice(inv.id);}},
                   React.createElement('td',null,React.createElement('input',{type:'checkbox',checked:bulkSelectedIds.has(inv.id),onChange:()=>toggleBulkSelect(inv.id)})),
                   React.createElement('td',{'data-xr':i,'data-xc':0,style:{background:sel(0)}},
                     React.createElement('span',{style:{fontFamily:'monospace',fontSize:11,color:openPI?'var(--red)':'var(--accent)'}},inv.invoiceNo),
@@ -1784,7 +1788,10 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                     React.createElement('div',{style:{fontWeight:500,color:'var(--text)',whiteSpace:'nowrap',fontSize:12}},getVendorName(inv.vendorId)),
                     React.createElement('div',{style:{fontSize:10,color:'var(--text3)'}},inv.vendorId)
                   ),
-                  React.createElement('td',{'data-xr':i,'data-xc':3,style:{background:sel(3)}},invCategoryOf(inv)?React.createElement('span',{className:'badge '+(CAT_COLORS[invCategoryOf(inv)]||'badge-gray'),style:{whiteSpace:'nowrap'}},invCategoryOf(inv)):React.createElement('span',{style:{color:'var(--red)',fontSize:11.5}},'No category')),
+                  React.createElement('td',{'data-xr':i,'data-xc':3,style:{background:sel(3)}},invGroupOf(inv)?React.createElement('div',null,
+                    React.createElement('span',{className:'badge badge-gray',style:{whiteSpace:'nowrap'},title:inv.ledgerGroup?'Ledger group saved on this bill':'Group of its ledger — saved when the bill is next saved'},invGroupOf(inv)),
+                    invCategoryOf(inv)&&React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:3,whiteSpace:'nowrap'}},'Ledger: '+invCategoryOf(inv)))
+                    :React.createElement('span',{style:{color:'var(--red)',fontSize:11.5}},'No ledger')),
                   React.createElement('td',{'data-xr':i,'data-xc':4,style:{background:sel(4)}},React.createElement('span',{style:{fontSize:12,color:'var(--text2)'}},inv.desc||'—')),
                   React.createElement('td',{'data-xr':i,'data-xc':5,style:{background:sel(5)}},React.createElement('span',{style:{fontSize:12}},inv.invoiceDate||'—')),
                   React.createElement('td',{'data-xr':i,'data-xc':6,style:{background:sel(6)}},React.createElement('span',{style:{fontSize:12,color:overdue&&!cleared?'var(--red)':cleared?'var(--text3)':'var(--text)'}},pi?'—':(inv.dueDate||'—'))),
