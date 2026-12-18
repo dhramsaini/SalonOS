@@ -894,7 +894,9 @@ function App(){
       else{pgSave(null,target.id);setDefaultPeriods(prev=>{const n={...prev};delete n[target.id];return n;});}
     }
     setSelFY(pd.fy);
-    if(gateFor){setSelectedSalon(gateFor);setActivePage('salon');setSalonTab('outlet-dashboard');setGateFor(null);}
+    // Same outlet, only the month changed → stay on the page you were on; another outlet → its dashboard.
+    const sameOutlet=gateFor&&selectedSalon&&String(gateFor.id)===String(selectedSalon.id)&&activePage==='salon';
+    if(gateFor){setSelectedSalon(gateFor);setActivePage('salon');if(!sameOutlet)setSalonTab('outlet-dashboard');setGateFor(null);}
     addToast('Working in '+pgLabel(pd)+(remember?' — saved as the default for '+(target?target.name.split('—')[0].trim():'this outlet'):''),'success');
   };
 
