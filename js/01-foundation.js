@@ -603,15 +603,22 @@ function LazySelect(props){
 }
 function MenuButton({label,items,className,style,align,fixed,title}){
   const h=React.createElement;const [open,setOpen]=useState(false);const ref=useRef(null);const [pos,setPos]=useState(null);
-  useEffect(()=>{if(!open||!fixed)return;const c=()=>setOpen(false);window.addEventListener('scroll',c,true);window.addEventListener('resize',c);return()=>{window.removeEventListener('scroll',c,true);window.removeEventListener('resize',c);};},[open,fixed]);
-  useEffect(()=>{if(!open)return;const off=e=>{if(ref.current&&!ref.current.contains(e.target))setOpen(false);};const esc=e=>{if(e.key==='Escape')setOpen(false);};
+  // Close on scroll only when the button has really moved away (a click on a half-hidden button makes
+  // the browser nudge its table into view — that small scroll must not close the menu straight away).
+  const btnRef=useRef(null);const popRef=useRef(null);
+  useEffect(()=>{if(!open||!fixed)return;const b=btnRef.current;const r0=b?b.getBoundingClientRect():null;const t0=Date.now();
+    const c=e=>{if(popRef.current&&e&&e.target&&popRef.current.contains&&popRef.current.contains(e.target))return;if(Date.now()-t0<400)return;if(e&&e.type==='scroll'&&b&&r0){const r=b.getBoundingClientRect();if(Math.abs(r.top-r0.top)<30&&Math.abs(r.left-r0.left)<30)return;}setOpen(false);};
+    window.addEventListener('scroll',c,true);window.addEventListener('resize',c);return()=>{window.removeEventListener('scroll',c,true);window.removeEventListener('resize',c);};},[open,fixed]);
+  useEffect(()=>{if(!open)return;const off=e=>{if(ref.current&&!ref.current.contains(e.target)&&!(popRef.current&&popRef.current.contains(e.target)))setOpen(false);};const esc=e=>{if(e.key==='Escape')setOpen(false);};
     document.addEventListener('mousedown',off);document.addEventListener('keydown',esc);return()=>{document.removeEventListener('mousedown',off);document.removeEventListener('keydown',esc);};},[open]);
   const list=(items||[]).filter(Boolean);
   return h('span',{ref,style:{position:'relative',display:'inline-block'}},
-    h('button',{type:'button',className:className||'btn btn-ghost btn-sm',style,title,'aria-haspopup':'menu','aria-expanded':open,onClick:e=>{if(fixed){const r=e.currentTarget.getBoundingClientRect();const below=window.innerHeight-r.bottom>220;setPos({top:below?r.bottom+4:undefined,bottom:below?undefined:window.innerHeight-r.top+4,right:window.innerWidth-r.right});}setOpen(o=>!o);}},label,fixed?'':' ▾'),
-    open&&h('div',{role:'menu',className:'menu-pop',style:fixed&&pos?{position:'fixed',top:pos.top,bottom:pos.bottom,right:pos.right,zIndex:1200}:{[align==='left'?'left':'right']:0}},
+    h('button',{type:'button',ref:btnRef,className:className||'btn btn-ghost btn-sm',style,title,'aria-haspopup':'menu','aria-expanded':open,onClick:e=>{if(fixed){const r=e.currentTarget.getBoundingClientRect();const below=window.innerHeight-r.bottom>220;setPos({top:below?r.bottom+4:undefined,bottom:below?undefined:window.innerHeight-r.top+4,right:window.innerWidth-r.right});}setOpen(o=>!o);}},label,fixed?'':' ▾'),
+    open&&(()=>{const pop=h('div',{role:'menu',ref:popRef,className:'menu-pop',style:fixed&&pos?{position:'fixed',top:pos.top,bottom:pos.bottom,right:pos.right,zIndex:1200}:{[align==='left'?'left':'right']:0}},
       list.map((it,i)=>h('button',{key:i,type:'button',role:it.checked!=null?'menuitemcheckbox':'menuitem','aria-checked':it.checked!=null?!!it.checked:undefined,className:'menu-item',title:it.title||'',style:it.style,
-        onClick:()=>{if(!it.keepOpen)setOpen(false);it.onClick&&it.onClick();}},it.checked!=null?(it.checked?'☑ ':'☐ '):null,it.label))));
+        onClick:()=>{if(!it.keepOpen)setOpen(false);it.onClick&&it.onClick();}},it.checked!=null?(it.checked?'☑ ':'☐ '):null,it.label)));
+      // Fixed menus go straight under <body>, so no scrolling box, transform or full-screen table can hide or shift them.
+      return fixed&&pos&&ReactDOM.createPortal?ReactDOM.createPortal(pop,document.body):pop;})());
 }
 // Page descriptions (.page-sub right under a .page-title) are tucked behind an ⓘ on the title:
 // hover shows the text, a click on the title shows / hides it. Only data- attributes are set, so
