@@ -101,7 +101,7 @@ function tallyInvSnap(inv){return{no:inv.invoiceNo||'',date:inv.bookingDate||inv
 function tallyBankSnap(r){return{date:r.transactionDate||'',amount:(Number(r.debit)||0)-(Number(r.credit)||0),desc:String(r.description||'').slice(0,60),nature:r.nature||'',vendor:r.vendorOverride||''};}
 const TSNAP_LABEL={no:'Invoice No',date:'Date',amount:'Amount',ledger:'Ledger',vendor:'Vendor',gst:'GST',desc:'Description',nature:'Nature'};
 function tallySnapDiff(a,b){if(!a)return null;const out=[];Object.keys(b).forEach(k=>{if(String(a[k])!==String(b[k]))out.push((TSNAP_LABEL[k]||k)+': '+(a[k]===''?'—':a[k])+' → '+(b[k]===''?'—':b[k]));});return out;}
-function TallyMonthReport({sid,onSend}){
+function TallyMonthReport({sid,onSend,onCatchup}){
   const h=React.createElement;const [open,setOpen]=useState(false);const [det,setDet]=useState(null);
   const data=useMemo(()=>{const p=loadTallyPushed(sid);const by={};const add=(ym,k,kind,label,diff)=>{const o=by[ym]=by[ym]||{ym,inv:{sent:0,new:0,changed:0},bank:{sent:0,new:0,changed:0},changes:[]};o[kind][k]++;if(k==='changed')o.changes.push({label,diff});};
     loadVendorInvoices(sid).filter(i=>i.docNature!=='Performa Invoice').forEach(i=>{const ym=(tallyIsoOf(i.bookingDate||i.invoiceDate)||'').slice(0,7);if(!ym)return;const e=p.inv[i.id];
@@ -119,7 +119,7 @@ function TallyMonthReport({sid,onSend}){
       h('thead',null,h('tr',null,['Month','Bills','Bank lines','',''].map((t,i)=>h('th',{key:i,style:{textAlign:'left',padding:'6px',borderBottom:'1px solid var(--border)',color:'var(--text3)',fontSize:11.5}},t)))),
       h('tbody',null,data.map(o=>h(React.Fragment,{key:o.ym},
         h('tr',{style:{borderBottom:'1px solid var(--border)'}},h('td',{style:{padding:'6px',fontWeight:600}},lbl(o.ym)),h('td',{style:{padding:'6px'}},cell(o.inv)),h('td',{style:{padding:'6px'}},cell(o.bank)),
-          h('td',{style:{padding:'6px'}},(o.inv.new+o.bank.new)>0&&onSend?h('button',{className:'btn btn-primary btn-sm',onClick:()=>onSend(o.ym)},'Send the '+(o.inv.new+o.bank.new)+' not sent'):h('span',{style:{color:'var(--green)',fontSize:12}},'✓ all sent')),
+          h('td',{style:{padding:'6px'}},(o.inv.new+o.bank.new)>0&&onSend?h('span',{style:{display:'inline-flex',gap:6}},onCatchup&&h('button',{className:'btn btn-primary btn-sm',title:'Send all of this month in batches of 50, stopping at the first error',onClick:()=>onCatchup(o.ym)},'📤 Send the '+(o.inv.new+o.bank.new)+' not sent'),h('button',{className:'btn btn-ghost btn-sm',title:'Open this month on the Vouchers tab to pick entries',onClick:()=>onSend(o.ym)},'Review →')):h('span',{style:{color:'var(--green)',fontSize:12}},'✓ all sent')),
           h('td',{style:{padding:'6px'}},o.changes.length>0&&h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setDet(det===o.ym?null:o.ym)},(det===o.ym?'▲':'▼')+' What changed ('+o.changes.length+')'))),
         det===o.ym&&h('tr',null,h('td',{colSpan:5,style:{padding:'4px 6px 10px',background:'rgba(224,82,82,0.05)'}},
           h('div',{style:{fontSize:11.5,color:'var(--text3)',marginBottom:4}},'Edited in SalonOS after they were sent — make the same change in '+soft+', then Tally Export → Vouchers → Mark as already in Tally to clear it.'),
@@ -198,12 +198,14 @@ function BulkBankMatch({sid,invoices,setInvoices,needsApproval,isLocked,invoiceK
   const accept=()=>{const go=plan.filter(o=>sel.has(o.i.id));if(!go.length)return;
     const locked=go.filter(o=>isLocked&&isLocked(tallyIsoOf(o.r.transactionDate)));if(locked.length){window.alert(locked.length+' payment date(s) fall in a locked month: '+locked.slice(0,4).map(o=>o.i.invoiceNo).join(', ')+'. Untick them, or unlock the month first.');return;}
     if(!window.confirm('Record '+go.length+' payment(s) from the bank statement and map each bank line to its bill?\n\n'+go.slice(0,10).map(o=>'• '+(o.v?o.v.name:o.i.vendorId)+' '+o.i.invoiceNo+' ← '+o.r.transactionDate+' '+R(o.r.debit)).join('\n')+(go.length>10?'\n• …':'')))return;
+    const snapInv=invoices,snapBank=loadBankStatementRows(sid);
     setInvoices(prev=>prev.map(inv=>{const o=go.find(x=>x.i.id===inv.id);if(!o)return inv;const ps=inv.payments||[];
       return{...inv,payments:[...ps,{id:nextPrefixedId(ps,'PMT-',3),paidAmount:Number(o.r.debit),paidDate:tallyIsoOf(o.r.transactionDate),mode:'Bank Transfer',ref:o.r.refNo||'',note:'Mapped from bank statement (bulk)',linkId:'bank-'+o.r.id}]};}));
     const fresh=loadBankStatementRows(sid);const map={};go.forEach(o=>{map[String(o.r.id)]=invoiceKeyFor(o.i);});
     const upd=fresh.map(r=>map[String(r.id)]?{...r,linkedInvoice:map[String(r.id)]}:r);saveBankStatementRows(upd,sid);onBankChange&&onBankChange(upd);
     try{logAuditEvent(sid,{entity:'Vendor Payment',entityId:'bulk-bank',action:'Mapped from bank statement',summary:go.length+' bill(s): '+go.slice(0,10).map(o=>o.i.invoiceNo).join(', ')});}catch(e){}
-    setOpen(false);if(_addToast)_addToast(go.length+' payment(s) recorded and mapped to the bank statement.','success',4000);};
+    setOpen(false);if(_addToast)_addToast(go.length+' payment(s) recorded and mapped to the bank statement.','success',4000);
+    if(typeof otOfferUndo==='function'){const ii=new Set(go.map(o=>o.i.id)),bb=new Set(go.map(o=>String(o.r.id)));const u1=otUndoInvoices(snapInv,ii,setInvoices),u2=otUndoBank(sid,snapBank,bb,onBankChange);otOfferUndo(go.length+' bank payment(s) mapped',()=>{u1();u2();},sid);}};
   return h('div',{style:{marginBottom:12}},
     h('button',{className:'btn btn-ghost btn-sm',style:{border:'1px solid rgba(74,158,255,0.45)',color:'var(--blue)',fontWeight:600},onClick:()=>setOpen(o=>!o)},'🔗 '+plan.length+' unpaid bill'+(plan.length===1?'':'s')+' match a bank payment '+(open?'▲':'▼')),
     open&&h('div',{className:'card',style:{marginTop:8,padding:12}},

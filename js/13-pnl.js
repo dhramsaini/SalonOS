@@ -1890,7 +1890,7 @@ function OutletPnLSheet({salon,period,onNavTab}={}){
   const curFyMi=cal?calToFYMI(cal.year,cal.month):{fy:(period&&period.fy)||'2025-26',mi:(period&&typeof period.mi==='number')?period.mi:3};
   return React.createElement('div',{className:'fade-in'},
     tabBar,
-    React.createElement('div',{style:{display:subTab==='pnl'?'block':'none'}},React.createElement(AiExplainPnlCard,{salon,period}),typeof PnlVendorBillCheck==='function'&&React.createElement(PnlVendorBillCheck,{salon,period,onNavTab}),typeof PnlExpenseWatch==='function'&&React.createElement(PnlExpenseWatch,{salon,period,onNavTab}),React.createElement(OutletPnLCore,{salon,period,onNavTab})),
+    React.createElement('div',{style:{display:subTab==='pnl'?'block':'none'}},React.createElement(AiExplainPnlCard,{salon,period}),typeof PnlVendorBillCheck==='function'&&React.createElement(PnlVendorBillCheck,{salon,period,onNavTab}),typeof PnlExpenseWatch==='function'&&React.createElement(PnlExpenseWatch,{salon,period,onNavTab}),typeof OwnerReportButton==='function'&&React.createElement('div',{style:{display:'flex',justifyContent:'flex-end',marginBottom:8}},React.createElement(OwnerReportButton,{salon,period})),React.createElement(OutletPnLCore,{salon,period,onNavTab})),
     subTab==='variance'&&React.createElement('div',null,
       React.createElement('div',{className:'section-header'},
         React.createElement('div',null,

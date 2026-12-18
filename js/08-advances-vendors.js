@@ -1006,6 +1006,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const [showPayModal,setShowPayModal]=useState(false);
   const [payMode,setPayMode]=useState('pay'); // 'pay' | 'paid' (mark as paid with date) | 'bank' (map with bank statement)
   const [bankAll,setBankAll]=useState(false);const [bankQ,setBankQ]=useState('');
+  const [histInv,setHistInv]=useState(null);
   const [bulkPaidAsk,setBulkPaidAsk]=useState(null); // bulk Mark Paid in Full: {date, mode, ref}
   const openPayFor=(inv,mode)=>{setPayForm({...BLANK_PAY,invoiceId:inv.id,paidAmount:getBalance(inv),paidDate:localTodayIso()});setMatchedBankRowId(null);setPayMode(mode||'pay');setBankAll(mode==='bank');setBankQ('');setShowPayModal(true);};
   const [showViewModal,setShowViewModal]=useState(false);
@@ -1284,6 +1285,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
       }
       return next;
     });
+    if(editInvoiceId!==null&&typeof invChangeList==='function'){const before=invoices.find(x=>x.id===editInvoiceId);if(before)invHistoryLog(salonId,{...savedInvoice,id:editInvoiceId},invChangeList(before,savedInvoice));}
     const auditVendorName=(vendors.find(v=>v.id===savedInvoice.vendorId)||{}).name||savedInvoice.vendorId;
     logAuditEvent(salonId,{entity:'Vendor Invoice',entityId:editInvoiceId||savedInvoice.invoiceNo,action:editInvoiceId!==null?'Edited':'Added',summary:auditVendorName+' — '+(savedInvoice.invoiceNo||'no invoice #')+' — ₹'+amount.toLocaleString('en-IN')+' ('+savedInvoice.docNature+')'});
     setShowInvModal(false);setInvForm(BLANK_INV);setEditInvoiceId(null);
@@ -1342,6 +1344,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     const today=entry.date;if(vendBlockIfLocked(today))return;
     const eligible=invoices.filter(inv=>ids.has(inv.id)&&!isPI(inv)&&getBalance(inv)>0);
     if(!eligible.length){toastError('Nothing to mark paid — every selected row is either a Performa Invoice or already cleared.');return;}
+    if(typeof otOfferUndo==='function'){const snap=invoices,eids=new Set(eligible.map(e=>e.id));setTimeout(()=>otOfferUndo(eligible.length+' bill(s) marked paid',otUndoInvoices(snap,eids,setInvoices),salonId),50);}
     setInvoices(prev=>prev.map(inv=>{
       if(!eligible.some(e=>e.id===inv.id))return inv;
       const bal=getBalance(inv);
@@ -1745,6 +1748,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
       React.createElement('div',{className:'card'},
         React.createElement('div',{style:{fontSize:11,color:'var(--text3)',marginBottom:8}},'Click a cell — or drag across several — then Ctrl/Cmd+C to copy, just like Excel.'),
         typeof BulkBankMatch==='function'&&React.createElement(BulkBankMatch,{sid:salonId,invoices,setInvoices,needsApproval:inv=>invoiceNeedsApproval(inv,salonId),isLocked:d=>vendIsLocked(d),invoiceKeyFor,onBankChange:setBankRows}),
+        typeof BulkAttach==='function'&&React.createElement('div',{style:{marginBottom:10}},React.createElement(BulkAttach,{sid:salonId,invoices,setInvoices})),
         // ── Bulk action toolbar — appears only once at least one row is selected. ──
         bulkSelectedIds.size>0&&React.createElement('div',{style:{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',padding:'10px 14px',background:'rgba(47,95,224,0.08)',border:'1px solid rgba(47,95,224,0.3)',borderRadius:'var(--r)',marginBottom:14}},
           React.createElement('span',{style:{fontSize:12.5,fontWeight:600,color:'var(--text)'}},bulkSelectedIds.size+' selected'),
@@ -1868,6 +1872,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                       React.createElement(MenuButton,{label:'⋯',fixed:true,title:'View, edit or delete this bill',className:'btn btn-ghost btn-sm',style:{padding:'2px 10px',fontSize:16,lineHeight:1},items:[
                         {label:'👁 View',onClick:()=>{setViewInv({inv,id:inv.id});setShowViewModal(true);}},
                         {label:'✎ Edit',onClick:()=>editInvoice(inv.id)},
+                        typeof BillHistoryButton==='function'&&{label:'🕘 History',onClick:()=>setHistInv(inv)},
                         !pi&&!cleared&&!invoiceNeedsApproval(inv,salonId)&&{label:'✓ Mark as paid (with date)',onClick:()=>openPayFor(inv,'paid')},
                         !pi&&!cleared&&!invoiceNeedsApproval(inv,salonId)&&{label:'🔗 Map with bank statement',onClick:()=>openPayFor(inv,'bank')},
                         {label:'🗑 Delete',style:{color:'var(--red)'},onClick:()=>deleteInvoice(inv.id)}]})
@@ -2312,6 +2317,8 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
           React.createElement('div',{className:'form-group'},React.createElement('label',null,invForm.docNature==='Performa Invoice'?'PI Date *':'Invoice Date *'),React.createElement('input',{type:'date',className:'form-control',value:invForm.invoiceDate,onChange:ic('invoiceDate')})),
           React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-90'},'Booking Date'),React.createElement('input',{id:'f-90',type:'date',className:'form-control',value:invForm.bookingDate||invForm.invoiceDate,onChange:ic('bookingDate')}))
         ),
+        typeof LastBillChip==='function'&&React.createElement(LastBillChip,{form:invForm,setForm:setInvForm,invoices,editId:editInvoiceId}),
+        typeof BillRateWatch==='function'&&React.createElement(BillRateWatch,{sid:salonId,form:invForm,invoices,editId:editInvoiceId}),
         React.createElement('div',{className:'form-row cols3'},
           React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-91'},'Taxable Value (₹)'),React.createElement('input',{id:'f-91',type:'number',className:'form-control',value:invForm.taxable,onChange:ic('taxable'),placeholder:'0'})),
           React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-92'},'IGST (₹)'),React.createElement('input',{id:'f-92',type:'number',className:'form-control',value:invForm.igst,onChange:ic('igst'),placeholder:'0',disabled:invNoGst||invSupply==='intra',title:invNoGst?GST_MISSING_MSG:invSupply==='intra'?gstSupplyNote('intra'):''})),
@@ -2418,6 +2425,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     // ══════════════════════════════════
     // MODAL — RECORD PAYMENT
     // ══════════════════════════════════
+    histInv&&typeof BillHistoryButton==='function'&&React.createElement(BillHistoryButton,{sid:salonId,inv:histInv,startOpen:true,onClose:()=>setHistInv(null)}),
     bulkPaidAsk&&React.createElement('div',{className:'modal-overlay',onClick:()=>setBulkPaidAsk(null)},
       React.createElement('div',{className:'modal',style:{width:440},onClick:e=>e.stopPropagation()},
         React.createElement('div',{className:'modal-title'},'✓ Mark '+bulkSelectedIds.size+' bill'+(bulkSelectedIds.size===1?'':'s')+' as Paid in Full'),

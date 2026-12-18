@@ -296,6 +296,7 @@ function OwnerInsights({accessibleSalons,user}){
   const th=t=>h('th',{key:t},t);
   return h('div',{className:'fade-in',key:tick},
     h('div',{className:'page-title'},'💡 Owner Insights'),
+    typeof OutletCompareCard==='function'&&h(OutletCompareCard,{accessibleSalons:salons}),
     h('div',{className:'page-sub'},'Today at a glance, where the month is heading, bills due and how the team is doing — '+today.getDate()+' '+INS_MONTHS[tm]+' '+ty),
     h('div',{style:{display:'flex',gap:10,marginBottom:16,flexWrap:'wrap',alignItems:'center'}},
       h('select',{className:'form-control',style:{width:'auto'},value:sel,onChange:e=>setSel(e.target.value)},

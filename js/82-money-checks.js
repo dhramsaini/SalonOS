@@ -134,7 +134,7 @@ function Gstr2bPanel({sid}){
     L.forEach(x=>{const k=mcInvKey(x.inv);let b=books.find(b=>!used.has(b)&&b.g===x.gstin&&b.k===k)||books.find(b=>!used.has(b)&&b.g===x.gstin&&Math.abs(b.amt-x.value)<=1&&b.d===x.date);
       if(!b){notInBooks.push(x);return;}used.add(b);(Math.abs(b.tax-x.tax)>1?differs:matched).push({x,b});});
     const notIn2b=books.filter(b=>!used.has(b)&&b.d>=from);
-    setRes({n:L.length,from,to,matched,differs,notInBooks,notIn2b,file:f.name});}catch(e){setErr('Could not read the file: '+e.message);}};
+    setRes({n:L.length,from,to,matched,differs,notInBooks,notIn2b,file:f.name});if(typeof gstr2bSaveSummary==='function')gstr2bSaveSummary(sid,{to,file:f.name,matched,differs,notInBooks,notIn2b});}catch(e){setErr('Could not read the file: '+e.message);}};
   const vName=id=>{const v=(loadVendors(sid)||[]).find(x=>x.id===id);return v?v.name:id;};
   return McCard({title:'🧾 GSTR-2B match',sub:'Upload the GSTR-2B Excel from the GST portal. Bills with GST that are not in 2B mean the input credit is not available yet — follow up with the vendor before claiming it.',
     right:h('label',{className:'btn btn-primary btn-sm',style:{cursor:'pointer'}},'⬆ Upload GSTR-2B',h('input',{type:'file',accept:'.xlsx,.xls',style:{display:'none'},onChange:e=>{const f=e.target.files&&e.target.files[0];if(f)load(f);e.target.value='';}})),
@@ -209,7 +209,7 @@ function SpendWatchPanel({sid}){
 function VendorChecksTab({salon,onNavTab}){
   const h=React.createElement;const sid=salon&&salon.id;if(sid==null)return null;
   return h('div',{className:'fade-in'},h('div',{className:'section-header'},h('div',null,h('div',{className:'page-title'},'Payables & Checks'),h('div',{className:'page-sub'},'What is due, MSME limits, payment run, GST and vendor matching — for '+mcName(salon)))),
-    h(VendorAgeingPanel,{sid,onNavTab}),h(MsmePanel,{sid}),h(Gstr2bPanel,{sid}),h(VendorStatementPanel,{sid}),h(VendorMasterCheck,{sid}),h(SpendWatchPanel,{sid}));
+    h(VendorAgeingPanel,{sid,onNavTab}),h(MsmePanel,{sid}),typeof TdsCheck==='function'&&h(TdsCheck,{sid}),h(Gstr2bPanel,{sid}),h(VendorStatementPanel,{sid}),h(VendorMasterCheck,{sid}),h(SpendWatchPanel,{sid}));
 }
 
 // ════════════ Bank ════════════

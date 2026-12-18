@@ -88,6 +88,7 @@ function PnlExpenseWatch({salon,period,onNavTab}){
       a.bankWarn&&h('div',{style:{marginBottom:12,padding:'8px 10px',borderRadius:8,background:'rgba(224,82,82,0.07)',border:'1px solid rgba(224,82,82,0.35)',fontSize:12.5}},
         h('b',null,'⚠ Bank Charges look wrong: '+pewR(a.bankWarn.amt)+' = '+a.bankWarn.pct+'% of revenue ('+pewR(a.bankWarn.rev)+').'),
         h('div',{style:{marginTop:3,color:'var(--text2)'}},'Card / UPI charges are normally 0–3% of revenue. This line comes from Collection Reco → Reco of Actual Bank Charges: check the collection and bank figures entered there for this month.'),
+        typeof BankChargeDays==='function'&&h(BankChargeDays,{sid,year:cal.year,month:cal.month}),
         onNavTab&&h('button',{className:'btn btn-ghost btn-sm',style:{marginTop:6},onClick:()=>onNavTab('collection-sheet')},'Open Collection Reco →')),
       a.noAttach&&a.noAttach.length>0&&h('div',{style:{marginBottom:12,fontSize:12.5}},h('b',null,'📎 Bills without the bill copy attached: '),a.noAttach.slice(0,8).map(i=>i.invoiceNo).join(', ')+(a.noAttach.length>8?' …':''),
         onNavTab&&h('button',{className:'btn btn-ghost btn-sm',style:{marginLeft:8},onClick:()=>onNavTab('vendors')},'Attach →')),

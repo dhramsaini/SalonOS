@@ -230,6 +230,7 @@ function accMarkSent(sid,kind,items,how){
   items.forEach(it=>{if(p[kind][it.id]){skipped.push(it.label+' (sent '+accSentWhen(p[kind][it.id].at)+')');return;}
     p[kind][it.id]={at,sig:it.sig,manual:true,how:how||'Marked as sent',snap:it.snap};done.push(it.label);});
   if(done.length){saveTallyPushed(sid,p);
+    if(done.length>1&&typeof otOfferUndo==='function'){const ids=items.filter(it=>p[kind][it.id]&&p[kind][it.id].at===at).map(it=>it.id);setTimeout(()=>otOfferUndo(done.length+' entries marked as sent to '+accSoftOf(sid),otUndoSent(sid,kind,ids),sid),50);}
     try{logAuditEvent(sid,{entity:'Tally',entityId:kind,action:'Marked as sent to '+accSoftOf(sid),summary:done.length+' entr'+(done.length===1?'y':'ies')+': '+done.slice(0,8).join(', ')+(done.length>8?' …':'')+(how?' — '+how:'')});}catch(e){}}
   return{done,skipped};
 }

@@ -174,7 +174,7 @@ function TallyExportSheet({salon,onNavTab}={}){
   },[ledgerCache,map.bankLedger,salonId]);
 
   // ── Connector ──
-  const [conn,setConn]=useState(()=>loadTallyConnectorCfg());
+  const [conn,setConn]=useState(()=>loadTallyConnectorCfg());const [catchYm,setCatchYm]=useState(null);
   const updateConn=(patch)=>{const next={...conn,...patch};setConn(next);saveTallyConnectorCfg(next);};
   const [connState,setConnState]=useState({checking:true,ok:false,tally:false,msg:'',companies:[],background:false,version:''});
   const [showConnSettings,setShowConnSettings]=useState(false);
@@ -691,7 +691,8 @@ function TallyExportSheet({salon,onNavTab}={}){
 
   return h('div',{className:'fade-in'},
     previewModal,
-    typeof TallyMonthReport==='function'&&h(TallyMonthReport,{sid:salonId,onSend:ym=>{const y=Number(ym.slice(0,4)),m=Number(ym.slice(5));const last=new Date(y,m,0).getDate();setFromDate(ym+'-01');setToDate(ym+'-'+String(last).padStart(2,'0'));setTab('vouchers');}}),
+    catchYm&&typeof TallyCatchup==='function'&&h(TallyCatchup,{sid:salonId,ym:catchYm,conn,onClose:()=>setCatchYm(null),onDone:()=>{}}),
+    typeof TallyMonthReport==='function'&&h(TallyMonthReport,{sid:salonId,onCatchup:setCatchYm,onSend:ym=>{const y=Number(ym.slice(0,4)),m=Number(ym.slice(5));const last=new Date(y,m,0).getDate();setFromDate(ym+'-01');setToDate(ym+'-'+String(last).padStart(2,'0'));setTab('vouchers');}}),
     h('div',{className:'section-header'},
       h('div',null,
         h('div',{className:'page-title'},'Tally Integration'),
