@@ -441,7 +441,8 @@ function OutletPnLCore({salon,period,onNavTab}){
     if(!plFinal){const cal0=periodToCalendar({fy,mi});const lm=cal0&&typeof pnlSheetsLockedMessage==='function'?pnlSheetsLockedMessage(sid,cal0.year,cal0.month):'';if(lm){window.alert(lm);return;}
       const cm=cal0?collectionFinalBlockMessage(sid,cal0.year,cal0.month):'';if(cm){toast(cm,'error');return;}
       if(cal0&&!monthFinalMappingOk(sid,cal0.year,cal0.month,typeof onNavTab==='function'?onNavTab:null))return;
-      if(cal0&&typeof pvcFinalOk==='function'&&!pvcFinalOk(sid,cal0.year,cal0.month))return;} // js/70: bills not in the P&L, big moves without a reason
+      if(cal0&&typeof pvcFinalOk==='function'&&!pvcFinalOk(sid,cal0.year,cal0.month))return;
+      if(cal0&&typeof pewFinalOk==='function'&&!pewFinalOk(sid,cal0.year,cal0.month))return;} // js/84: expenses that came every month but are missing now // js/70: bills not in the P&L, big moves without a reason
     if(!plFinal){if(!window.confirm('Mark the '+label+' P&L as FINAL? The whole month locks: nobody — Super Admin included — can change Daily Sales, Vendors, Attendance, Salary, Incentive, Advances, Penalties or the P&L for it. Only a Super Admin can un-finalize it, with a reason.'))return;}
     else if(!requestUnlock(sid,'the '+label+' P&L (it goes back to DRAFT and the month unlocks)'))return;
     setPnlFinal(sid,fy,mi,!plFinal);setFinalTick(t=>t+1);
@@ -1889,7 +1890,7 @@ function OutletPnLSheet({salon,period,onNavTab}={}){
   const curFyMi=cal?calToFYMI(cal.year,cal.month):{fy:(period&&period.fy)||'2025-26',mi:(period&&typeof period.mi==='number')?period.mi:3};
   return React.createElement('div',{className:'fade-in'},
     tabBar,
-    React.createElement('div',{style:{display:subTab==='pnl'?'block':'none'}},React.createElement(AiExplainPnlCard,{salon,period}),typeof PnlVendorBillCheck==='function'&&React.createElement(PnlVendorBillCheck,{salon,period,onNavTab}),React.createElement(OutletPnLCore,{salon,period,onNavTab})),
+    React.createElement('div',{style:{display:subTab==='pnl'?'block':'none'}},React.createElement(AiExplainPnlCard,{salon,period}),typeof PnlVendorBillCheck==='function'&&React.createElement(PnlVendorBillCheck,{salon,period,onNavTab}),typeof PnlExpenseWatch==='function'&&React.createElement(PnlExpenseWatch,{salon,period,onNavTab}),React.createElement(OutletPnLCore,{salon,period,onNavTab})),
     subTab==='variance'&&React.createElement('div',null,
       React.createElement('div',{className:'section-header'},
         React.createElement('div',null,
