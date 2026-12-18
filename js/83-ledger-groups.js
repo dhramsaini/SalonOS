@@ -253,3 +253,19 @@ function AccSentBadge({sid,kind,id,sig}){
     title:(s.changed?'Edited after it was sent to '+accSoftOf(sid)+' — correct it in '+accSoftOf(sid)+' too. ':'')+'Sent to '+accSoftOf(sid)+' on '+accSentWhen(s.at)+(s.manual?' (marked by hand)':'')+'. It will not be sent again.'},
     (s.changed?'⚠ ':'✓ ')+'In '+short);
 }
+
+// Bank statement grid: mark / unmark selected lines as sent (same record as Send to Tally).
+function BankSentButtons({sid,ids,rows,onDone}){
+  const h=React.createElement;const soft=accSoftOf(sid);const sel=rows.filter(r=>ids.includes(r.id)&&(Number(r.debit)||Number(r.credit)));
+  const item=r=>({id:r.id,sig:tallyBankSig(r),label:(r.transactionDate||'')+' '+String(r.description||'').slice(0,24)});
+  const sent=sel.filter(r=>accSentInfo(sid,'bank',r.id));const fresh=sel.filter(r=>!accSentInfo(sid,'bank',r.id));
+  const mark=()=>{if(!sel.length){alert('The selected lines have no amount — nothing to send to '+soft+'.');return;}
+    if(!fresh.length){alert('All '+sel.length+' selected line(s) are already marked as sent to '+soft+'. A line can’t be sent twice.');return;}
+    if(!confirm('Mark '+fresh.length+' bank line(s) as sent to '+soft+'?'+(sent.length?'\n\n'+sent.length+' selected line(s) are already sent and will be left as they are.':'')+'\n\nSalonOS will never send these to '+soft+' again (Send to Tally, sync or file download).'))return;
+    const r=accMarkSent(sid,'bank',fresh.map(item),'Marked from Bank Statement grid');alert(r.done.length+' bank line(s) marked as sent to '+soft+'.');onDone&&onDone();};
+  const unmark=()=>{const why=accAskUnmarkReason(sid,sent.length);if(!why)return;const d=accUnmarkSent(sid,'bank',sent.map(item),why);
+    alert(d.length+' bank line(s) unmarked — they will be sent to '+soft+' with the next send.');onDone&&onDone();};
+  return h(React.Fragment,null,
+    h('button',{className:'btn btn-sm',style:{background:'rgba(74,158,255,0.12)',border:'1px solid rgba(74,158,255,0.4)',color:'var(--blue)',fontWeight:600},onClick:mark,title:'Record that these lines are already in '+soft+' — they will never be sent again'},'📤 Mark as sent to '+soft),
+    sent.length>0&&h('button',{className:'btn btn-ghost btn-sm',onClick:unmark,title:'Only if they were deleted from '+soft+' — needs a reason'},'↩ Unmark sent ('+sent.length+')'));
+}
