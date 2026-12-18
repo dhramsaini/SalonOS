@@ -89,7 +89,7 @@ function SettlementMatchButton({salon,year,month,onApplied}){
         h('tbody',null,show.map((b,k)=>{const s=SM_ST[b.st];return h('tr',{key:k},
           h('td',null,b.days.map(d=>smDmy(d.iso).slice(0,5)).join(', ')||'—'),h('td',{style:{textAlign:'right'}},b.days.length?smR(b.S):'—'),
           h('td',null,b.groups.map(g=>smDmy(g.iso).slice(0,5)).join(', ')||'—'),h('td',{style:{textAlign:'right'}},b.groups.length?smR(b.B):'—'),
-          h('td',{style:{textAlign:'right',color:b.st==='matched'?'var(--text3)':b.diff<0?'var(--red)':'var(--orange)'}},b.days.length&&b.groups.length?(b.diff<0?'−':'+')+smR(b.diff)+' ('+Math.round(b.diff/b.S*1000)/10+'%)':b.days.length?'−'+smR(b.S):'+'+smR(b.B)),
+          h('td',{style:{textAlign:'right',color:b.st==='matched'?'var(--text3)':b.diff<0?'var(--red)':'var(--orange)'}},b.days.length&&b.groups.length?(b.diff<0?'−':'+')+smR(b.diff)+' ('+Math.abs(Math.round(b.diff/b.S*1000)/10)+'%)':b.days.length?'−'+smR(b.S):'+'+smR(b.B)),
           h('td',null,h('span',{className:'ux-pill ux-'+s[1]},s[0])));})))):h('div',{style:{fontSize:12.5,color:'var(--green)'}},'✓ Every day matched.'));};
   const missing=A&&A.channels?Object.values(A.channels).reduce((t,C)=>t+C.blocks.filter(b=>b.st==='nostatement').length,0):0;
   return h(React.Fragment,null,
