@@ -25,6 +25,32 @@ const ACC_SOFTWARE={
   'Other':{family:'other',payable:'Sundry Creditors',indirect:'Indirect Expenses',direct:'Direct Expenses',purchase:'Purchases',fixed:'Fixed Assets',curAsset:'Current Assets',advance:'Advances',duties:'Duties & Taxes',
     vendor:['Sundry Creditors','Current Liabilities'],expense:['Indirect Expenses','Direct Expenses','Purchases','Fixed Assets','Current Assets']},
 };
+// Complete group / account-type lists, as each software ships them (heading → groups).
+const ACC_ALL_GROUPS={
+  tally:[['Capital & Liabilities',['Capital Account','Reserves & Surplus','Loans (Liability)','Bank OD A/c','Secured Loans','Unsecured Loans','Current Liabilities','Duties & Taxes','Provisions','Sundry Creditors','Branch / Divisions','Suspense A/c']],
+    ['Assets',['Fixed Assets','Investments','Current Assets','Bank Accounts','Cash-in-Hand','Deposits (Asset)','Loans & Advances (Asset)','Stock-in-Hand','Sundry Debtors','Misc. Expenses (ASSET)']],
+    ['Income & Expenses',['Sales Accounts','Purchase Accounts','Direct Incomes','Direct Expenses','Indirect Incomes','Indirect Expenses']]],
+  busy:[['Capital & Liabilities',['Capital Account','Reserves & Surplus','Loans (Liability)','Bank O/D Account','Secured Loans','Unsecured Loans','Current Liabilities','Duties & Taxes','Provisions/Expenses Payable','Sundry Creditors','Suspense Account','Profit & Loss']],
+    ['Assets',['Fixed Assets','Investments','Current Assets','Bank Accounts','Cash-in-Hand','Securities & Deposits (Asset)','Loans & Advances (Asset)','Stock-in-hand','Sundry Debtors','Pre-operative Expenses']],
+    ['Income & Expenses',['Revenue Accounts','Sale','Purchase','Income (Direct/Opr.)','Income (Indirect)','Expenses (Direct/Mfg.)','Expenses (Indirect/Admn.)']]],
+  marg:[['Capital & Liabilities',['Capital Account','Reserves & Surplus','Loans (Liability)','Bank OD A/c','Secured Loans','Unsecured Loans','Current Liabilities','Duties & Taxes','Provisions','Sundry Creditors','Suspense A/c']],
+    ['Assets',['Fixed Assets','Investments','Current Assets','Bank Accounts','Cash-in-Hand','Deposits (Asset)','Loans & Advances (Asset)','Stock-in-Hand','Sundry Debtors','Misc. Expenses (Asset)']],
+    ['Income & Expenses',['Sales Accounts','Purchase Accounts','Direct Incomes','Direct Expenses','Indirect Incomes','Indirect Expenses']]],
+  zoho:[['Liabilities & Equity',['Accounts Payable','Other Current Liability','Credit Card','Non Current Liability','Other Liability','Output Tax','Equity']],
+    ['Assets',['Fixed Asset','Other Current Asset','Cash','Bank','Stock','Payment Clearing','Input Tax','Intangible Asset','Non Current Asset','Deferred Tax Asset','Other Asset','Accounts Receivable']],
+    ['Income & Expenses',['Income','Other Income','Expense','Cost of Goods Sold','Other Expense']]],
+  qb:[['Liabilities & Equity',['Accounts Payable (A/P)','Credit Card','Other Current Liabilities','Long Term Liabilities','Equity']],
+    ['Assets',['Bank','Accounts Receivable (A/R)','Other Current Assets','Fixed Assets','Other Assets']],
+    ['Income & Expenses',['Income','Other Income','Cost of Goods Sold','Expenses','Other Expense']]],
+  xero:[['Liabilities & Equity',['Accounts Payable','Current Liability','Liability','Non-current Liability','Equity']],
+    ['Assets',['Bank','Current Asset','Fixed Asset','Inventory','Non-current Asset','Prepayment']],
+    ['Income & Expenses',['Revenue','Sales','Other Income','Direct Costs','Expense','Overhead','Depreciation']]],
+  sap:[['Liabilities & Capital',['Accounts Payable','Other Current Liabilities','Long-Term Liabilities','Capital and Reserves','Tax Payable']],
+    ['Assets',['Fixed Assets','Current Assets','Advances to Suppliers','Cash and Bank','Inventory','Accounts Receivable']],
+    ['Income & Expenses',['Turnover','Cost of Sales','Operating Expenses','Other Expenses','Non-Operating Income and Expenditure','Taxation and Extraordinary Items']]],
+  other:[['Capital & Liabilities',['Capital Account','Reserves & Surplus','Loans (Liability)','Secured Loans','Unsecured Loans','Current Liabilities','Duties & Taxes','Provisions','Sundry Creditors']],
+    ['Assets',['Fixed Assets','Investments','Current Assets','Bank Accounts','Cash-in-Hand','Deposits (Asset)','Loans & Advances (Asset)','Stock-in-Hand','Sundry Debtors']],
+    ['Income & Expenses',['Sales Accounts','Purchases','Direct Incomes','Direct Expenses','Indirect Incomes','Indirect Expenses']]]};
 const ACC_SOFT_NAMES=Object.keys(ACC_SOFTWARE);
 function accDef(name){const d=ACC_SOFTWARE[name];return d&&d.same?ACC_SOFTWARE[d.same]:d||null;}
 function accSoftOf(sid){try{return String((outletSettings(sid)||{}).accSoftware||'');}catch(e){return'';}}
@@ -41,7 +67,8 @@ function accRemember(sid,cat,group){if(!cat||!group||!accActive(sid))return;cons
 function accVendorDefault(sid){const d=accDef(accSoftOf(sid));return d?d.payable:'';}
 function accCatDefault(sid,cat){const s=accSoftOf(sid);const d=accDef(s);if(!d)return'';const m=accGroupMap(sid);return m[s+'|'+cat]||d[accRoleForCategory(cat)]||d.indirect;}
 // Group names offered: the software's list plus any custom names already used in this outlet.
-function accGroupList(sid,kind){const d=accDef(accSoftOf(sid));if(!d)return[];const base=d[kind==='vendor'?'vendor':'expense'].slice();
+function accGroupSections(sid){const d=accDef(accSoftOf(sid));return d?(ACC_ALL_GROUPS[d.family]||ACC_ALL_GROUPS.other):[];}
+function accGroupList(sid,kind){const d=accDef(accSoftOf(sid));if(!d)return[];const base=[].concat(...accGroupSections(sid).map(s=>s[1]));
   try{if(kind==='vendor')(loadVendors(sid)||[]).forEach(v=>{if(v.ledgerGroup&&!base.includes(v.ledgerGroup))base.push(v.ledgerGroup);});
     else{const s=accSoftOf(sid);Object.entries(accGroupMap(sid)).forEach(([k,g])=>{if(k.startsWith(s+'|')&&g&&!base.includes(g))base.push(g);});}}catch(e){}
   return base;}
@@ -70,13 +97,15 @@ function LedgerGroupField({sid,form,setForm,kind,category}){
     if(!form.ledgerGroup||(kind!=='vendor'&&catChanged&&!picked.current))setForm(f=>({...f,ledgerGroup:def,ledgerSoftware:soft}));},[on,def,category]);
   if(!on)return null;
   const list=accGroupList(sid,kind);const val=form.ledgerGroup||def||'';if(val&&!list.includes(val))list.push(val);
+  const secs=accGroupSections(sid);const inSec=new Set([].concat(...secs.map(s=>s[1])));const extra=list.filter(g=>!inSec.has(g));
+  const opt=g=>h('option',{key:g,value:g},g+(g===def?'  (usual)':''));
   const set=v=>{picked.current=true;setForm(f=>({...f,ledgerGroup:v,ledgerSoftware:soft}));};
   return h('div',{className:'form-group'},
     h('label',null,'Ledger group in '+accSoftLabel(sid)+' *'),
     typing?h('div',{style:{display:'flex',gap:6}},h('input',{className:'form-control',autoFocus:true,placeholder:'Group name exactly as in '+accSoftLabel(sid),value:form.ledgerGroup||'',onChange:e=>set(e.target.value)}),
         h('button',{type:'button',className:'btn btn-ghost btn-sm',onClick:()=>setTyping(false)},'List'))
       :h('select',{className:'form-control',value:val,onChange:e=>{if(e.target.value==='__other__'){setTyping(true);set('');}else set(e.target.value);}},
-        list.map(g=>h('option',{key:g,value:g},g+(g===def?'  (usual)':''))),h('option',{value:'__other__'},'＋ Other group (type the name)…')),
+        secs.map(([head,gs])=>h('optgroup',{key:head,label:head},gs.map(opt))),extra.length?h('optgroup',{label:'Your own groups'},extra.map(opt)):null,h('option',{value:'__other__'},'＋ Other group (type the name)…')),
     h('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:3}},kind==='vendor'?'The group this vendor’s ledger sits under in your books.':category?'Group for “'+category+'” expenses. Your choice is remembered for the next '+category+' bill.':'Choose the Category first.'));
 }
 // Before saving a vendor or a bill: fill the usual group if left blank, and clean helper fields.

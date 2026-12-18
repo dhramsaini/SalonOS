@@ -2067,7 +2067,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
         React.createElement('div',{className:'modal-title'},editVendor?'Edit Vendor — '+vForm.name:'Add New Vendor'),
         React.createElement('div',{className:'form-row cols2'},
           React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-80'},'Vendor Name *'),React.createElement('input',{id:'f-80',className:'form-control',value:vForm.name,onChange:vc('name'),placeholder:'e.g. L\'Oreal India Pvt Ltd'})),
-          React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-81'},'Category'),React.createElement('select',{id:'f-81',className:'form-control',value:vForm.cat,onChange:vc('cat')},withBizCategories(['Purchase of Cosmetic','Housekeeping','Equipment','Utilities','Rent','DG Rent','Drycleaning Expenses','Professional Fee','Staff Room Rent','Royalty','Electricity Expenses','Water Expenses','Uniform Expenses','Telephone & Internet Expenses','Maintenance Expenses','Marketing','Other'],salonId).map(c=>React.createElement('option',{key:c},c))))
+          typeof accActive==='function'&&accActive(salonId)?React.createElement(LedgerGroupField,{sid:salonId,form:vForm,setForm:setVForm,kind:'vendor'}):React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-81'},'Category'),React.createElement('select',{id:'f-81',className:'form-control',value:vForm.cat,onChange:vc('cat')},withBizCategories(['Purchase of Cosmetic','Housekeeping','Equipment','Utilities','Rent','DG Rent','Drycleaning Expenses','Professional Fee','Staff Room Rent','Royalty','Electricity Expenses','Water Expenses','Uniform Expenses','Telephone & Internet Expenses','Maintenance Expenses','Marketing','Other'],salonId).map(c=>React.createElement('option',{key:c},c))))
         ),
         React.createElement('div',{className:'form-row'},
           React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-82'},'Address'),React.createElement('textarea',{id:'f-82',className:'form-control',rows:2,value:vForm.address,onChange:vc('address'),placeholder:'Full address with PIN code',style:{resize:'vertical'}}))
@@ -2097,7 +2097,6 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
         React.createElement('div',{className:'form-group'},React.createElement('label',null,'Email (optional, some banks require it)'),React.createElement('input',{className:'form-control',value:vForm.email,onChange:vc('email'),placeholder:'vendor@company.com',type:'email'}),vForm.email&&!isValidEmailFormat(vForm.email)&&fieldWarning('Doesn\u2019t look like a valid email address.')),
         typeof VendorPanField==='function'&&React.createElement(VendorPanField,{form:vForm,setForm:setVForm}),
         typeof MsmeField==='function'&&React.createElement(MsmeField,{form:vForm,setForm:setVForm,who:'vendor'}),
-        typeof LedgerGroupField==='function'&&React.createElement(LedgerGroupField,{sid:salonId,form:vForm,setForm:setVForm,kind:'vendor'}),
         salon&&salon.tdsApplicable&&React.createElement('div',{style:{background:'var(--bg3)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:'12px 14px',marginBottom:14,marginTop:14}},
           React.createElement('label',{style:{display:'flex',alignItems:'center',gap:8,cursor:'pointer',marginBottom:vForm.tdsApplicable?10:0}},
             React.createElement('input',{type:'checkbox',checked:!!vForm.tdsApplicable,onChange:vcCheck('tdsApplicable')}),
@@ -3164,7 +3163,7 @@ function VendorManagerModal({salon,vendors,setVendors,invoices,recurring,onClose
       :h(React.Fragment,null,
         h('div',{className:'modal-title'},editId?'Edit Vendor — '+(vendors.find(v=>v.id===editId)||{}).name:'Add New Vendor'),
         h('div',{className:'form-row cols2'},FG('Vendor Name *',inp('name','e.g. ABC Traders')),
-          FG('Category',h('select',{className:'form-control',value:form.cat||'',onChange:fc('cat')},cats.map(c=>h('option',{key:c},c))))),
+          typeof accActive==='function'&&accActive(salonId)?h(LedgerGroupField,{sid:salonId,form,setForm,kind:'vendor'}):FG('Category',h('select',{className:'form-control',value:form.cat||'',onChange:fc('cat')},cats.map(c=>h('option',{key:c},c))))),
         FG('Address',h('textarea',{className:'form-control',rows:2,value:form.address||'',onChange:fc('address'),placeholder:'Full address with PIN code'})),
         h('div',{className:'form-row cols2'},
           FG('GST Number',inp('gst','e.g. 07AABCX1234R1ZP',{style:{textTransform:'uppercase'}}),form.gst&&!isValidGSTINFormat(form.gst)&&fieldWarning('Not a valid GSTIN (format or check digit).')),
@@ -3183,7 +3182,6 @@ function VendorManagerModal({salon,vendors,setVendors,invoices,recurring,onClose
           FG('IFSC Code',inp('ifsc','HDFC0001234',{style:{textTransform:'uppercase'}}),form.ifsc&&!isValidIfscFormat(form.ifsc)&&fieldWarning('Not a valid IFSC (e.g. HDFC0001234).'))),
         FG('Email (optional)',inp('email','vendor@company.com',{type:'email'}),form.email&&!isValidEmailFormat(form.email)&&fieldWarning('Not a valid email.')),
         typeof MsmeField==='function'&&h(MsmeField,{form,setForm,who:'vendor'}),
-        typeof LedgerGroupField==='function'&&h(LedgerGroupField,{sid:salonId,form,setForm,kind:'vendor'}),
         salon&&salon.tdsApplicable&&h('div',{style:{background:'var(--bg3)',borderRadius:'var(--r)',padding:'10px 12px',marginTop:8}},
           h('label',{style:{display:'flex',gap:8,alignItems:'center',cursor:'pointer'}},h('input',{type:'checkbox',checked:!!form.tdsApplicable,onChange:e=>setForm(f=>({...f,tdsApplicable:e.target.checked}))}),'TDS applicable on payments to this vendor'),
           form.tdsApplicable&&h('div',{className:'form-row cols2',style:{marginTop:8}},
