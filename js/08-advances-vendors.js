@@ -930,6 +930,12 @@ function tdsAmountOf(it){
   const rate=Number(it.tdsRate)||0;
   return Math.round(base*rate/100);
 }
+// Advances paid to vendors from Bank → Mapping that aren't adjusted against a bill yet:
+// bank lines marked vendorAdvance (js/10) with no linked invoice. {vendorId: amount}
+function vendorAdvancesFor(sid){const out={};if(sid==null)return out;const vendors=loadVendors(sid)||[];
+  (typeof bankRowsFor==='function'?bankRowsFor(sid):[]).forEach(r=>{if(!r||!r.vendorAdvance||r.linkedInvoice)return;
+    const v=vendors.find(x=>x.name===r.vendorOverride);if(!v)return;out[v.id]=Math.round(((out[v.id]||0)+(Number(r.vendorAdvance.amount)||Number(r.debit)||0))*100)/100;});
+  return out;}
 function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDate,onConsumePendingVendorCategory}={}){
   const salonId=salon?.id;
   const BLANK_V={id:'',name:'',address:'',gst:'',cat:defaultVendorCategoryFor(salonId),contact:'',phone:'',terms:'30 days',status:'Active',tdsApplicable:false,tdsSection:'',tdsRate:'',
@@ -1540,6 +1546,9 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const invCellRange=useExcelCellRange(invWrapRef);
   // Vendor lists (Master Vendor List tab, 📋 Vendors window) — columns for FilterGrid (js/77).
   const vendorOwed=vid=>invoices.filter(i=>i.vendorId===vid&&!isPI(i)).reduce((t,i)=>t+Math.max(0,getBalance(i)),0);
+  const vAdv=vendorAdvancesFor(salonId);const vendorAdvOf=vid=>vAdv[vid]||0;const vendorNet=vid=>vendorOwed(vid)-vendorAdvOf(vid);
+  const vendorTotalsFooter=shown=>{const o=shown.reduce((t,v)=>t+vendorOwed(v.id),0),a=shown.reduce((t,v)=>t+vendorAdvOf(v.id),0);
+    return'Bills outstanding '+rupee(o)+(a?' · advances '+rupee(a)+' · net payable '+rupee(o-a):'')+' (vendors shown)';};
   const vendorGridColumns=full=>[
     {key:'id',label:'Code',width:80,mono:true},
     {key:'name',label:'Vendor Name',render:v=>React.createElement('span',{style:{fontWeight:600}},v.name)},
@@ -1550,7 +1559,9 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     {key:'phone',label:'Mobile',width:110,mono:true},
     full&&{key:'terms',label:'Payment Terms',width:110},
     {key:'status',label:'Status',width:80,render:v=>React.createElement('span',{className:'badge '+(v.status==='Active'?'badge-green':'badge-gray')},v.status||'—')},
-    {key:'owed',label:'Outstanding',width:110,align:'right',get:v=>String(Math.round(vendorOwed(v.id))),render:v=>rupee(vendorOwed(v.id))}
+    {key:'owed',label:'Bills O/S',width:105,align:'right',get:v=>String(Math.round(vendorOwed(v.id))),render:v=>rupee(vendorOwed(v.id))},
+    {key:'adv',label:'Advance',width:95,align:'right',get:v=>String(Math.round(vendorAdvOf(v.id))),render:v=>vendorAdvOf(v.id)?React.createElement('span',{style:{color:'#b45309',fontWeight:600},title:'Paid in advance (Bank → Mapping), not yet adjusted against a bill'},rupee(vendorAdvOf(v.id))):'—'},
+    {key:'net',label:'Net Payable',width:110,align:'right',get:v=>String(Math.round(vendorNet(v.id))),render:v=>{const n=vendorNet(v.id);return React.createElement('span',{style:{fontWeight:700,color:n<-0.5?'#15803d':undefined},title:n<-0.5?'Advance is more than the bills — '+rupee(-n)+' still to be adjusted':''},n<-0.5?'('+rupee(-n)+') adv':rupee(n));}}
   ].filter(Boolean);
   const outstandingInvBase=invoices.filter(inv=>!isPI(inv)&&getBalance(inv)>0);
   const outQ=outstandingSearch.trim().toLowerCase();
@@ -1608,7 +1619,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     // ── Metrics ──
     React.createElement('div',{className:'grid4',style:{marginBottom:16}},
       [{label:'Total Vendors',val:vendors.length,color:'blue'},
-       {label:'Total Outstanding',val:rupee(totalOutstanding),color:'red'},
+       {label:Object.keys(vendorAdvancesFor(salonId)).length?'Net Payable (after advances)':'Total Outstanding',val:rupee(totalOutstanding-Object.values(vendorAdvancesFor(salonId)).reduce((s,n)=>s+n,0)),color:'red'},
        {label:'Overdue',val:rupee(totalOverdue),color:'amber'},
        {label:'Paid This Month',val:rupee(totalPaidMonth),color:'green'}
       ].map(m=>React.createElement('div',{key:m.label,className:`metric-card ${m.color}`},
@@ -1628,7 +1639,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
         React.createElement(FilterGrid,{rows:[...vendors].sort((a,b)=>String(a.name).localeCompare(String(b.name))),rowKey:v=>v.id,countIn:'name',
           emptyText:'No vendors yet.',onRowOpen:openEditVendor,maxHeight:'60vh',columns:vendorGridColumns(false),
           actions:v=>React.createElement('div',{style:{display:'flex',gap:6}},vendorOwed(v.id)>0.5&&React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(76,175,125,0.15)',border:'1px solid rgba(76,175,125,0.45)',color:'var(--green)'},title:'One payment against the pending bills of this vendor',onClick:()=>{setShowVendorList(false);setShowMultiPay(v.id);}},'💳 Pay'),React.createElement('button',{className:'btn btn-primary btn-sm',onClick:()=>openEditVendor(v)},'✏ Edit'),React.createElement('button',{className:'btn btn-sm',title:'Delete this vendor',style:{background:'rgba(255,107,107,0.1)',border:'1px solid rgba(255,107,107,0.35)',color:'var(--red)'},onClick:()=>deleteVendor(v.id)},'🗑 Delete')),
-          footer:shown=>'Total outstanding of the vendors shown: '+rupee(shown.reduce((t,v)=>t+vendorOwed(v.id),0))}),
+          footer:vendorTotalsFooter}),
         React.createElement('div',{style:{display:'flex',justifyContent:'flex-end',marginTop:12}},
           React.createElement('button',{className:'btn btn-ghost',onClick:()=>setShowVendorList(false)},'Close')))),
 
@@ -1655,7 +1666,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
         actions:v=>React.createElement('div',{style:{display:'flex',gap:4}},
           React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>openEditVendor(v)},'Edit'),
           React.createElement('button',{'aria-label':'Delete',className:'btn btn-sm',style:{background:'rgba(255,107,107,0.1)',border:'1px solid rgba(255,107,107,0.3)',color:'var(--red)',padding:'4px 8px',borderRadius:'var(--r)',cursor:'pointer',fontSize:11},onClick:()=>deleteVendor(v.id)},React.createElement(IconTrash,{size:14}))),
-        footer:shown=>'Total outstanding of the vendors shown: '+rupee(shown.reduce((t,v)=>t+vendorOwed(v.id),0))})
+        footer:vendorTotalsFooter})
     ),
 
     // ══════════════════════════════════
@@ -3077,6 +3088,7 @@ function VendorManagerModal({salon,vendors,setVendors,invoices,recurring,onClose
   const [form,setForm]=useState(null); // null = list; object = add / edit form
   const [editId,setEditId]=useState(null);
   const fc=k=>e=>setForm(f=>({...f,[k]:e.target.value}));
+  const vAdvM=vendorAdvancesFor(salonId);const advOf=vid=>vAdvM[vid]||0;
   const owed=vid=>(invoices||[]).filter(i=>String(i.vendorId)===String(vid)&&i.docNature!=='Performa Invoice').reduce((t,i)=>t+Math.max(0,(Number(i.amount)||0)-(i.payments||[]).reduce((s,p)=>s+(Number(p.paidAmount)||0),0)),0);
   const usedBy=v=>{
     const n=(invoices||[]).filter(i=>String(i.vendorId)===String(v.id)).length;
@@ -3132,11 +3144,13 @@ function VendorManagerModal({salon,vendors,setVendors,invoices,recurring,onClose
             {key:'phone',label:'Mobile',width:110,mono:true},
             {key:'bank',label:'Bank',width:130,get:v=>v.bankName?(v.bankName+(v.accountNo?' ··'+String(v.accountNo).slice(-4):'')):''},
             {key:'status',label:'Status',width:80,render:v=>h('span',{className:'badge '+(v.status==='Active'?'badge-green':'badge-gray')},v.status||'—')},
-            {key:'owed',label:'Outstanding',width:110,align:'right',get:v=>String(Math.round(owed(v.id))),render:v=>'₹'+Math.round(owed(v.id)).toLocaleString('en-IN')}],
+            {key:'owed',label:'Bills O/S',width:105,align:'right',get:v=>String(Math.round(owed(v.id))),render:v=>'₹'+Math.round(owed(v.id)).toLocaleString('en-IN')},
+            {key:'adv',label:'Advance',width:95,align:'right',get:v=>String(Math.round(advOf(v.id))),render:v=>advOf(v.id)?h('span',{style:{color:'#b45309',fontWeight:600}},'₹'+Math.round(advOf(v.id)).toLocaleString('en-IN')):'—'},
+            {key:'net',label:'Net Payable',width:110,align:'right',get:v=>String(Math.round(owed(v.id)-advOf(v.id))),render:v=>{const n=owed(v.id)-advOf(v.id);return h('span',{style:{fontWeight:700}},n<-0.5?'(₹'+Math.round(-n).toLocaleString('en-IN')+') adv':'₹'+Math.round(n).toLocaleString('en-IN'));}}],
           actions:v=>h('div',{style:{display:'flex',gap:6}},
             h('button',{className:'btn btn-primary btn-sm',onClick:()=>{setForm({...BLANK,...v});setEditId(v.id);}},'✏ Edit'),
             h('button',{className:'btn btn-sm',style:{background:'rgba(255,107,107,0.1)',border:'1px solid rgba(255,107,107,0.35)',color:'var(--red)'},onClick:()=>del(v)},'🗑 Delete')),
-          footer:shown=>'Total outstanding of the vendors shown: ₹'+Math.round(shown.reduce((t,v)=>t+owed(v.id),0)).toLocaleString('en-IN')}),
+          footer:shown=>{const o=shown.reduce((t,v)=>t+owed(v.id),0),a=shown.reduce((t,v)=>t+advOf(v.id),0),F=n=>'₹'+Math.round(n).toLocaleString('en-IN');return'Bills outstanding '+F(o)+(a?' · advances '+F(a)+' · net payable '+F(o-a):'')+' (vendors shown)';}}),
         h('div',{style:{display:'flex',justifyContent:'flex-end',marginTop:12}},h('button',{className:'btn btn-ghost',onClick:onClose},'Close')))
       :h(React.Fragment,null,
         h('div',{className:'modal-title'},editId?'Edit Vendor — '+(vendors.find(v=>v.id===editId)||{}).name:'Add New Vendor'),
