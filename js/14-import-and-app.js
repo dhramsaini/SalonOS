@@ -278,7 +278,6 @@ const SALON_TABS=[
   {id:'fixed-assets',label:'Fixed Assets',icon:'🏢',group:'Money'},
   {id:'bank-upload',label:'Upload',icon:'⬆',group:'Bank'},
   {id:'bank-statement',label:'Bank Statement',icon:'🏦',group:'Bank'},
-  {id:'bank-reconcile',label:'Reconcile',icon:'🔁',group:'Bank'},
   {id:'bank-payment',label:'Bank Payment',icon:'🏧',group:'Bank'},
   {id:'outlet-pnl',label:'P&L (Monthly)',icon:'📈',group:'Reports'},
   {id:'previous-pnl',label:'Previous Months P&L',icon:'🗂️',group:'Reports'},
@@ -298,7 +297,7 @@ const SALON_SHEET_GROUPS=[
   {id:'g-recover',label:'Advances & Penalties',icon:'💳',section:'Staff & Pay',tabs:['advance','penalty']},
   {id:'g-collection',label:'Collection',icon:'📥',section:'Money',tabs:['collection','collection-sheet']},
   {id:'g-vendors',label:'Vendors',icon:'🏭',section:'Money',tabs:['vendors','recurring-expenses','fixed-assets']},
-  {id:'g-bank',label:'Bank',icon:'🏦',section:'Bank',tabs:['bank-upload','bank-statement','bank-reconcile','bank-payment']},
+  {id:'g-bank',label:'Bank',icon:'🏦',section:'Bank',tabs:['bank-upload','bank-statement','bank-payment']},
   {id:'g-pnl',label:'P&L',icon:'📈',section:'Reports',tabs:['outlet-pnl','previous-pnl']},
   {id:'g-reports',label:'Reports',icon:'📇',section:'Reports',tabs:['reports','due-dates']},
   {id:'g-tools',label:'Tools',icon:'🧰',section:'Tools',tabs:['tally-export','import-center','audit-log']},
@@ -320,7 +319,23 @@ function sheetMenuEntries(visible){
 // Bank → Upload / Bank Statement: one screen in two views. Declared here, not inside App, so the
 // screen isn't rebuilt (losing what was typed) every time App redraws.
 function BankUploadTab(p){return React.createElement(BankStatement,{...p,view:'upload'});}
-function BankStatementTab(p){return React.createElement(BankStatement,{...p,view:'lines'});}
+// Bank Statement and Reconcile on one page: a switch at the top picks All lines or To map / reconcile.
+// Each side is the original screen, mounted alone, so neither works on stale lines from the other.
+let BANK_MODE_ONCE=null; // set when an old Reconcile link is followed
+function BankMappingPage(p){
+  const h=React.createElement;const sid=p.salon&&p.salon.id;
+  const [mode,setMode]=useState(()=>{const m=p.startMode||BANK_MODE_ONCE||'lines';BANK_MODE_ONCE=null;return m;});
+  const sv=typeof storeVersion==='function'?storeVersion():0;
+  const todo=useMemo(()=>{try{return sid!=null&&typeof rcBuild==='function'?rcBuild(sid,null).items.length:null;}catch(e){return null;}},[sid,mode,sv]);
+  const nav=id=>{if(id==='bank-statement'){setMode('lines');return;}if(id==='bank-reconcile'){setMode('map');return;}if(p.onNavTab)p.onNavTab(id);};
+  const B=(m,label)=>h('button',{type:'button',role:'tab','aria-selected':mode===m,className:'bank-mode'+(mode===m?' active':''),onClick:()=>setMode(m)},label);
+  return h(React.Fragment,null,
+    h('div',{className:'bank-mode-bar',role:'tablist','aria-label':'Bank Statement view'},
+      B('lines','📋 All lines'),B('map',h(React.Fragment,null,'🔁 To map / reconcile',todo?h('span',{className:'bank-mode-n'},todo):null))),
+    mode==='map'?h(BankReconcileSheet,{...p,onNavTab:nav}):h(BankStatement,{...p,view:'lines',onNavTab:nav}));
+}
+function BankStatementTab(p){return React.createElement(BankMappingPage,p);}
+function BankReconcileRoute(p){return React.createElement(BankMappingPage,{...p,startMode:'map'});}
 function sheetEntryMatches(e,q){return !q||e.label.toLowerCase().includes(q)||e.tabs.some(t=>t.label.toLowerCase().includes(q));}
 // The sub-tab last used in each group, so the menu entry reopens it.
 const SHEET_SUB_KEY='sos_sheet_sub';
@@ -504,6 +519,8 @@ function App(){
   // them to the first sheet they can actually see rather than leaving them on a hidden one.
   // Super Admin and legacy accounts with no sheetAccess configured are never redirected — same
   // "sees everything" rule the nav filtering itself uses.
+  // Reconcile now lives inside Bank Statement (BankMappingPage): an old address opens it there.
+  useEffect(()=>{if(salonTab==='bank-reconcile'){BANK_MODE_ONCE='map';setSalonTab('bank-statement');}},[salonTab]);
   useEffect(()=>{
     if(!user||user.role==='Super Admin')return;
     const oa=(user.sheetAccessByOutlet&&selectedSalon&&user.sheetAccessByOutlet[selectedSalon.id])||user.sheetAccess;
@@ -516,7 +533,7 @@ function App(){
   // A salon-only sheet doesn't exist on a restaurant outlet (and the other way round) — opening
   // another kind of outlet while on one lands on its dashboard instead.
   useEffect(()=>{
-    if(selectedSalon&&!salonTabsFor(selectedSalon).some(t=>t.id===salonTab))setSalonTab('outlet-dashboard');
+    if(selectedSalon&&salonTab!=='bank-reconcile'&&!salonTabsFor(selectedSalon).some(t=>t.id===salonTab))setSalonTab('outlet-dashboard'); // bank-reconcile: redirected to Bank Statement above
   },[selectedSalon,salonTab]);
   // Keeps the open sheet visible in the side menu when it changes from somewhere else (Ctrl+K,
   // a dashboard link, the permission redirect above).
@@ -1062,7 +1079,7 @@ function App(){
     'collection-sheet':CollectionSheetView,
     'bank-upload':BankUploadTab, // same screen, upload part only
     'bank-statement':BankStatementTab, // same screen, lines only
-    'bank-reconcile':function BankReconcileTab(p){return React.createElement(BankReconcileSheet,p);}, // js/72 loads after this file
+    'bank-reconcile':BankReconcileRoute, // old address: opens Bank Statement switched to To map (App redirects)
     'bank-payment':BankPaymentSheet,
     'tally-export':TallyExportSheet,
     'reports':ReportsSheet,

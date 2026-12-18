@@ -1002,6 +1002,13 @@ body:not(.light) table.bsgrid tbody tr.fgrid-sel td{background-color:rgba(64,170
 .bsm-check{background:rgba(217,119,6,.16);color:#b45309}
 .bsm-done{background:rgba(100,116,139,.15);color:var(--text2)}
 .bsm-ok{padding:2px 9px!important;min-height:0!important;line-height:1.3}
+/* Bank Statement page: All lines | To map / reconcile (js/14 BankMappingPage) */
+.bank-mode-bar{display:inline-flex;gap:4px;padding:4px;margin:0 0 12px;background:var(--bg3);border:1px solid var(--border);border-radius:10px}
+.bank-mode{border:0;background:transparent;color:var(--text2);font:600 13px var(--font);padding:7px 14px;border-radius:7px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.bank-mode:hover{color:var(--text)}
+.bank-mode.active{background:var(--accent);color:#fff}
+.bank-mode-n{background:#dc2626;color:#fff;font-size:11px;font-weight:700;border-radius:9px;padding:0 6px;line-height:17px}
+.bank-mode.active .bank-mode-n{background:#fff;color:#dc2626}
 /* Sheet group sub-tabs (js/14 SALON_SHEET_GROUPS) */
 .sheet-subtabs{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 14px;padding:6px;background:var(--bg3);border:1px solid var(--border);border-radius:var(--r)}
 .sheet-subtabs-title{font-size:12px;font-weight:700;color:var(--text2);padding:0 8px 0 4px;white-space:nowrap}
@@ -1139,7 +1146,7 @@ table.fgrid tr.fgrid-filters input::placeholder{color:transparent}
 <script src="js/76-collection-protect.js?v=a8a4232ec7"></script>
 <script src="js/77-filter-grid.js?v=6ced3c8189"></script>
 <script src="js/60-final-freeze.js?v=8f28a47e63"></script>
-<script src="js/14-import-and-app.js?v=630bfa7979"></script>
+<script src="js/14-import-and-app.js?v=73d75150af"></script>
 <script>
 // ── Phone card view for list tables — marks read-only list tables (one record per row) so the
 // CSS above can show each row as a labelled card on phones. Editable grids (text/number inputs or
