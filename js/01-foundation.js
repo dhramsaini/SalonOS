@@ -328,6 +328,7 @@ function useExcelCellRange(wrapRef){
   const Toolbar=()=>{
     const hasSelection=!!range;
     const spansCols=!!range&&range.c2>range.c1;
+    if(!window.__showClipBar)return null; // Copy / Paste / Fill Right buttons removed everywhere; Ctrl/Cmd+C still copies
     return React.createElement('div',{
       style:{display:'inline-flex',flexWrap:'wrap',maxWidth:'100%',gap:4,background:'var(--bg3)',border:'1px solid var(--border2)',borderRadius:8,padding:4}
     },

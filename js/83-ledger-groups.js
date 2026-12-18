@@ -135,7 +135,7 @@ function LedgerGroupField({sid,form,setForm,kind,category}){
 // Before saving a vendor or a bill: fill the usual group if left blank, and clean helper fields.
 function accFillGroup(sid,obj,kind,category){if(!obj)return obj;const o={...obj};delete o.__catAuto;delete o.__catAutoNote;
   if(accActive(sid)&&!String(o.ledgerGroup||'').trim())o.ledgerGroup=kind==='vendor'?accVendorDefault(sid):accCatDefault(sid,category||o.category);
-  if(o.ledgerGroup)o.ledgerSoftware=accSoftOf(sid);return o;}
+  if(o.ledgerGroup)o.ledgerSoftware=accSoftOf(sid);return kind==='vendor'&&typeof gstStateFill==='function'?gstStateFill(o):o;}
 
 // ── Tally: create ledgers under the chosen groups ──
 let ACC_GROUP_SID=null; // set by Tally Export / Send to Tally for the outlet being exported
@@ -188,3 +188,31 @@ function accLedgerFromHistory(sid,vendorId){
   return{category:best,ledgerGroup:(last&&last.ledgerGroup)||accCatDefault(sid,best),n:bills.length,used:cnt[best],
     note:'Auto-picked: '+cnt[best]+' of this vendor’s last '+bills.length+' bill'+(bills.length>1?'s':'')+' went to “'+best+'”'};
 }
+
+// ── GST: vendor's State must match the GSTIN; no GST on bills of a vendor without GSTIN ──
+const VENDOR_STATES=[...new Set(Object.values(GST_STATE_CODES).filter(s=>s!=='Andhra Pradesh (Old)'))].sort((a,b)=>a.localeCompare(b)).concat(['Other Territory']);
+function gstinValid(g){return!!gstStateCodeOf(g);}
+// Codes that a state name stands for (Andhra Pradesh has an old and a new code; Daman & Diu merged).
+function stateCodesFor(name){const n=String(name||'').trim().toLowerCase();if(!n)return[];const c=Object.keys(GST_STATE_CODES).filter(k=>GST_STATE_CODES[k].toLowerCase()===n);
+  if(n==='andhra pradesh')c.push('28');if(n==='dadra and nagar haveli and daman and diu')c.push('25');if(n==='other territory')c.push('97');return c;}
+function gstStateMismatch(form){const code=gstStateCodeOf(form&&form.gst);if(!code||!String(form.state||'').trim())return'';
+  return stateCodesFor(form.state).includes(code)?'':'GSTIN '+String(form.gst).toUpperCase()+' is registered in '+(GST_STATE_CODES[code]||'state code '+code)+' (code '+code+'), but State is “'+form.state+'”.';}
+function VendorStateField({form,setForm}){
+  const h=React.createElement;const code=gstStateCodeOf(form.gst);const fromGst=code?(code==='28'?'Andhra Pradesh':GST_STATE_CODES[code]):'';const bad=gstStateMismatch(form);
+  // Fill the State from the GSTIN when it is blank (or was filled from an earlier GSTIN).
+  const last=useRef('');
+  useEffect(()=>{if(fromGst&&(!form.state||form.state===last.current)){last.current=fromGst;if(form.state!==fromGst)setForm(f=>({...f,state:fromGst}));}},[fromGst]);
+  return h('div',{className:'form-group'},h('label',null,'State'+(code?' *':'')),
+    h('select',{className:'form-control',value:form.state||'',onChange:e=>{const v=e.target.value;setForm(f=>({...f,state:v}));},style:bad?{borderColor:'var(--red)'}:undefined},
+      h('option',{value:''},'— choose state —'),VENDOR_STATES.map(s=>h('option',{key:s,value:s},s))),
+    bad?h('div',{style:{fontSize:11,color:'var(--red)',marginTop:3}},'⚠ '+bad+' Correct the State or the GSTIN.')
+      :code?h('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:3}},'Matches the GSTIN (state code '+code+').'):null);
+}
+// Before saving a vendor: block a State that doesn't match the GSTIN; fill State from GSTIN if blank.
+function gstStateSaveOk(form){const m=gstStateMismatch(form);if(m){window.alert(m+'\n\nThe vendor’s State must match the state of its GSTIN. Correct one of them to save.');return false;}return true;}
+function gstStateFill(o){if(o&&gstinValid(o.gst)&&!String(o.state||'').trim()){const c=gstStateCodeOf(o.gst);return{...o,state:c==='28'?'Andhra Pradesh':GST_STATE_CODES[c]};}return o;}
+// Bills: a vendor without a GSTIN can't charge GST.
+const GST_MISSING_MSG='Party GSTIN is missing — enter the GSTIN first (Vendors → Edit vendor), then enter CGST / SGST / IGST.';
+function billGstBlocked(vendorId,gst){return!!vendorId&&vendorId!=='__new__'?!gstinValid(gst):(vendorId==='__new__'&&!gstinValid(gst));}
+function billGstSaveOk(vendorId,gst,inv){if(!billGstBlocked(vendorId,gst))return true;
+  if((Number(inv.igst)||0)||(Number(inv.cgst)||0)||(Number(inv.sgst)||0)){window.alert(GST_MISSING_MSG+'\n\nOr set CGST, SGST and IGST to 0.');return false;}return true;}

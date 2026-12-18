@@ -1046,6 +1046,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   // IGST vs CGST+SGST from the outlet's and the chosen vendor's GSTIN state codes.
   const invVendorGst=invForm.vendorId==='__new__'?invForm.newVendorGst:((vendors.find(v=>v.id===invForm.vendorId)||{}).gst);
   const invSupply=gstSupplyTypeFor(salonId,invVendorGst);
+  const invNoGst=typeof billGstBlocked==='function'&&billGstBlocked(invForm.vendorId,invVendorGst); // js/83: vendor without GSTIN can't charge GST
   useEffect(()=>{if(invSupply)setInvForm(f=>{const g=gstFieldsForSupply(f,invSupply);return g===f?f:g;});},[invSupply]);
   // ── Fixed Assets — a single invoice can cover several distinct assets (e.g. chairs + mirror +
   // reception desk on one bill), each of which needs its own name and amount so it can later be
@@ -1064,6 +1065,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     const sameName=vendors.find(v=>v.name.trim().toLowerCase()===vForm.name.trim().toLowerCase()&&(!editVendor||v.id!==editVendor.id));
     if(sameName){alert('A vendor named "'+sameName.name+'" already exists ('+sameName.id+').');return;}
     if(typeof msmeSaveOk==='function'&&!msmeSaveOk(vForm))return;
+    if(typeof gstStateSaveOk==='function'&&!gstStateSaveOk(vForm))return;
     if(!confirmIdFields({gst:vForm.gst,phone:vForm.phone,email:vForm.email,accountNo:vForm.accountNo,ifsc:vForm.ifsc,bankName:vForm.bankName},'the vendor details',salonId))return;
     if(typeof ecVendorOk==='function'&&!ecVendorOk(salonId,vForm,editVendor?editVendor.id:null,vendors))return;
     if(editVendor&&!vendorBankChangeOk(salonId,vendors.find(v=>v.id===editVendor.id)||editVendor,vForm))return;
@@ -1175,6 +1177,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   };
   const saveInvoice=()=>{
     if(vendBlockIfLocked(invForm.bookingDate||invForm.invoiceDate))return;
+    if(typeof billGstSaveOk==='function'&&!billGstSaveOk(invForm.vendorId,invVendorGst,invForm))return;
     if(invSupply==='intra'&&Number(invForm.igst)){alert(gstSupplyNote('intra')+' Move the IGST amount into CGST and SGST.');return;}
     if(invSupply==='inter'&&(Number(invForm.cgst)||Number(invForm.sgst))){alert(gstSupplyNote('inter')+' Move the CGST/SGST amount into IGST.');return;}
     const computedTotal=(Number(invForm.taxable)||0)+(Number(invForm.igst)||0)+(Number(invForm.cgst)||0)+(Number(invForm.sgst)||0)+(Number(invForm.freight)||0)+(Number(invForm.roundOff)||0);
@@ -2079,6 +2082,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
           React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-83'},'GST Number'),React.createElement('input',{id:'f-83',className:'form-control',value:vForm.gst,onChange:vc('gst'),placeholder:'e.g. 07AABCX1234R1ZP',style:{textTransform:'uppercase'}}),vForm.gst&&!isValidGSTINFormat(vForm.gst)&&fieldWarning('Doesn\u2019t look like a valid GSTIN \u2014 check the number and checksum digit.')),
           React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-84'},'Payment Terms'),React.createElement('select',{id:'f-84',className:'form-control',value:vForm.terms,onChange:vc('terms')},['7 days','15 days','30 days','45 days','60 days','90 days','Advance'].map(t=>React.createElement('option',{key:t},t))))
         ),
+        React.createElement('div',{className:'form-row cols2'},typeof VendorStateField==='function'&&React.createElement(VendorStateField,{form:vForm,setForm:setVForm})),
         React.createElement('div',{className:'form-row cols2'},
           React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-85'},'Contact Person Name'),React.createElement('input',{id:'f-85',className:'form-control',value:vForm.contact,onChange:vc('contact'),placeholder:'Contact person'})),
           React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-86'},'Mobile No.'),React.createElement('input',{id:'f-86',className:'form-control',value:vForm.phone,onChange:vc('phone'),placeholder:'98xxxxxxxx'}),vForm.phone&&!isValidIndianMobile(vForm.phone)&&fieldWarning('Doesn\u2019t look like a valid 10-digit Indian mobile number.'))
@@ -2269,16 +2273,17 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
         ),
         React.createElement('div',{className:'form-row cols3'},
           React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-91'},'Taxable Value (₹)'),React.createElement('input',{id:'f-91',type:'number',className:'form-control',value:invForm.taxable,onChange:ic('taxable'),placeholder:'0'})),
-          React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-92'},'IGST (₹)'),React.createElement('input',{id:'f-92',type:'number',className:'form-control',value:invForm.igst,onChange:ic('igst'),placeholder:'0',disabled:invSupply==='intra',title:invSupply==='intra'?gstSupplyNote('intra'):''})),
-          React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-93'},'CGST (₹)'),React.createElement('input',{id:'f-93',type:'number',className:'form-control',value:invForm.cgst,onChange:ic('cgst'),placeholder:'0',disabled:invSupply==='inter',title:invSupply==='inter'?gstSupplyNote('inter'):''}))
+          React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-92'},'IGST (₹)'),React.createElement('input',{id:'f-92',type:'number',className:'form-control',value:invForm.igst,onChange:ic('igst'),placeholder:'0',disabled:invNoGst||invSupply==='intra',title:invNoGst?GST_MISSING_MSG:invSupply==='intra'?gstSupplyNote('intra'):''})),
+          React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-93'},'CGST (₹)'),React.createElement('input',{id:'f-93',type:'number',className:'form-control',value:invForm.cgst,onChange:ic('cgst'),placeholder:'0',disabled:invNoGst||invSupply==='inter',title:invNoGst?GST_MISSING_MSG:invSupply==='inter'?gstSupplyNote('inter'):''}))
         ),
         React.createElement('div',{className:'form-row cols4'},
-          React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-94'},'SGST (₹)'),React.createElement('input',{id:'f-94',type:'number',className:'form-control',value:invForm.sgst,onChange:ic('sgst'),placeholder:'0',disabled:invSupply==='inter',title:invSupply==='inter'?gstSupplyNote('inter'):''})),
+          React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-94'},'SGST (₹)'),React.createElement('input',{id:'f-94',type:'number',className:'form-control',value:invForm.sgst,onChange:ic('sgst'),placeholder:'0',disabled:invNoGst||invSupply==='inter',title:invNoGst?GST_MISSING_MSG:invSupply==='inter'?gstSupplyNote('inter'):''})),
           React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-97'},'Freight (₹)'),React.createElement('input',{id:'f-97',type:'number',className:'form-control',value:invForm.freight,onChange:ic('freight'),placeholder:'0'})),
           React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-95'},'Round Off (₹)'),React.createElement('input',{id:'f-95',type:'number',className:'form-control',value:invForm.roundOff,onChange:ic('roundOff'),placeholder:'0'})),
           React.createElement('div',{className:'form-group'},React.createElement('label',null,(invForm.docNature==='Performa Invoice'?'PI Total (₹)':'Invoice Total (₹)')),
             React.createElement('input',{className:'form-control',value:((Number(invForm.taxable)||0)+(Number(invForm.igst)||0)+(Number(invForm.cgst)||0)+(Number(invForm.sgst)||0)+(Number(invForm.freight)||0)+(Number(invForm.roundOff)||0)).toLocaleString('en-IN'),disabled:true,style:{opacity:0.85,fontWeight:700,color:'var(--accent)'}}))
         ),
+        invNoGst&&React.createElement('div',{style:{background:'rgba(220,38,38,.08)',border:'1px solid rgba(220,38,38,.35)',color:'var(--red)',borderRadius:8,padding:'7px 10px',fontSize:12.5,fontWeight:600,margin:'-4px 0 12px'}},'⚠ '+GST_MISSING_MSG),
         invSupply&&React.createElement('div',{style:{fontSize:11.5,color:'var(--accent)',margin:'2px 0 6px'}},'ℹ '+gstSupplyNote(invSupply)),
         React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:-6,marginBottom:14}},'Auto-calculated: Taxable Value + IGST + CGST + SGST + Freight + Round Off'),
         // Reverse charge: no GST on the bill, but 18% is payable by the outlet to the government (js/04 invRcmFor).
@@ -3116,6 +3121,7 @@ function VendorManagerModal({salon,vendors,setVendors,invoices,recurring,onClose
     const same=vendors.find(v=>String(v.name).trim().toLowerCase()===name.toLowerCase()&&v.id!==editId);
     if(same){window.alert('A vendor named "'+same.name+'" already exists ('+same.id+').');return;}
     if(typeof msmeSaveOk==='function'&&!msmeSaveOk(form))return;
+    if(typeof gstStateSaveOk==='function'&&!gstStateSaveOk(form))return;
     if(!confirmIdFields({gst:form.gst,phone:form.phone,email:form.email,accountNo:form.accountNo,ifsc:form.ifsc,bankName:form.bankName},'the vendor details',salonId))return;
     if(typeof ecVendorOk==='function'&&!ecVendorOk(salonId,form,editId,vendors))return;
     const clean={...(typeof accFillGroup==='function'?accFillGroup(salonId,form,'vendor'):form),name,gst:String(form.gst||'').trim().toUpperCase(),ifsc:String(form.ifsc||'').trim().toUpperCase(),accountNo:String(form.accountNo||'').replace(/\s/g,'')};
@@ -3176,6 +3182,7 @@ function VendorManagerModal({salon,vendors,setVendors,invoices,recurring,onClose
         h('div',{className:'form-row cols2'},
           FG('GST Number',inp('gst','e.g. 07AABCX1234R1ZP',{style:{textTransform:'uppercase'}}),form.gst&&!isValidGSTINFormat(form.gst)&&fieldWarning('Not a valid GSTIN (format or check digit).')),
           FG('Payment Terms',h('select',{className:'form-control',value:form.terms||'30 days',onChange:fc('terms')},['7 days','15 days','30 days','45 days','60 days','90 days','Advance'].map(t=>h('option',{key:t},t))))),
+        h('div',{className:'form-row cols2'},typeof VendorStateField==='function'&&h(VendorStateField,{form,setForm})),
         h('div',{className:'form-row cols2'},FG('Contact Person',inp('contact','Contact person')),
           FG('Mobile No.',inp('phone','98xxxxxxxx',{inputMode:'numeric'}),form.phone&&!isValidIndianMobile(form.phone)&&fieldWarning('Not a valid 10-digit mobile number.'))),
         h('div',{className:'form-row cols2'},
