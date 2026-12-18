@@ -93,23 +93,43 @@ function AccSoftwareField({form,setForm}){
 
 // ── Vendor and bill forms: the ledger group ──
 // kind 'vendor' (form.ledgerGroup on the vendor) or 'expense' (form.ledgerGroup on the bill, follows category).
+// New groups added here (name + the group it sits under), per outlet. Tally export creates them first.
+function accCustomGroups(sid){try{const v=JSON.parse(cachedLocalGet(outletKey('salonos_custom_ledger_groups',sid))||'[]');return Array.isArray(v)?v.filter(g=>g&&g.name&&g.parent):[];}catch(e){return[];}}
+function accAddCustomGroup(sid,name,parent){const L=accCustomGroups(sid);const u=(typeof currentSessionUser==='function'&&currentSessionUser())||{};
+  L.push({name,parent,soft:accSoftOf(sid),by:u.name||u.email||'',at:new Date().toISOString()});safeLocalSet(outletKey('salonos_custom_ledger_groups',sid),JSON.stringify(L));
+  try{logAuditEvent(sid,{entity:'Ledger group',entityId:name,action:'Group added',summary:name+' under '+parent});}catch(e){}}
+function accAllGroupNames(sid){return[].concat(...accGroupSections(sid).map(s=>s[1])).concat(accCustomGroups(sid).filter(g=>!g.soft||g.soft===accSoftOf(sid)).map(g=>g.name));}
+function NewGroupForm({sid,onAdd,onCancel}){
+  const h=React.createElement;const [name,setName]=useState('');const [parent,setParent]=useState('');const secs=accGroupSections(sid);const mine=accCustomGroups(sid).filter(g=>!g.soft||g.soft===accSoftOf(sid));
+  const add=()=>{const n=name.trim().replace(/\s+/g,' ');if(!n){window.alert('Enter the new group’s name.');return;}if(!parent){window.alert('Choose the group it sits under.');return;}
+    if(accAllGroupNames(sid).some(g=>g.toLowerCase()===n.toLowerCase())){window.alert('A group named “'+n+'” already exists — pick it from the list.');return;}
+    accAddCustomGroup(sid,n,parent);onAdd(n);};
+  return h('div',{style:{border:'1px solid var(--accent)',borderRadius:8,padding:'8px 10px',background:'rgba(47,95,224,.05)'}},
+    h('div',{style:{fontSize:12,fontWeight:700,marginBottom:6}},'＋ New group'),
+    h('div',{style:{display:'flex',gap:6,flexWrap:'wrap'}},
+      h('input',{className:'form-control',style:{flex:'1 1 160px'},autoFocus:true,placeholder:'Group name, e.g. Salon Consumables',value:name,onChange:e=>setName(e.target.value),onKeyDown:e=>{if(e.key==='Enter'){e.preventDefault();add();}}}),
+      h('select',{className:'form-control',style:{flex:'1 1 160px'},value:parent,onChange:e=>setParent(e.target.value)},h('option',{value:''},'— under which group? —'),
+        secs.map(([head,gs])=>h('optgroup',{key:head,label:head},gs.map(g=>h('option',{key:g,value:g},g)))),mine.length?h('optgroup',{label:'Your own groups'},mine.map(g=>h('option',{key:g.name,value:g.name},g.name))):null)),
+    h('div',{style:{display:'flex',gap:6,justifyContent:'flex-end',marginTop:6}},h('button',{type:'button',className:'btn btn-ghost btn-sm',onClick:onCancel},'Cancel'),h('button',{type:'button',className:'btn btn-primary btn-sm',onClick:add},'Add group')),
+    h('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:4}},'Saved for this outlet. Send to Tally / Tally Export creates this group in Tally before the ledgers that use it.'));
+}
 function LedgerGroupField({sid,form,setForm,kind,category}){
-  const h=React.createElement;const on=accActive(sid);const picked=useRef(false);const prevCat=useRef(category);const [typing,setTyping]=useState(false);const soft=accSoftOf(sid);
+  const h=React.createElement;const on=accActive(sid);const picked=useRef(false);const prevCat=useRef(category);const [adding,setAdding]=useState(false);const soft=accSoftOf(sid);
   const def=!on?'':kind==='vendor'?accVendorDefault(sid):(category?accCatDefault(sid,category):'');
   // Pre-fill: vendors when blank; bills follow the category until the user picks a group by hand.
   useEffect(()=>{if(!on||!def)return;const catChanged=prevCat.current!==category;prevCat.current=category;
     if(!form.ledgerGroup||(kind!=='vendor'&&catChanged&&!picked.current))setForm(f=>({...f,ledgerGroup:def,ledgerSoftware:soft}));},[on,def,category]);
   if(!on)return null;
   const list=accGroupList(sid,kind);const val=form.ledgerGroup||def||'';if(val&&!list.includes(val))list.push(val);
-  const secs=accGroupSections(sid);const inSec=new Set([].concat(...secs.map(s=>s[1])));const extra=list.filter(g=>!inSec.has(g));
-  const opt=g=>h('option',{key:g,value:g},g+(g===def?'  (usual)':''));
+  const secs=accGroupSections(sid);const inSec=new Set([].concat(...secs.map(s=>s[1])));const cg=accCustomGroups(sid);const under=n=>{const g=cg.find(x=>x.name===n);return g?' — under '+g.parent:'';};
+  const extra=list.concat(cg.filter(g=>!g.soft||g.soft===soft).map(g=>g.name)).filter((g,i,a)=>!inSec.has(g)&&a.indexOf(g)===i);
+  const opt=g=>h('option',{key:g,value:g},g+under(g)+(g===def?'  (usual)':''));
   const set=v=>{picked.current=true;setForm(f=>({...f,ledgerGroup:v,ledgerSoftware:soft}));};
   return h('div',{className:'form-group'},
     h('label',null,accFieldLabel(sid)),
-    typing?h('div',{style:{display:'flex',gap:6}},h('input',{className:'form-control',autoFocus:true,placeholder:accChosen(sid)?'Group name exactly as in '+accSoftLabel(sid):'Group name exactly as in your books',value:form.ledgerGroup||'',onChange:e=>set(e.target.value)}),
-        h('button',{type:'button',className:'btn btn-ghost btn-sm',onClick:()=>setTyping(false)},'List'))
-      :h('select',{className:'form-control',value:val,onChange:e=>{if(e.target.value==='__other__'){setTyping(true);set('');}else set(e.target.value);}},
-        secs.map(([head,gs])=>h('optgroup',{key:head,label:head},gs.map(opt))),extra.length?h('optgroup',{label:'Your own groups'},extra.map(opt)):null,h('option',{value:'__other__'},'＋ Other group (type the name)…')),
+    adding?h(NewGroupForm,{sid,onAdd:n=>{setAdding(false);set(n);},onCancel:()=>setAdding(false)})
+      :h('select',{className:'form-control',value:val,onChange:e=>{if(e.target.value==='__new__')setAdding(true);else set(e.target.value);}},
+        secs.map(([head,gs])=>h('optgroup',{key:head,label:head},gs.map(opt))),extra.length?h('optgroup',{label:'Your own groups'},extra.map(opt)):null,h('option',{value:'__new__'},'＋ Add new group…')),
     h('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:3}},kind==='vendor'?'The group this vendor’s ledger sits under in your books.':category?'Group for “'+category+'” expenses. Your choice is remembered for the next '+category+' bill.':'Choose the Category first.'));
 }
 // Before saving a vendor or a bill: fill the usual group if left blank, and clean helper fields.
@@ -143,3 +163,11 @@ function BillLedgerField({sid,form,setForm,cats,onCategory,fixedCat}){
       h('a',{href:'#',onClick:e=>{e.preventDefault();setMove(m=>!m);}},move?'close':'move to another group')):null,
     move&&cat?h('div',{style:{marginTop:6}},h(LedgerGroupField,{sid,form,setForm,kind:'expense',category:cat})):null);
 }
+
+// Tally GROUP masters for the new groups that the given parents need (a new group's own new parent first).
+function accTallyGroupXml(parents){const sid=ACC_GROUP_SID;if(sid==null||!accTallyOn(sid))return[];const cg=accCustomGroups(sid);const out=[],done=new Set();
+  const add=n=>{const g=cg.find(x=>x.name===n);if(!g||done.has(n))return;done.add(n);add(g.parent);
+    out.push('<GROUP NAME="'+escapeTallyXml(g.name)+'" ACTION="Create"><PARENT>'+escapeTallyXml(g.parent)+'</PARENT><ISSUBLEDGER>No</ISSUBLEDGER><AFFECTSGROSSPROFIT>'+(/Direct|Purchase|Sales/.test(g.parent)?'Yes':'No')+'</AFFECTSGROSSPROFIT></GROUP>');};
+  (parents||[]).forEach(add);return out;}
+function accTallyGroupRows(parents){const sid=ACC_GROUP_SID;if(sid==null||!accTallyOn(sid))return[];const cg=accCustomGroups(sid);const out=[],done=new Set();
+  const add=n=>{const g=cg.find(x=>x.name===n);if(!g||done.has(n))return;done.add(n);add(g.parent);out.push({name:g.name,parent:g.parent,type:'Group',note:'New group'});};(parents||[]).forEach(add);return out;}

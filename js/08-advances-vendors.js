@@ -992,6 +992,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     if(onConsumePendingVendorCategory)onConsumePendingVendorCategory();
   },[pendingVendorCategory,pendingVendorPaymentDate]);
   const [showVendorModal,setShowVendorModal]=useState(false);
+  const vendorForBill=useRef(false); // Add Vendor opened from a bill's “+ Add New Vendor” → the new vendor is put on that bill
   const [showVendorList,setShowVendorList]=useState(false); // 📋 Vendors list with Edit per vendor
   const [showInvModal,setShowInvModal]=useState(false);
   const [editInvoiceId,setEditInvoiceId]=useState(null); // null = adding new, string = editing the invoice with this id
@@ -1070,7 +1071,9 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     // so the ID itself can't change here — it used to, and then nothing was saved at all.
     const vF=typeof accFillGroup==='function'?accFillGroup(salonId,vForm,'vendor'):vForm;
     if(editVendor){setVendors(prev=>prev.map(v=>v.id===editVendor.id?{...v,...vF,id:editVendor.id}:v));toastSuccess('Vendor "'+vForm.name.trim()+'" updated.');}
-    else{setVendors(prev=>[...prev,{...vF,id:vF.id||nextVid()}]);}
+    else{const newId=vF.id||nextVid();setVendors(prev=>[...prev,{...vF,id:newId}]);
+      if(vendorForBill.current){setInvForm(f=>({...f,vendorId:newId,category:f.category||vF.cat||''}));toastSuccess('Vendor "'+vForm.name.trim()+'" added and put on this bill.');}}
+    vendorForBill.current=false;
     setShowVendorModal(false);setVForm(BLANK_V);setEditVendor(null);
   };
   const openEditVendor=(v)=>{setVForm({...BLANK_V,...v});setEditVendor(v);setShowVendorModal(true);};
@@ -1615,7 +1618,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
         (waNew>0||waInboxLoad(salonId).length>0)&&React.createElement('button',{className:'btn btn-ghost btn-sm',style:{color:waNew?'var(--green)':'var(--text2)'},onClick:()=>setShowWaInbox(true)},'📥 WhatsApp bills'+(waNew?' ('+waNew+')':'')),
         React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(76,175,125,0.15)',border:'1px solid rgba(76,175,125,0.45)',color:'var(--green)',fontWeight:600},title:'One payment against several bills of the same vendor',onClick:()=>setShowMultiPay('pick')},'💳 Pay Vendor'),
         React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>setShowVendorList(true)},'📋 Vendors ('+vendors.length+') — view / edit'),
-        React.createElement('button',{className:'btn btn-primary btn-sm',onClick:()=>{setVForm(BLANK_V);setEditVendor(null);setShowVendorModal(true);}},'+ Add Vendor')
+        React.createElement('button',{className:'btn btn-primary btn-sm',onClick:()=>{setVForm(BLANK_V);setEditVendor(null);vendorForBill.current=false;setShowVendorModal(true);}},'+ Add Vendor')
       )
     ),
 
@@ -1638,7 +1641,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
       React.createElement('div',{className:'modal',style:{width:1200,maxWidth:'96vw'},onClick:e=>e.stopPropagation()},
         React.createElement('div',{className:'modal-title',style:{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10}},
           React.createElement('span',null,'Vendors ('+vendors.length+')'),
-          React.createElement('button',{className:'btn btn-primary btn-sm',onClick:()=>{setVForm(BLANK_V);setEditVendor(null);setShowVendorModal(true);}},'+ Add Vendor')),
+          React.createElement('button',{className:'btn btn-primary btn-sm',onClick:()=>{setVForm(BLANK_V);setEditVendor(null);vendorForBill.current=false;setShowVendorModal(true);}},'+ Add Vendor')),
         React.createElement(FilterGrid,{rows:[...vendors].sort((a,b)=>String(a.name).localeCompare(String(b.name))),rowKey:v=>v.id,countIn:'name',
           emptyText:'No vendors yet.',onRowOpen:openEditVendor,maxHeight:'60vh',columns:vendorGridColumns(false),
           actions:v=>React.createElement('div',{style:{display:'flex',gap:6}},vendorOwed(v.id)>0.5&&React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(76,175,125,0.15)',border:'1px solid rgba(76,175,125,0.45)',color:'var(--green)'},title:'One payment against the pending bills of this vendor',onClick:()=>{setShowVendorList(false);setShowMultiPay(v.id);}},'💳 Pay'),React.createElement('button',{className:'btn btn-primary btn-sm',onClick:()=>openEditVendor(v)},'✏ Edit'),React.createElement('button',{className:'btn btn-sm',title:'Delete this vendor',style:{background:'rgba(255,107,107,0.1)',border:'1px solid rgba(255,107,107,0.35)',color:'var(--red)'},onClick:()=>deleteVendor(v.id)},'🗑 Delete')),
@@ -2062,7 +2065,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     // ══════════════════════════════════
     // MODAL — ADD / EDIT VENDOR
     // ══════════════════════════════════
-    showVendorModal&&React.createElement('div',{className:'modal-overlay',onClick:()=>setShowVendorModal(false)},
+    showVendorModal&&React.createElement('div',{className:'modal-overlay',style:showInvModal?{zIndex:1100}:undefined,onClick:()=>{vendorForBill.current=false;setShowVendorModal(false);}},
       React.createElement('div',{className:'modal',style:{width:620},onClick:e=>e.stopPropagation()},
         React.createElement('div',{className:'modal-title'},editVendor?'Edit Vendor — '+vForm.name:'Add New Vendor'),
         React.createElement('div',{className:'form-row cols2'},
@@ -2112,7 +2115,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
           )
         ),
         React.createElement('div',{className:'modal-actions'},
-          React.createElement('button',{className:'btn btn-ghost',onClick:()=>setShowVendorModal(false)},'Cancel'),
+          React.createElement('button',{className:'btn btn-ghost',onClick:()=>{vendorForBill.current=false;setShowVendorModal(false);}},'Cancel'),
           React.createElement('button',{className:'btn btn-primary',onClick:saveVendor},editVendor?'💾 Save Changes':'✓ Add Vendor')
         )
       )
@@ -2162,6 +2165,8 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
             React.createElement('label',null,'Vendor *'),
             React.createElement('select',{className:'form-control',value:invForm.vendorId,onChange:e=>{
               const vid=e.target.value;
+              // “+ Add New Vendor” opens the full Add Vendor window; the saved vendor comes back onto this bill.
+              if(vid==='__new__'){setVForm(BLANK_V);setEditVendor(null);vendorForBill.current=true;setShowVendorModal(true);return;}
               const v=vendors.find(x=>x.id===vid);
               setInvForm(f=>({...f,vendorId:vid,category:f.category?f.category:(v?v.cat:'')}));
             }},

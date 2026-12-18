@@ -1676,6 +1676,8 @@ function buildTallyMastersXml(vendors,categories,gstTypesUsed,bankLedgerName,ven
   }
   if(bankLedgerName)msgs.push('<LEDGER NAME="'+escapeTallyXml(bankLedgerName)+'" ACTION="Create"><PARENT>Bank Accounts</PARENT></LEDGER>');
   (extraLedgers||[]).forEach(l=>msgs.push('<LEDGER NAME="'+escapeTallyXml(l.name)+'" ACTION="Create"><PARENT>'+escapeTallyXml(l.parent)+'</PARENT></LEDGER>'));
+  // New groups added in SalonOS (js/83) go first, so the ledgers under them can be created.
+  if(typeof accTallyGroupXml==='function')msgs.unshift(...accTallyGroupXml(vendors.map(v=>typeof accTallyVendorParent==='function'?accTallyVendorParent(v):'').concat(categories.map(c=>tallyGroupForCategory(c)))));
   const tallyMsg='<TALLYMESSAGE xmlns:UDF="TallyUDF">'+msgs.join('')+'</TALLYMESSAGE>';
   return tallyEnvelope('All Masters',tallyMsg);
 }

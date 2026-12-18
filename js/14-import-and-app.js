@@ -1427,140 +1427,129 @@ if('serviceWorker' in navigator){
   });
 }
 
-// ── Table Scroll Arrows ─────────────────────────────────────────────────────────────────────
-// Auto-applies to every .table-wrap in the app (59+ tables across every sheet), current and
-// future, without touching any of their individual render call sites. Deliberately lives outside
-// React's own DOM tree — appended once to document.body — so a table's own re-renders (typing
-// into a cell, a toast firing, a row being added) can never wipe these two buttons out the way
-// children manually injected inside a React-managed node would be.
+// ── Table side-scroll control ───────────────────────────────────────────────────────────────
+// One control for every wide table in the app (current and future), kept outside React's DOM
+// (appended once to document.body) so a table's re-renders can never wipe it.
+// A small bar sits just UNDER the table (or at the bottom of the screen when the table runs past
+// it), so it never covers a heading or a figure:   ‹  [====      ]  Columns 4–9 of 22  ›
+//  · ‹ / › move exactly one column; the new column lines up right after any frozen columns.
+//  · Hold ‹ / › to keep moving; click or drag the track to jump anywhere.
+//  · Trackpad swipes and Shift + mouse wheel keep working as usual.
+// Buttons never vanish at the ends — they grey out, so the bar doesn't jump while you click.
+// Which table: one inside an open pop-up first; else the table under the mouse; else the one
+// already being used (kept while still on screen); else the one with most of itself on screen.
 (function(){
   function init(){
-    const mkBtn=(dir,label)=>{
-      const b=document.createElement('button');
-      b.type='button';b.className='table-scroll-arrow table-scroll-arrow-'+(dir<0?'left':'right');
-      b.setAttribute('aria-label',label);b.textContent=dir<0?'‹':'›';
-      document.body.appendChild(b);
-      return b;
-    };
-    const leftBtn=mkBtn(-1,'Scroll table left');
-    const rightBtn=mkBtn(1,'Scroll table right');
-    let activeWrap=null;
+    const bar=document.createElement('div');bar.className='tscroll-bar';bar.setAttribute('role','group');bar.setAttribute('aria-label','Scroll table sideways');
+    bar.innerHTML='<button type="button" class="tscroll-btn" data-d="-1" aria-label="Previous column">‹</button>'
+      +'<div class="tscroll-track" title="Click or drag to move across the table"><div class="tscroll-thumb"></div></div>'
+      +'<span class="tscroll-label"></span>'
+      +'<button type="button" class="tscroll-btn" data-d="1" aria-label="Next column">›</button>';
+    document.body.appendChild(bar);
+    const [prevBtn,nextBtn]=bar.querySelectorAll('.tscroll-btn');const track=bar.querySelector('.tscroll-track');const thumb=bar.querySelector('.tscroll-thumb');const label=bar.querySelector('.tscroll-label');
 
-    const isScrollable=(el)=>!!el&&el.scrollWidth>el.clientWidth+2;
-
-    // Finds the nearest horizontally-scrollable ancestor of a <table> by ACTUAL computed
-    // overflow-x behavior, not by a specific className — some tables in this app sit inside a
-    // div with className:'table-wrap', others inside a div with an inline
-    // style:{overflowX:'auto'} instead (~24 of them, including Salary Working, the one from the
-    // original screenshot this feature was requested for). Walking up from every <table> and
-    // checking getComputedStyle catches both patterns, and any future one, without needing to
-    // know which convention a given screen happens to use.
+    const isScrollable=el=>!!el&&el.scrollWidth>el.clientWidth+2;
     function scrollableAncestorOf(table){
       let el=table.parentElement,hops=0;
-      while(el&&hops<8){
-        const cs=getComputedStyle(el);
-        if((cs.overflowX==='auto'||cs.overflowX==='scroll')&&isScrollable(el))return el;
-        el=el.parentElement;hops++;
-      }
+      while(el&&hops<10&&el!==document.body){const cs=getComputedStyle(el);if((cs.overflowX==='auto'||cs.overflowX==='scroll')&&isScrollable(el))return el;el=el.parentElement;hops++;}
       return null;
     }
-
-    // The table under the mouse wins (several tables can be on screen at once); otherwise the one
-    // with the most vertical space on-screen right now.
-    let pointerWrap=null;
-    document.addEventListener('mousemove',e=>{
-      const t=e.target&&e.target.closest&&e.target.closest('table');
-      if(t){const w=scrollableAncestorOf(t);if(w)pointerWrap=w;}
-    },{passive:true});
     const visibleHeight=w=>{const r=w.getBoundingClientRect();return Math.min(r.bottom,window.innerHeight)-Math.max(r.top,0);};
+    const usable=w=>w&&document.body.contains(w)&&isScrollable(w)&&w.getBoundingClientRect().width>0&&visibleHeight(w)>30;
+
+    let pointerWrap=null,activeWrap=null;
+    document.addEventListener('mousemove',e=>{if(bar.contains(e.target))return;const t=e.target&&e.target.closest&&e.target.closest('table');if(t){const w=scrollableAncestorOf(t);if(w)pointerWrap=w;}},{passive:true});
     function pickActiveWrap(){
-      if(pointerWrap&&document.body.contains(pointerWrap)&&isScrollable(pointerWrap)&&visibleHeight(pointerWrap)>24)return pointerWrap;
-      const tables=document.querySelectorAll('table');
-      let best=null,bestVisible=0;
-      tables.forEach(t=>{
-        const w=scrollableAncestorOf(t);
-        if(!w)return;
-        const visible=visibleHeight(w);
-        if(visible>bestVisible&&w.getBoundingClientRect().width>0){bestVisible=visible;best=w;}
-      });
-      return bestVisible>24?best:null;
+      const modals=[...document.querySelectorAll('.modal-overlay')];
+      const scope=modals.length?modals[modals.length-1]:document;
+      const inScope=w=>scope===document||scope.contains(w);
+      if(usable(pointerWrap)&&inScope(pointerWrap))return pointerWrap;
+      if(usable(activeWrap)&&inScope(activeWrap))return activeWrap;
+      let best=null,bestV=0;
+      scope.querySelectorAll('table').forEach(t=>{const w=scrollableAncestorOf(t);if(!w||!usable(w))return;const v=visibleHeight(w);if(v>bestV){bestV=v;best=w;}});
+      return best;
     }
 
-    function hide(){leftBtn.classList.remove('visible');rightBtn.classList.remove('visible');}
+    // Frozen = sticky with a left offset (cells only sticky to the top don't count).
+    const frozen=c=>{const cs=getComputedStyle(c);return cs.position==='sticky'&&cs.left!=='auto';};
+    // The row that shows the real columns: the header row with the most cells (two-row headings
+    // with merged group cells have fewer), or the first body row when there is no header.
+    function colRow(w){
+      const table=w.querySelector('table');if(!table)return null;
+      const rows=[...table.querySelectorAll('thead tr')].filter(r=>r.children.length);
+      const body=table.querySelector('tbody tr');
+      let best=null;rows.forEach(r=>{if(!best||r.children.length>best.children.length)best=r;});
+      if(body&&(!best||body.children.length>best.children.length))best=body;
+      return best;
+    }
+    function layout(w){
+      const row=colRow(w);if(!row)return{sw:0,starts:[],ends:[]};
+      const wr=w.getBoundingClientRect();const base=wr.left+(w.clientLeft||0)-w.scrollLeft;
+      let sw=0;const starts=[],ends=[];let inFrozen=true;
+      for(const c of row.children){const r=c.getBoundingClientRect();if(r.width<1)continue;
+        if(inFrozen&&frozen(c)){sw=Math.max(sw,r.right-(wr.left+(w.clientLeft||0)));continue;}
+        inFrozen=false;starts.push(Math.round(r.left-base));ends.push(Math.round(r.right-base));}
+      return{sw:Math.min(Math.max(0,sw),w.clientWidth*0.6),starts,ends};
+    }
 
-    // A column frozen on the left (sticky with a left offset) — header cells that are only sticky
-    // to the top (so the heading stays visible while scrolling down) don't count.
-    const frozenLeft=c=>{const cs=getComputedStyle(c);return cs.position==='sticky'&&cs.left!=='auto';};
-    // Width of the frozen (sticky) columns on the left, so a step never hides a column under them.
-    function stickyWidth(wrap){
-      const row=wrap.querySelector('thead tr')||wrap.querySelector('tr');
-      if(!row)return 0;
-      let w=0;
-      for(const c of row.children){if(frozenLeft(c))w+=c.getBoundingClientRect().width;else break;}
-      return Math.min(w,wrap.clientWidth*0.6);
+    // Where the table is heading (clicks during a smooth scroll count from its destination).
+    let pendW=null,pendL=null,pendT=null;
+    const cur=w=>(pendW===w&&pendL!=null)?pendL:w.scrollLeft;
+    function go(w,left,smooth){
+      const max=w.scrollWidth-w.clientWidth;left=Math.max(0,Math.min(Math.round(left),max));
+      pendW=w;pendL=left;clearTimeout(pendT);pendT=setTimeout(()=>{pendW=null;pendL=null;schedule();},smooth?600:80);
+      w.scrollTo({left,behavior:smooth?'smooth':'auto'});schedule();
     }
-    // Column start positions (in the table's own scroll coordinates), from the header row.
-    function columnStarts(wrap){
-      const row=wrap.querySelector('thead tr')||wrap.querySelector('tr');
-      if(!row)return[];
-      const base=wrap.getBoundingClientRect().left-wrap.scrollLeft;
-      return[...row.children].filter(c=>!frozenLeft(c)).map(c=>Math.round(c.getBoundingClientRect().left-base));
-    }
-    // One column at a time: the next / previous column lines up just right of the frozen columns.
-    // Clicks made while the previous smooth scroll is still moving count from where THAT scroll is
-    // heading, not from the half-way position — otherwise quick clicks got lost or even stepped
-    // back. The pending target is forgotten shortly after the last click.
-    let pendingWrap=null,pendingLeft=null,pendingTimer=null;
-    function step(dir){
+    function step(dir,smooth){
       const w=activeWrap;if(!w)return;
-      const from=(pendingWrap===w&&pendingLeft!=null)?pendingLeft:w.scrollLeft;
-      const sw=stickyWidth(w),starts=columnStarts(w),edge=from+sw;
-      const max=w.scrollWidth-w.clientWidth;
-      let target=null;
-      if(dir>0){const next=starts.find(x=>x>edge+4);target=next!=null?next-sw:from+w.clientWidth*0.6;}
-      else{const prev=starts.filter(x=>x<edge-4).pop();target=prev!=null?prev-sw:0;}
-      target=Math.max(0,Math.min(target,max));
-      pendingWrap=w;pendingLeft=target;
-      clearTimeout(pendingTimer);pendingTimer=setTimeout(()=>{pendingWrap=null;pendingLeft=null;},700);
-      w.scrollTo({left:target,behavior:'smooth'});
+      const from=cur(w),{sw,starts}=layout(w),edge=from+sw;
+      let target;
+      if(dir>0){const next=starts.find(x=>x>edge+3);target=next!=null?next-sw:from+(w.clientWidth-sw)*0.5;}
+      else{const prev=starts.filter(x=>x<edge-3).pop();target=prev!=null?prev-sw:0;}
+      go(w,target,smooth);
     }
 
+    // Hold to repeat.
+    let holdT=null,holdI=null;
+    const stopHold=()=>{clearTimeout(holdT);clearInterval(holdI);holdT=holdI=null;};
+    [prevBtn,nextBtn].forEach(b=>{
+      const d=Number(b.dataset.d);
+      b.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.preventDefault();step(d,true);stopHold();holdT=setTimeout(()=>{holdI=setInterval(()=>step(d,false),170);},420);});
+      ['pointerup','pointerleave','pointercancel','blur'].forEach(ev=>b.addEventListener(ev,stopHold));
+      b.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();step(d,true);}});
+    });
+    // Track: click / drag to jump.
+    let dragging=false;
+    const jumpTo=clientX=>{const w=activeWrap;if(!w)return;const r=track.getBoundingClientRect();const tw=Math.max(8,thumb.offsetWidth);
+      const p=Math.max(0,Math.min(1,(clientX-r.left-tw/2)/Math.max(1,r.width-tw)));go(w,p*(w.scrollWidth-w.clientWidth),false);};
+    track.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.preventDefault();dragging=true;try{track.setPointerCapture(e.pointerId);}catch(x){}jumpTo(e.clientX);});
+    track.addEventListener('pointermove',e=>{if(dragging)jumpTo(e.clientX);});
+    ['pointerup','pointercancel'].forEach(ev=>track.addEventListener(ev,()=>{dragging=false;}));
+    function hide(){bar.classList.remove('visible');}
     function position(){
       activeWrap=pickActiveWrap();
       if(!activeWrap){hide();return;}
-      const r=activeWrap.getBoundingClientRect();
-      // Middle of the part of the table that is actually on screen (a long table's arrows used to sit
-      // beside its first rows, far from where the person is reading).
-      // Kept at the middle of the SCREEN while the table covers it, so it doesn't slide around as the
-      // page scrolls or content above the table grows; only near a table's top / bottom edge does it move.
-      const top=Math.max(r.top,64),bottom=Math.min(r.bottom,window.innerHeight-8);
-      const screenMid=Math.round(window.innerHeight/2);
-      const midY=bottom>top?Math.round(Math.min(Math.max(screenMid,top+20),bottom-20)):Math.max(24,Math.min(window.innerHeight-24,Math.round(r.top+r.height/2)));
-      const sw=stickyWidth(activeWrap);
-      const put=(b,y,x)=>{const oy=parseFloat(b.style.top)||0,ox=parseFloat(b.style.left)||0;if(Math.abs(oy-y)>3||Math.abs(ox-x)>3){b.style.top=y+'px';b.style.left=x+'px';}};
-      put(leftBtn,midY,Math.round(r.left+sw+6));
-      put(rightBtn,midY,Math.round(r.right-40));
-      const cur=(pendingWrap===activeWrap&&pendingLeft!=null)?pendingLeft:activeWrap.scrollLeft;
-      const atStart=cur<=2;
-      const atEnd=cur>=activeWrap.scrollWidth-activeWrap.clientWidth-2;
-      leftBtn.classList.toggle('visible',!atStart);
-      rightBtn.classList.toggle('visible',!atEnd);
+      const w=activeWrap,r=w.getBoundingClientRect(),max=w.scrollWidth-w.clientWidth,c=cur(w);
+      // State
+      prevBtn.disabled=c<=2;nextBtn.disabled=c>=max-2;
+      const tr=track.getBoundingClientRect().width||90;const tw=Math.max(14,Math.round(tr*w.clientWidth/w.scrollWidth));
+      thumb.style.width=tw+'px';thumb.style.transform='translateX('+Math.round((tr-tw)*(max?c/max:0))+'px)';
+      const {sw,starts,ends}=layout(w);
+      if(starts.length){const L0=c+sw,R0=c+w.clientWidth;let a=starts.findIndex((s,i)=>ends[i]>L0+4);let b=-1;ends.forEach((e,i)=>{if(starts[i]<R0-4)b=i;});
+        if(a<0)a=0;if(b<a)b=a;label.textContent='Columns '+(a+1)+'–'+(b+1)+' of '+starts.length;}else label.textContent='';
+      // Place: just under the table when its bottom is on screen, else at the bottom of the screen.
+      const bh=bar.offsetHeight||36,bw=bar.offsetWidth||260;
+      const left=Math.max(r.left,0),right=Math.min(r.right,window.innerWidth);
+      let x=Math.round((left+right)/2-bw/2);x=Math.max(8,Math.min(x,window.innerWidth-bw-8));
+      let y=r.bottom+6;if(y+bh>window.innerHeight-8)y=window.innerHeight-bh-10;if(y<r.top+40)y=Math.min(window.innerHeight-bh-10,Math.max(r.top+40,8));
+      if(Math.abs((parseFloat(bar.style.left)||0)-x)>2)bar.style.left=x+'px';
+      if(Math.abs((parseFloat(bar.style.top)||0)-y)>2)bar.style.top=y+'px';
+      bar.classList.add('visible');
     }
-
-    leftBtn.addEventListener('click',()=>step(-1));
-    rightBtn.addEventListener('click',()=>step(1));
-
-    let raf=null;
-    const schedule=()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=null;position();});};
-
-    window.addEventListener('scroll',schedule,true); // capture:true so a table-wrap's own internal scroll (which doesn't bubble) still triggers a reposition
-    window.addEventListener('resize',schedule);
-    // Safety net for layout changes that don't fire a scroll/resize event at all — a tab switch,
-    // a row being added/removed, a modal opening. Cheap (a handful of getBoundingClientRect calls
-    // at most), so a light interval is simpler and more reliable here than trying to hook every
-    // possible React state change that could resize a table.
-    setInterval(schedule,600);
-    schedule();
+    let raf=null;const schedule=()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=null;position();});};
+    window.addEventListener('scroll',schedule,true);window.addEventListener('resize',schedule);
+    setInterval(schedule,500);schedule();
+    window.__tscroll={step,get wrap(){return activeWrap;},bar};
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);
   else init();

@@ -517,15 +517,18 @@ tbody tr:nth-child(n+11){animation-delay:0.16s}
    the viewport; each arrow fades out at the scroll extreme it points toward, and the whole pair
    disappears once a table isn't wide enough to need scrolling in the first place. See the script
    right before </body> for the logic. */
-.table-scroll-arrow{position:fixed;z-index:50;width:30px;height:30px;border-radius:50%;border:1px solid var(--border2);
-  background:var(--bg2);color:var(--text);display:flex;align-items:center;justify-content:center;font-size:15px;line-height:1;
-  cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,0.4),0 0 0 1px rgba(255,255,255,0.03) inset;
-  opacity:0;pointer-events:none;transform:translateY(-50%) scale(0.9);
-  transition:opacity 160ms ease-out,transform 160ms cubic-bezier(.34,1.56,.64,1),background-color 150ms,color 150ms}
-.table-scroll-arrow.visible{opacity:0.94;pointer-events:auto;transform:translateY(-50%) scale(1)}
-.table-scroll-arrow:hover{background:var(--accent-fill,var(--accent));color:#fff;border-color:var(--accent-fill,var(--accent))}
-.table-scroll-arrow:active{transform:translateY(-50%) scale(0.9)}
-@media(prefers-reduced-motion:reduce){.table-scroll-arrow{transition:opacity 1ms}}
+.tscroll-bar{position:fixed;z-index:60;display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:22px;border:1px solid var(--border2);
+  background:var(--bg2);color:var(--text);box-shadow:0 4px 16px rgba(0,0,0,0.18);opacity:0;pointer-events:none;transition:opacity 140ms ease-out;user-select:none;-webkit-user-select:none;touch-action:none}
+.tscroll-bar.visible{opacity:1;pointer-events:auto}
+.tscroll-btn{width:34px;height:28px;border-radius:14px;border:1px solid var(--border);background:var(--bg3);color:var(--text);font-size:18px;line-height:1;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0 0 2px}
+.tscroll-btn:hover:not(:disabled){background:var(--accent-fill,var(--accent));color:#fff;border-color:var(--accent-fill,var(--accent))}
+.tscroll-btn:active:not(:disabled){transform:scale(0.94)}
+.tscroll-btn:disabled{opacity:0.35;cursor:default}
+.tscroll-track{position:relative;width:96px;height:8px;border-radius:4px;background:var(--bg3);border:1px solid var(--border);cursor:pointer;overflow:hidden}
+.tscroll-thumb{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--accent-fill,var(--accent))}
+.tscroll-label{font-size:11.5px;color:var(--text2);white-space:nowrap;min-width:110px;text-align:center}
+@media(max-width:600px){.tscroll-label{display:none}.tscroll-track{width:70px}}
+@media print{.tscroll-bar{display:none!important}}
 .toast-container{position:fixed;top:20px;right:20px;z-index:9999;display:flex;flex-direction:column;gap:8px;pointer-events:none}
 .toast{background:var(--bg2);border:1px solid var(--border2);border-radius:var(--r2);padding:12px 16px;min-width:240px;max-width:360px;display:flex;align-items:center;gap:10px;box-shadow:0 4px 20px rgba(0,0,0,0.4);animation:toastIn 0.25s ease-out;pointer-events:all;font-size:13px}
 .toast.success{border-left:3px solid var(--green);color:var(--text)}
@@ -1084,13 +1087,13 @@ table.fgrid tr.fgrid-filters input::placeholder{color:transparent}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" crossorigin="anonymous" type="text/x-lazy" data-lazy="xlsx"></script>
 <!-- App code, split by area (js/). Load order matters; ?v= is each file's content fingerprint (set by tools/bump-version.ps1), so a release only re-downloads the files that changed. -->
 <script src="js/01-foundation.js?v=5e8df268ae"></script>
-<script src="js/02-shared.js?v=f8abf84ab6"></script>
+<script src="js/02-shared.js?v=95b19844ae"></script>
 <script src="js/03-admin.js?v=347d8de361"></script>
 <script src="js/04-outlet-staff.js?v=cb9e50fda2"></script>
 <script src="js/05-daily-sales.js?v=7e41f5c2bf"></script>
 <script src="js/06-attendance-salary.js?v=7e4c88a0f1"></script>
 <script src="js/07-incentives.js?v=66f0d6c6b3"></script>
-<script src="js/08-advances-vendors.js?v=aafe30c2b9"></script>
+<script src="js/08-advances-vendors.js?v=ed7a59baed"></script>
 <script src="js/09-registers-statutory.js?v=fc1aa94bbc"></script>
 <script src="js/10-collections-bank.js?v=654c2cd4e0"></script>
 <script src="js/11-expenses-reports.js?v=a20cd8bc6b"></script>
@@ -1166,9 +1169,9 @@ table.fgrid tr.fgrid-filters input::placeholder{color:transparent}
 <script src="js/80-bank-tally-send.js?v=953c450010"></script>
 <script src="js/81-dse-smart.js?v=7afd6b5cd8"></script>
 <script src="js/82-money-checks.js?v=1fbc997c95"></script>
-<script src="js/83-ledger-groups.js?v=d106b158ba"></script>
+<script src="js/83-ledger-groups.js?v=7ef35a6b54"></script>
 <script src="js/60-final-freeze.js?v=86ed33eca2"></script>
-<script src="js/14-import-and-app.js?v=68268c496d"></script>
+<script src="js/14-import-and-app.js?v=742f827c44"></script>
 <script>
 // ── Phone card view for list tables — marks read-only list tables (one record per row) so the
 // CSS above can show each row as a labelled card on phones. Editable grids (text/number inputs or
