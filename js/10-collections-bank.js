@@ -3910,6 +3910,21 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
     if(m.bucket!=='sure'&&!confirm('Check this match before you confirm it:\n\n'+s.label+(s.why?'\n'+s.why:'')+'\n\nConfirm?'))return;
     setRcBusy(r.id);let e='';try{e=rcApply(salonId,m.it,s);}catch(x){e=(x&&x.message)||String(x);}setRcBusy(null);
     if(e){if(_addToast)_addToast(e,'warning',5000);return;}setRows(bankRowsFor(salonId));setVendorInvoices(loadVendorInvoices(salonId));setRcTick(k=>k+1);if(_addToast)_addToast('Mapped · '+s.label,'success',3000);};
+  // ✓ Confirm all Sure — the same as Reconcile's "OK all Sure", across every month (duplicates and signed-off months left out).
+  const sureList=rcMap?Object.values(rcMap.by).filter(m=>m.bucket==='sure'&&m.it.s&&!m.it.dup&&!(typeof rcLocked==='function'&&rcLocked(salonId,rcMonthKey(m.it.x.date)))).map(m=>m.it):[];
+  const confirmAllSure=()=>{const L=sureList;if(!L.length||rcBusy)return;
+    const byKind={};L.forEach(it=>{const k=String(it.s.label||'').split(/[ ·→]/)[0]||'Other';byKind[k]=(byKind[k]||0)+1;});
+    if(!window.confirm('Confirm '+L.length+' “Sure” match'+(L.length===1?'':'es')+'?\n\n'+Object.entries(byKind).map(([k,n])=>'• '+k+': '+n).join('\n')+'\n\nPossible duplicates and signed-off months are left out. Each one can be undone in To map / reconcile → ↶ Recent changes.'))return;
+    setRcBusy('all');let n=0;const errs=[];L.forEach(it=>{let e='';try{e=rcApply(salonId,it,it.s);}catch(x){e=(x&&x.message)||String(x);}if(e)errs.push((it.x.date||'')+' '+money(it.x.debit||it.x.credit)+': '+e);else n++;});setRcBusy(null);
+    setRows(bankRowsFor(salonId));setVendorInvoices(loadVendorInvoices(salonId));setRcTick(k=>k+1);
+    if(_addToast)_addToast(n+' line'+(n===1?'':'s')+' confirmed'+(errs.length?' · '+errs.length+' skipped':''),errs.length?'warning':'success',4000);if(errs.length)window.alert('Not applied:\n\n'+errs.slice(0,12).join('\n'));};
+  // Month status strip: lines, % mapped, balance breaks, signed off / locked — click to show that month.
+  const monthStatus=(()=>{if(typeof rcMonthKey!=='function')return[];const g={};rows.forEach(r=>{if(!r||!(Number(r.debit)>0||Number(r.credit)>0))return;const ym=rcMonthKey(r.transactionDate);if(!ym)return;(g[ym]=g[ym]||[]).push(r);});
+    const todo={},sure={};if(rcMap)Object.values(rcMap.by).forEach(m=>{const ym=rcMonthKey(m.it.x.date);todo[ym]=(todo[ym]||0)+1;if(m.bucket==='sure')sure[ym]=(sure[ym]||0)+1;});
+    return Object.keys(g).sort().slice(-12).map(ym=>{const L=g[ym];const y=Number(ym.slice(0,4)),m0=Number(ym.slice(5,7))-1;
+      let breaks=0;try{breaks=typeof rcBalanceBreaks==='function'?rcBalanceBreaks(L).length:0;}catch(e){}
+      const signed=typeof rcSignedOff==='function'?rcSignedOff(salonId,ym):null;const locked=!!(typeof monthLockRecordFor==='function'&&(monthLockRecordFor(salonId,y,m0)||{}).locked);
+      const left=todo[ym]||0;return{ym,label:RPT_MONTHS[m0].slice(0,3)+' '+String(y).slice(2),n:L.length,left,sure:sure[ym]||0,pct:L.length?Math.floor((L.length-left)/L.length*100):100,breaks,signed,locked};});})();
   const refreshVendorInvoices=()=>setVendorInvoices(loadVendorInvoices(salonId));
   const openLinkModal=(row)=>{
     const freshInvoices=loadVendorInvoices(salonId);
@@ -4511,7 +4526,17 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
     view==='lines'&&React.createElement('div',{className:'card',style:{marginBottom:16,display:'flex',alignItems:'center',gap:12,flexWrap:'wrap',padding:'10px 14px'}},
       React.createElement('span',{style:{fontSize:12.5,color:'var(--text2)'}},rows.length?rows.length+' bank lines':'No bank lines yet.'),
       onNavTab&&React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>onNavTab('bank-upload')},'⬆ Upload a statement'),
-      message&&React.createElement('span',{style:{fontSize:12,color:message.startsWith('Import failed')?'var(--red)':'var(--green)',flex:'1 1 300px'}},message)),
+      React.createElement('button',{type:'button',className:'btn btn-primary btn-sm',style:{marginLeft:'auto'},disabled:!sureList.length||rcBusy!=null,onClick:confirmAllSure,title:'Confirms every “Sure” suggestion in the Suggested match column (possible duplicates and signed-off months are left out)'},rcBusy==='all'?'Confirming…':'✓ Confirm all Sure ('+sureList.length+')'),
+      message&&React.createElement('span',{style:{fontSize:12,color:message.startsWith('Import failed')?'var(--red)':'var(--green)',flex:'1 1 100%'}},message),
+      monthStatus.length>0&&React.createElement('div',{className:'bsm-months',role:'list','aria-label':'Month status'},
+        monthStatus.map(ms=>{const on=bsBox.transactionDate===ms.ym;const ok=ms.left===0&&ms.breaks===0;
+          return React.createElement('button',{key:ms.ym,type:'button',role:'listitem',className:'bsm-month'+(on?' on':'')+(ok?' ok':''),
+            title:ms.n+' lines · '+ms.left+' to map'+(ms.sure?' ('+ms.sure+' Sure)':'')+' · '+ms.breaks+' balance break'+(ms.breaks===1?'':'s')+(ms.signed?' · signed off by '+(ms.signed.by||''):'')+(ms.locked?' · month locked':'')+' — click to show this month',
+            onClick:()=>{setBsBox(p=>({...p,transactionDate:on?'':ms.ym}));if(typeof setBsPage==='function')setBsPage(0);}},
+            React.createElement('div',{className:'bsm-mh'},React.createElement('b',null,ms.label),ms.signed&&React.createElement('span',{title:'Signed off in Reconcile'},'✍'),ms.locked&&React.createElement('span',{title:'Month locked'},'🔒')),
+            React.createElement('div',{className:'bsm-bar'},React.createElement('i',{style:{width:ms.pct+'%'}})),
+            React.createElement('div',{className:'bsm-ml'},ms.pct+'% · '+ms.n+' lines'),
+            React.createElement('div',{className:'bsm-ml'},ms.left?React.createElement('span',{style:{color:'#b45309'}},ms.left+' to map'+(ms.sure?' · '+ms.sure+' Sure':'')):'✓ all mapped',ms.breaks?React.createElement('span',{style:{color:'var(--red)'}},' · ⚖ '+ms.breaks):null));}))),
     // Bank → Upload tab (view 'upload') — and the old single screen (no view) — show the upload cards.
     view!=='lines'&&React.createElement(React.Fragment,null,
     React.createElement('div',{className:'card',style:{marginBottom:16,background:'rgba(74,158,255,0.06)',border:'1px solid rgba(74,158,255,0.25)'}},
