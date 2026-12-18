@@ -985,8 +985,12 @@ body.light kbd{background:#fff}
 .intake-match.new{border-left-color:var(--orange)}
 .rawbox{max-height:220px;overflow:auto;background:var(--bg3);border:1px solid var(--border);border-radius:var(--r);padding:12px;font-size:11px;line-height:1.55;color:var(--text2);white-space:pre-wrap;margin-top:10px}
 /* Bank Statement lines (js/10) — same look as the vendor grid; sticky cells keep their own colours */
-table.bsgrid{border-collapse:collapse;--bs-h1:44px}
-table.bsgrid th,table.bsgrid td{border:1px solid var(--border)}
+/* separate borders: with collapsed borders Chrome lets scrolled content show at the edge of frozen cells */
+table.bsgrid{border-collapse:separate;border-spacing:0;--bs-h1:44px}
+table.bsgrid th,table.bsgrid td{border:0;border-right:1px solid var(--border);border-bottom:1px solid var(--border)}
+/* frozen tick-box column exactly 40px, the frozen date column pinned right after it (was 32px: it slid over the tick boxes) */
+table.bsgrid tr>:first-child{width:40px;min-width:40px;max-width:40px;box-sizing:border-box;padding-left:0!important;padding-right:0!important;text-align:center}
+table.bsgrid tr>:nth-child(2){left:40px!important}
 table.bsgrid thead th{text-transform:none;letter-spacing:0;font-weight:700;color:var(--text);font-size:13px}
 table.bsgrid tr.fgrid-filters th{padding:5px 6px}
 table.bsgrid tr.fgrid-filters input{width:100%;min-width:70px;box-sizing:border-box;height:26px;padding:0 6px;font-size:12px;font-family:var(--font);background:var(--bg);color:var(--text);border:1px solid var(--border2);border-radius:4px;outline:none}
