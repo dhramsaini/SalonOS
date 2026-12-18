@@ -53,7 +53,8 @@ const ACC_ALL_GROUPS={
     ['Income & Expenses',['Sales Accounts','Purchases','Direct Incomes','Direct Expenses','Indirect Incomes','Indirect Expenses']]]};
 const ACC_SOFT_NAMES=Object.keys(ACC_SOFTWARE);
 function accDef(name){const d=ACC_SOFTWARE[name];return d&&d.same?ACC_SOFTWARE[d.same]:d||null;}
-function accSoftOf(sid){try{return String((outletSettings(sid)||{}).accSoftware||'');}catch(e){return'';}}
+// No software chosen (or None) → Tally groups are used, so every outlet asks for a ledger group.
+function accSoftOf(sid){let s='';try{s=String((outletSettings(sid)||{}).accSoftware||'');}catch(e){}return s&&s!=='None'&&ACC_SOFTWARE[s]?s:'Tally Prime';}
 function accSoftLabel(sid){const s=accSoftOf(sid);if(s==='Other'){const o=String((outletSettings(sid)||{}).accSoftwareOther||'').trim();return o||'your accounting software';}return s;}
 function accActive(sid){const s=accSoftOf(sid);return!!s&&s!=='None'&&!!accDef(s);}
 // Which role a bill category belongs to.
@@ -84,7 +85,7 @@ function AccSoftwareField({form,setForm}){
       s==='Other'?h('div',{className:'form-group',style:{marginBottom:0}},h('label',null,'Software name'),
         h('input',{className:'form-control',value:form.accSoftwareOther||'',placeholder:'e.g. Vyapar, Miracle',onChange:e=>setForm(f=>({...f,accSoftwareOther:e.target.value}))})):null),
     h('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:5}},d?'Vendors and bills will ask for a ledger group using '+(s==='Other'?'your software':s)+'’s names — e.g. vendors under “'+d.payable+'”, rent under “'+d.indirect+'”, cosmetics under “'+d.purchase+'”.'
-      :s==='None'?'No ledger group will be asked.':'Choose it so vendors and bills can be grouped the way your accountant’s books are.'));
+      :'Not chosen — vendors and bills use Tally’s ledger groups (Sundry Creditors, Indirect Expenses, Purchase Accounts …).'));
 }
 
 // ── Vendor and bill forms: the ledger group ──
