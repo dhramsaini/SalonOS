@@ -3510,16 +3510,25 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
       // — a bank statement export re-covering an overlapping date range is the normal case this
       // guards against, e.g. downloading "this month so far" every few days). Replace mode keeps
       // the original one-shot behavior of wiping the table and starting over.
-      if((importMode==='append'||(opts&&opts.append))&&rows.length){
-        const dedupeKey=(r)=>[r.transactionDate,r.description,r.debit,r.credit,r.closingBalance].join('|');
-        const existingKeys=new Set((mbA?mbRowsOf(salonId,rows,mbA):rows).map(dedupeKey)); // same account only
-        const freshOnes=imported.filter(r=>!existingKeys.has(dedupeKey(r)));
+      // Duplicate guard (js/78): lines already in the statement are never added again, in either mode.
+      let goAppend=importMode==='append'||(opts&&opts.append);const pool=mbA?mbRowsOf(salonId,rows,mbA):rows; // same account only
+      const G=typeof bankDupGuard==='function'?bankDupGuard(salonId,pool,imported):null;
+      const logUpload=(added)=>{try{if(G)bankUploadLogAdd(salonId,{sig:G.sig,name:file&&file.name||'',at:new Date().toISOString(),by:(currentSessionUser()||{}).name||'',lines:imported.length,added,mode:goAppend?'append':'fresh'});}catch(e){}};
+      if(G&&G.otherOutlet&&!window.confirm('⚠ Wrong outlet?\n\n'+G.otherOutlet.hits+' of '+G.otherOutlet.of+' lines in '+(file&&file.name||'this file')+' are already in the bank statement of '+G.otherOutlet.name+'.\n\nUpload into '+((salon&&salon.name)||'this outlet')+' anyway?')){setMessage('Upload cancelled — '+G.otherOutlet.hits+' of these lines belong to '+G.otherOutlet.name+'.');return;}
+      if(G&&!goAppend&&pool.length&&G.dups.length){
+        const mapped=G.dups.length?pool.filter(r=>r&&(String(r.nature||'').trim()||r.linkedInvoice||r.vendorOverride)).length:0;
+        if(window.confirm((G.sameFile?'This same statement was already uploaded on '+new Date(G.sameFile.at).toLocaleDateString('en-GB')+(G.sameFile.name?' ('+G.sameFile.name+')':'')+'.\n\n':'')+G.dups.length+' of the '+imported.length+' lines in this file are already in the statement.\n\nOK = add only the '+G.fresh.length+' new line'+(G.fresh.length===1?'':'s')+' and keep everything already mapped (recommended)\nCancel = more choices'))goAppend=true;
+        else if(!window.confirm('Replace the whole statement with this file?\n\nThis removes all '+pool.length+' lines here'+(mapped?' — '+mapped+' of them already mapped —':'')+' and imports the file again. (↩ Undo last delete can bring them back.)\n\nOK = replace · Cancel = stop the upload')){setMessage('Upload cancelled — nothing changed.');return;}
+      }
+      if(goAppend&&rows.length){
+        const freshOnes=G?G.fresh:imported;
         const dupCount=imported.length-freshOnes.length;
         let nextId=rows.reduce((m,r)=>Math.max(m,Number(r.id)||0),0)+1;
         const withFreshIds=freshOnes.map(r=>({...r,id:nextId++}));
         autoMatchPendingRef.current=new Set(withFreshIds.map(r=>r.id));
-        setRows(prev=>[...prev,...withFreshIds]);
-        setMessage((withFreshIds.length?'Appended '+withFreshIds.length+' new transaction'+(withFreshIds.length===1?'':'s'):'No new transactions found')+' from '+file.name+formatNote
+        setRows(prev=>[...prev,...withFreshIds]);logUpload(withFreshIds.length);
+        if(G&&G.dups.length)setBsDupSkipped(G.dups);
+        setMessage((G&&G.sameFile&&!withFreshIds.length?'This statement was already uploaded on '+new Date(G.sameFile.at).toLocaleDateString('en-GB')+'. ':'')+(withFreshIds.length?'Appended '+withFreshIds.length+' new transaction'+(withFreshIds.length===1?'':'s'):'No new transactions found')+' from '+file.name+formatNote
           +(dupCount?' · '+dupCount+' row'+(dupCount===1?'':'s')+' already in the statement '+(dupCount===1?'was':'were')+' skipped as duplicate'+(dupCount===1?'':'s')+'.':'.')
           +(withFreshIds.filter(r=>r.nature).length?' · '+withFreshIds.filter(r=>r.nature).length+' auto-classified (Nature + Date as per Cradlee).':''));
       }else{
@@ -3531,6 +3540,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
         autoMatchPendingRef.current=new Set(imported.map(r=>r.id));
         setRows(imported);
         }
+        logUpload(imported.length);setBsDupSkipped(null);
         setMessage('Imported '+imported.length+' transaction'+(imported.length===1?'':'s')+' from '+file.name+formatNote+(autoClassified?' · '+autoClassified+' auto-classified (Nature + Date as per Cradlee).':'')+' Double-check a few rows below, then edit Nature and Date as per Cradlee as needed.');
       }
     }catch(err){setMessage('Import failed: '+err.message);}
@@ -3540,18 +3550,16 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
   // Skips anything already here: same bank transaction id, or same date/description/amounts/
   // balance (rows imported earlier from a file have no transaction id).
   const importFetched=(txns)=>{
-    const dedupeKey=(r)=>[r.transactionDate,r.description,r.debit,r.credit,r.closingBalance].join('|');
     const haveIds=new Set(rows.filter(r=>r.txnId).map(r=>r.txnId));
-    const haveKeys=new Set(rows.map(dedupeKey));
+    const dupLeft=typeof bankDupSplit==='function'?null:new Set(); // js/78 one-for-one match below
     let nextId=rows.reduce((m,r)=>Math.max(m,Number(r.id)||0),0)+1;
     const fresh=[];
     txns.forEach(t=>{
       const r={transactionDate:t.transactionDate,valueDate:t.valueDate,description:t.description,refNo:t.refNo,debit:Number(t.debit)||0,credit:Number(t.credit)||0,closingBalance:Number(t.closingBalance)||0,nature:'',cradleeDate:'',txnId:t.txnId||'',bankAccount:t.account||''};
-      const k=dedupeKey(r);
-      if((r.txnId&&haveIds.has(r.txnId))||haveKeys.has(k))return;
-      haveKeys.add(k);if(r.txnId)haveIds.add(r.txnId);
+      if(r.txnId&&haveIds.has(r.txnId))return;if(r.txnId)haveIds.add(r.txnId);
       fresh.push({...r,id:nextId++});
     });
+    if(typeof bankDupSplit==='function'){const keep=new Set(bankDupSplit(rows,fresh).fresh);for(let i=fresh.length-1;i>=0;i--)if(!keep.has(fresh[i]))fresh.splice(i,1);}
     const classified=applyAutoClassification(fresh);
     if(classified.length){autoMatchPendingRef.current=new Set(classified.map(r=>r.id));setRows(prev=>[...prev,...classified]);}
     return{added:classified.length,skipped:txns.length-classified.length};
@@ -3772,6 +3780,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
   const undoVendorAdvance=(r)=>{if(!confirm('Remove the advance mark from this payment?'))return;setRows(p=>p.map(x=>{if(x.id!==r.id)return x;const n={...x};delete n.vendorAdvance;return n;}));};
   // Filter boxes under the headings (type to narrow; all boxes together) — on top of the ▾ filters.
   const [bsBox,setBsBox]=useState({});
+  const [bsDupSkipped,setBsDupSkipped]=useState(null); // lines the last upload left out as already there
   // Suggested match (Reconcile's engine, js/72 rcBuild): {rowId:{it,bucket}} plus rowIds already done.
   const [rcMap,setRcMap]=useState(null);const [rcTick,setRcTick]=useState(0);const [rcBusy,setRcBusy]=useState(null);
   const matchOf=r=>{if(!rcMap)return null;const m=rcMap.by[r.id];if(m)return m;return rcMap.done.has(r.id)?{done:true}:null;};
@@ -4723,6 +4732,16 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
     ),
     ),
     // Upload tab: after a file is in, a way on to the lines.
+    bsDupSkipped&&bsDupSkipped.length>0&&React.createElement('div',{className:'card',style:{marginBottom:16,borderLeft:'3px solid #d97706'}},
+      React.createElement('div',{style:{display:'flex',alignItems:'center',gap:8,marginBottom:6}},React.createElement('b',{style:{fontSize:13}},'🛡 '+bsDupSkipped.length+' line'+(bsDupSkipped.length===1?' was':'s were')+' already in the statement and left out'),
+        React.createElement('button',{className:'btn btn-ghost btn-sm',style:{marginLeft:'auto'},onClick:()=>setBsDupSkipped(null)},'Hide')),
+      React.createElement('div',{style:{maxHeight:180,overflowY:'auto',fontSize:12}},React.createElement('table',{style:{width:'100%',borderCollapse:'collapse'}},React.createElement('tbody',null,
+        bsDupSkipped.slice(0,200).map((d,i)=>React.createElement('tr',{key:i,style:{borderTop:'1px solid var(--border)'}},
+          React.createElement('td',{style:{padding:'3px 6px',whiteSpace:'nowrap'}},d.r.transactionDate||''),
+          React.createElement('td',{style:{padding:'3px 6px'}},String(d.r.description||'').slice(0,70)),
+          React.createElement('td',{style:{padding:'3px 6px',textAlign:'right',whiteSpace:'nowrap'}},Number(d.r.debit)?'Dr '+money(d.r.debit):'Cr '+money(d.r.credit)),
+          React.createElement('td',{style:{padding:'3px 6px',color:'var(--text3)',fontSize:11}},d.why)))))),
+      React.createElement('div',{style:{fontSize:11,color:'var(--text3)',marginTop:6}},'Two identical payments on the same day are kept as two lines unless the statement already has both.')),
     view==='upload'&&rows.length>0&&onNavTab&&React.createElement('div',{className:'card',style:{marginBottom:16,display:'flex',alignItems:'center',gap:12,flexWrap:'wrap'}},
       React.createElement('span',{style:{fontSize:13}},rows.length+' bank line'+(rows.length===1?'':'s')+' imported.'),
       React.createElement('button',{className:'btn btn-primary btn-sm',onClick:()=>onNavTab('bank-statement')},'Open Bank Statement →')),
