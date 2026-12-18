@@ -1589,26 +1589,18 @@ function DailySalesSheet({salon,period,onRequestVendorPayment,user}={}){
     saveMsg&&React.createElement('div',{style:{background:'rgba(76,175,125,0.12)',border:'1px solid rgba(76,175,125,0.3)',borderRadius:'var(--r)',padding:'8px 14px',marginBottom:12,fontSize:12,color:'var(--green)'}},saveMsg),
 
     // Legend
-    React.createElement('div',{style:{display:'flex',gap:12,marginBottom:12,flexWrap:'wrap',fontSize:11,color:'var(--text3)'}},
+    // Colour key folded away (it is reference, not work) — one click opens it.
+    React.createElement('details',{style:{marginBottom:12,fontSize:11,color:'var(--text3)'}},React.createElement('summary',{style:{cursor:'pointer',fontSize:12,color:'var(--text2)'}},'ℹ What the colours in the sheet mean'),
+    React.createElement('div',{style:{display:'flex',gap:12,marginTop:8,flexWrap:'wrap'}},
       React.createElement('div',{style:{display:'flex',alignItems:'center',gap:5}},React.createElement('div',{style:{width:14,height:14,borderRadius:3,background:'rgba(47,95,224,0.25)',border:'1px solid var(--accent)'}}),React.createElement('span',null,"Today's column (editable)")),
       React.createElement('div',{style:{display:'flex',alignItems:'center',gap:5}},React.createElement('div',{style:{width:14,height:14,borderRadius:3,background:'rgba(255,107,107,0.15)',border:'1px solid rgba(255,107,107,0.4)'}}),React.createElement('span',null,'Vendor-linked (enter invoice in Vendor Sheet to clear)')),
       React.createElement('div',{style:{display:'flex',alignItems:'center',gap:5}},React.createElement('div',{style:{width:14,height:14,borderRadius:3,background:'rgba(139,127,232,0.2)',border:'1px solid var(--purple)'}}),React.createElement('span',null,'Previous Month Salary')),
       React.createElement('div',{style:{display:'flex',alignItems:'center',gap:5}},React.createElement('div',{style:{width:14,height:14,borderRadius:3,background:'rgba(78,205,196,0.2)',border:'1px solid var(--teal)'}}),React.createElement('span',null,'👤 Click to enter Employee Name + Amount')),
       React.createElement('div',{style:{display:'flex',alignItems:'center',gap:5}},React.createElement('span',null,'📎⬇'),React.createElement('span',null,"Attach that day's Cash Register (JPG/PDF, max 4MB) in the column header — ⬇ downloads it back"))
-    ),
+    )),
 
-    // Metrics strip
-    React.createElement('div',{className:'grid4',style:{marginBottom:16}},
-      [{label:"Today's Total Exp.",val:'₹'+dayTotal(todayISO).toLocaleString('en-IN'),color:'amber'},
-       {label:'Period Total',val:'₹'+grandTotal().toLocaleString('en-IN'),color:'red'},
-       {label:'Expense Rows',val:EXPENSE_ROWS.filter(r=>r.name&&expenseRowVisibleFor(r,salonId)).length,color:'blue'},
-       {label:'Days Shown',val:days.length,color:'teal'}].map(m=>
-        React.createElement('div',{key:m.label,className:`metric-card ${m.color}`},
-          React.createElement('div',{className:'metric-label'},m.label),
-          React.createElement('div',{className:'metric-value'},m.val)
-        )
-      )
-    ),
+    // The day at a glance (js/81) — sales, collection, expenses and cash against the usual, what is left, what to check.
+    typeof DseTodayPanel==='function'&&React.createElement(DseTodayPanel,{salonId,iso:viewDate,data,sales:salesData,closingOf:closingBalanceFor,isToday:viewDate===todayISO}),
 
     // Main spreadsheet
     React.createElement('div',{className:'card'+(phoneGrid?'':' hide-phone'),style:{padding:0,overflow:'hidden',...(dseFull?{position:'fixed',inset:0,zIndex:900,margin:0,borderRadius:0,display:'flex',flexDirection:'column'}:{})}},
@@ -2562,6 +2554,8 @@ function DailySalesSheet({salon,period,onRequestVendorPayment,user}={}){
             ),
         React.createElement('div',{className:'modal-actions'},React.createElement('button',{className:'btn btn-primary',onClick:()=>setOcrResult(null)},'Close'))
       )
-    )
+    ),
+    // Expenses by group for any From–To period (js/81)
+    typeof DseGroupPeriodTotals==='function'&&React.createElement(DseGroupPeriodTotals,{salonId,data,sales:salesData,anchorIso:viewDate})
   );
 }

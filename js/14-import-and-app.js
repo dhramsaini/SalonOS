@@ -816,7 +816,10 @@ function App(){
       addToast('Welcome, '+u.name+'!','success');
     }
   };
-  const logout=()=>{
+  // Sign Out by a Salon Manager first shows today's day-end check (js/81); forced sign-outs skip it.
+  const [eodOpen,setEodOpen]=useState(false);
+  const requestLogout=()=>{if(typeof eodNeedsCheck==='function'&&eodNeedsCheck(user)&&typeof EodLogoutModal==='function'){setEodOpen(true);return;}logout();};
+  const logout=()=>{setEodOpen(false);
     sessionStorage.removeItem('salonos_user');try{sessionStorage.removeItem('salonos_due_popup_shown');}catch(e){}setLoggedIn(false);setUser(null);
     // scope:'local' — Supabase's default signOut() is global and revokes this account's session on
     // EVERY device/browser, silently breaking cloud sync wherever else it was still open.
@@ -1195,7 +1198,7 @@ function App(){
     ...accessibleSalons.map(sn=>({label:sn.name,group:'Outlet',icon:sn.businessType==='Restaurant'?'🍽':'💈',run:()=>handleSelectSalon(sn)})),
     ...accessibleSalons.flatMap(sn=>sheetsAllowedForSalon(sn).map(t=>({label:sn.name.split('—')[0].trim()+' → '+t.label,group:'Sheet',icon:'📄',
       run:()=>{setSelectedSalon(sn);setActivePage('salon');navToSalonTab(t.id);}}))),
-    {label:'Sign out',group:'Account',icon:'⏻',run:logout},
+    {label:'Sign out',group:'Account',icon:'⏻',run:requestLogout},
   ];
 
   // The open outlet's sheets, in the side menu under that outlet: a "Find a sheet" box, then one
@@ -1230,6 +1233,8 @@ function App(){
 
   return React.createElement(React.Fragment,null,
     React.createElement(ToastContainer,{toasts,remove:removeToast}),
+    eodOpen&&user&&typeof EodLogoutModal==='function'&&React.createElement(EodLogoutModal,{user,salons:accessibleSalons,onLogout:logout,onCancel:()=>setEodOpen(false),
+      onGo:(s,tab)=>{setEodOpen(false);setSelectedSalon(s);setActivePage('salon');setSalonTab(tab);}}),
     showHelp&&React.createElement(HelpPanel,{onClose:()=>setShowHelp(false)}),
     React.createElement(CommandPalette,{open:cmdOpen,setOpen:setCmdOpen,actions:CMD_ACTIONS}),
     React.createElement(DueReminderPopup,{user,accessibleSalons,onOpenRegister:()=>{setDashTab('compliance');setActivePage('dashboard');}}),
@@ -1337,7 +1342,7 @@ function App(){
             {label:(user?.name||user?.email||'')+' · '+(user?.role||''),style:{color:'var(--text3)',cursor:'default',fontSize:11.5},keepOpen:true},
             {label:'⟳ Refresh the app',onClick:()=>window.location.reload()},
             {label:theme==='light'?'☾ Dark mode':'☀ Light mode',onClick:()=>setTheme(theme==='light'?'dark':'light')},
-            {label:'⎋ Sign Out',style:{color:'var(--red)'},onClick:logout}]})),
+            {label:'⎋ Sign Out',style:{color:'var(--red)'},onClick:requestLogout}]})),
           // Phone: everything above folds into one ⋯ menu so the topbar stays a single row.
           React.createElement('button',{className:'topbar-icon-btn show-phone','aria-label':'More options','aria-expanded':phoneMenuOpen,style:{fontSize:18,padding:'4px 12px',minHeight:38},onClick:()=>setPhoneMenuOpen(o=>!o)},'⋯')
         ),
@@ -1350,7 +1355,7 @@ function App(){
             activePage==='salon'&&period
               ?React.createElement('div',{className:'pm-row',style:{color:'var(--text2)'}},'📅 '+pgLabel(period))
               :React.createElement('div',{className:'pm-row'},'📅',React.createElement('select',{className:'form-control',style:{flex:1,fontSize:16},value:selFY,onChange:e=>setSelFY(e.target.value)},FYS.map(f=>React.createElement('option',{key:f,value:f},'FY '+f)))),
-            React.createElement('button',{style:{color:'var(--red)'},onClick:()=>{setPhoneMenuOpen(false);logout();}},React.createElement(IconLogOut,null),'Sign Out'),
+            React.createElement('button',{style:{color:'var(--red)'},onClick:()=>{setPhoneMenuOpen(false);requestLogout();}},React.createElement(IconLogOut,null),'Sign Out'),
             React.createElement('div',{className:'pm-meta'},(user?.name||'')+' · '+(user?.role||'')+' · '+new Date().toLocaleDateString('en-GB',DMY_D))
           )
         )
