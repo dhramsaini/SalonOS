@@ -1436,6 +1436,8 @@ if('serviceWorker' in navigator){
 //  · Hold ‹ / › to keep moving; click or drag the track to jump anywhere.
 //  · Trackpad swipes and Shift + mouse wheel keep working as usual.
 // Buttons never vanish at the ends — they grey out, so the bar doesn't jump while you click.
+//  · ⛶ opens the table in full screen (Esc or ✕ to come back). Grids (search grids, bank lines)
+//    show ⛶ even when they are narrow enough not to need side-scrolling.
 // Which table: one inside an open pop-up first; else the table under the mouse; else the one
 // already being used (kept while still on screen); else the one with most of itself on screen.
 (function(){
@@ -1444,8 +1446,10 @@ if('serviceWorker' in navigator){
     bar.innerHTML='<button type="button" class="tscroll-btn" data-d="-1" aria-label="Previous column">‹</button>'
       +'<div class="tscroll-track" title="Click or drag to move across the table"><div class="tscroll-thumb"></div></div>'
       +'<span class="tscroll-label"></span>'
-      +'<button type="button" class="tscroll-btn" data-d="1" aria-label="Next column">›</button>';
+      +'<button type="button" class="tscroll-btn" data-d="1" aria-label="Next column">›</button>'
+      +'<button type="button" class="tscroll-full" title="Full screen" aria-label="Full screen">⛶</button>';
     document.body.appendChild(bar);
+    const fullBtn=bar.querySelector('.tscroll-full');
     const [prevBtn,nextBtn]=bar.querySelectorAll('.tscroll-btn');const track=bar.querySelector('.tscroll-track');const thumb=bar.querySelector('.tscroll-thumb');const label=bar.querySelector('.tscroll-label');
 
     const isScrollable=el=>!!el&&el.scrollWidth>el.clientWidth+2;
@@ -1454,19 +1458,24 @@ if('serviceWorker' in navigator){
       while(el&&hops<10&&el!==document.body){const cs=getComputedStyle(el);if((cs.overflowX==='auto'||cs.overflowX==='scroll')&&isScrollable(el))return el;el=el.parentElement;hops++;}
       return null;
     }
+    // Grids that get the full-screen button even when they fit the width.
+    const isGrid=el=>!!el&&(el.classList.contains('fgrid-wrap')||!!el.querySelector(':scope > table.bsgrid'));
+    function gridWrapOf(table){let el=table.parentElement,hops=0;while(el&&hops<10&&el!==document.body){if(isGrid(el))return el;el=el.parentElement;hops++;}return null;}
+    const wrapOf=t=>scrollableAncestorOf(t)||gridWrapOf(t);
     const visibleHeight=w=>{const r=w.getBoundingClientRect();return Math.min(r.bottom,window.innerHeight)-Math.max(r.top,0);};
-    const usable=w=>w&&document.body.contains(w)&&isScrollable(w)&&w.getBoundingClientRect().width>0&&visibleHeight(w)>30;
+    const usable=w=>w&&document.body.contains(w)&&(isScrollable(w)||isGrid(w))&&w.getBoundingClientRect().width>0&&visibleHeight(w)>30;
 
     let pointerWrap=null,activeWrap=null;
-    document.addEventListener('mousemove',e=>{if(bar.contains(e.target))return;const t=e.target&&e.target.closest&&e.target.closest('table');if(t){const w=scrollableAncestorOf(t);if(w)pointerWrap=w;}},{passive:true});
+    document.addEventListener('mousemove',e=>{if(bar.contains(e.target))return;const t=e.target&&e.target.closest&&e.target.closest('table');if(t){const w=wrapOf(t);if(w)pointerWrap=w;}},{passive:true});
     function pickActiveWrap(){
+      if(fullWrap)return fullWrap;
       const modals=[...document.querySelectorAll('.modal-overlay')];
       const scope=modals.length?modals[modals.length-1]:document;
       const inScope=w=>scope===document||scope.contains(w);
       if(usable(pointerWrap)&&inScope(pointerWrap))return pointerWrap;
       if(usable(activeWrap)&&inScope(activeWrap))return activeWrap;
       let best=null,bestV=0;
-      scope.querySelectorAll('table').forEach(t=>{const w=scrollableAncestorOf(t);if(!w||!usable(w))return;const v=visibleHeight(w);if(v>bestV){bestV=v;best=w;}});
+      scope.querySelectorAll('table').forEach(t=>{const w=wrapOf(t);if(!w||!usable(w))return;const v=visibleHeight(w);if(v>bestV){bestV=v;best=w;}});
       return best;
     }
 
@@ -1525,10 +1534,30 @@ if('serviceWorker' in navigator){
     track.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.preventDefault();dragging=true;try{track.setPointerCapture(e.pointerId);}catch(x){}jumpTo(e.clientX);});
     track.addEventListener('pointermove',e=>{if(dragging)jumpTo(e.clientX);});
     ['pointerup','pointercancel'].forEach(ev=>track.addEventListener(ev,()=>{dragging=false;}));
+    // ── Full screen ──
+    let fullWrap=null,fullFixed=[],fullHead=null;
+    function openFull(w){if(!w||fullWrap)return;fullWrap=w;
+      // A transformed / filtered ancestor would trap position:fixed inside it — neutralise while open.
+      fullFixed=[];let a=w.parentElement;while(a&&a!==document.body){const cs=getComputedStyle(a);if(cs.transform!=='none'||cs.filter!=='none'||cs.contain==='paint'||cs.contain==='strict'||cs.contain==='content'){fullFixed.push([a,a.style.transform,a.style.filter,a.style.contain]);a.style.transform='none';a.style.filter='none';a.style.contain='none';}a=a.parentElement;}
+      w.classList.add('tfull');document.body.classList.add('tfull-on');
+      const title=(()=>{const pt=document.querySelector('.content .page-title');const tabs=[...document.querySelectorAll('.content .tab-btn.active, .content .bank-mode.on, .content .bank-mode.active')].map(x=>x.textContent.trim()).filter(Boolean);
+        return[pt&&pt.textContent.trim(),tabs.length?tabs[tabs.length-1]:''].filter(Boolean).join(' — ').slice(0,80);})();
+      fullHead=document.createElement('div');fullHead.className='tfull-head';
+      fullHead.innerHTML='<span class="tfull-title"></span><span class="tfull-hint">Esc to close</span><button type="button" class="btn btn-ghost btn-sm tfull-close">✕ Close full screen</button>';
+      fullHead.querySelector('.tfull-title').textContent='⛶ '+(title||'Table')+' — full screen';fullHead.querySelector('.tfull-close').addEventListener('click',closeFull);
+      document.body.appendChild(fullHead);fullBtn.textContent='✕';fullBtn.title='Close full screen';schedule();}
+    function closeFull(){if(!fullWrap)return;fullWrap.classList.remove('tfull');document.body.classList.remove('tfull-on');
+      fullFixed.forEach(([a,t,f,c])=>{a.style.transform=t;a.style.filter=f;a.style.contain=c;});fullFixed=[];
+      if(fullHead){fullHead.remove();fullHead=null;}const w=fullWrap;fullWrap=null;fullBtn.textContent='⛶';fullBtn.title='Full screen';
+      try{w.scrollIntoView({block:'nearest'});}catch(e){}schedule();}
+    fullBtn.addEventListener('click',()=>{if(fullWrap)closeFull();else openFull(activeWrap);});
+    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&fullWrap&&!document.querySelector('.modal-overlay')){e.preventDefault();closeFull();}});
     function hide(){bar.classList.remove('visible');}
     function position(){
+      if(fullWrap&&!document.body.contains(fullWrap))closeFull(); // the page changed underneath
       activeWrap=pickActiveWrap();
       if(!activeWrap){hide();return;}
+      bar.classList.toggle('only-full',!isScrollable(activeWrap));
       const w=activeWrap,r=w.getBoundingClientRect(),max=w.scrollWidth-w.clientWidth,c=cur(w);
       // State
       prevBtn.disabled=c<=2;nextBtn.disabled=c>=max-2;
