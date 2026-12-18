@@ -3772,6 +3772,8 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
     const r2={...row,vendorOverride:value,nature:'Vendor Payment'};
     setTimeout(()=>{if(open.length)openLinkModal(r2);else setVAdvFor({row:r2,vendor:v});},0);};
   const recordVendorAdvance=()=>{const {row,vendor}=vAdvFor||{};if(!row)return;
+    // #10 (js/79): with Controls → rcApproveAbove on, every vendor advance needs a Super Admin's OK
+    if(typeof requireApproval==='function'&&typeof controlOn==='function'&&controlOn('rcApproveAbove',salonId)&&!requireApproval({control:'rcApproveAbove',sid:salonId,key:salonId+'|vadv|'+row.id,summary:'Advance '+money(Number(row.debit)||0)+' to '+vendor.name+' ('+(row.transactionDate||'')+')'})){setVAdvFor(null);return;}
     const adv={amount:Number(row.debit)||0,on:localTodayIso()};
     setRows(p=>p.map(x=>x.id===row.id?{...x,vendorOverride:vendor.name,nature:'Vendor Payment',vendorAdvance:adv,aiTagged:false}:x));
     try{journalBankMapping(salonId,row,'Advance to vendor '+vendor.name);}catch(e){}
@@ -3785,6 +3787,8 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
   const [rcMap,setRcMap]=useState(null);const [rcTick,setRcTick]=useState(0);const [rcBusy,setRcBusy]=useState(null);
   const matchOf=r=>{if(!rcMap)return null;const m=rcMap.by[r.id];if(m)return m;return rcMap.done.has(r.id)?{done:true}:null;};
   const matchText=r=>{const m=matchOf(r);if(!m)return rcMap?'(no line)':'…';if(m.done)return'Done';const s=m.it.s;if(!s)return m.it.newPayee?'New payee · '+m.it.newPayee:'No suggestion';return(m.bucket==='sure'?'Sure':'Check')+' · '+s.label;};
+  const jIdx=typeof bmaJournalIndex==='function'?bmaJournalIndex(salonId):{}; // Mapped by (js/79)
+  const bsTpls=typeof bmaTemplates==='function'?bmaTemplates(salonId):[]; // split templates (js/79)
   const FILTER_COLS=[
     {key:'transactionDate',label:bankHeaders[0],type:'date',get:r=>r.transactionDate||'(blank)',raw:r=>toISO(r.transactionDate)},
     {key:'valueDate',label:bankHeaders[1],type:'date',get:r=>r.valueDate||'(blank)',raw:r=>toISO(r.valueDate)},
@@ -3806,7 +3810,8 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
       const openCount=vendorInvoices.filter(inv=>inv.vendorId===v.id&&invBalance(inv)>0).length;
       return openCount>0?'Open Invoices':'No Open Invoices';
     }},
-    {key:'match',label:'Suggested match',type:'text',get:r=>matchText(r)}
+    {key:'match',label:'Suggested match',type:'text',get:r=>matchText(r)},
+    {key:'mappedBy',label:'Mapped by',type:'text',get:r=>typeof bmaMappedBy==='function'?bmaMappedBy(r,jIdx).text:''}
   ];
   // Returns [{value,count}] sorted by value, for the popover's checklist (with counts shown).
   const uniqueValuesFor=(col)=>{
@@ -5005,6 +5010,10 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
             (()=>{const m=matchOf(r);const st={minWidth:340,maxWidth:420,fontSize:12,background:cellRange.isSelected(ri,11)?'rgba(47,95,224,0.12)':undefined};
               if(!m)return React.createElement('td',{'data-xr':ri,'data-xc':11,style:{...st,color:'var(--text3)'}},rcMap?'—':'…');
               if(m.done)return React.createElement('td',{'data-xr':ri,'data-xc':11,style:st},React.createElement('span',{className:'bsm-badge bsm-done'},'✓ Done'));
+              const tpl=!m.it.s&&typeof bmaTemplateFor==='function'?bmaTemplateFor(salonId,r,bsTpls):null;
+              if(tpl)return React.createElement('td',{'data-xr':ri,'data-xc':11,style:st,title:tpl.parts.map(p=>p.nature+' '+p.pct+'%').join(' + ')},React.createElement('div',{style:{display:'flex',gap:6,alignItems:'flex-start'}},
+                React.createElement('span',{className:'bsm-badge bsm-check'},'✂ Template'),React.createElement('div',{style:{flex:1,minWidth:0}},React.createElement('div',{style:{fontWeight:600}},'Split: '+tpl.parts.map(p=>p.nature).join(' + ')),React.createElement('div',{style:{fontSize:11,color:'var(--text3)'}},'Saved split for '+tpl.name)),
+                React.createElement('button',{type:'button',className:'btn btn-primary btn-sm bsm-ok',title:'Split this line the same way',onClick:e=>{e.stopPropagation();const p=bmaTemplatePatch(tpl,r);try{journalBankMapping(salonId,r,'✂ Split template '+tpl.name);}catch(x){}setRows(q=>q.map(x=>x.id===r.id?{...x,...p}:x));if(_addToast)_addToast('Split as '+tpl.name,'success',3000);}},'✓')));
               const s=m.it.s;if(!s)return React.createElement('td',{'data-xr':ri,'data-xc':11,style:{...st,color:'var(--text3)'}},m.it.newPayee?'New payee: '+m.it.newPayee+' — map it in Reconcile':'No suggestion — map by hand');
               const sure=m.bucket==='sure';
               return React.createElement('td',{'data-xr':ri,'data-xc':11,style:st,title:[s.why,...(s.reasons||[])].filter(Boolean).join(' · ')},
@@ -5012,6 +5021,8 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
                   React.createElement('span',{className:'bsm-badge '+(sure?'bsm-sure':'bsm-check')},(sure?'Sure ':'Check ')+Math.round((s.score||0)*100)+'%'),
                   React.createElement('div',{style:{flex:1,minWidth:0}},React.createElement('div',{style:{fontWeight:600}},s.label),s.why&&React.createElement('div',{style:{fontSize:11,color:'var(--text3)',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}},s.why),m.it.dup&&React.createElement('div',{style:{fontSize:11,color:'var(--red)'}},'Possible duplicate of '+m.it.dup[0].transactionDate)),
                   React.createElement('button',{type:'button',className:'btn btn-primary btn-sm bsm-ok',disabled:rcBusy!=null,title:'Confirm this match (same as OK in Reconcile — undo from Reconcile → Recent changes)',onClick:e=>{e.stopPropagation();okMatch(r);}},rcBusy===r.id?'…':'✓')));})(),
+            (()=>{const mb=typeof bmaMappedBy==='function'?bmaMappedBy(r,jIdx):{how:'',text:'—'};const C={Auto:'bsm-sure','Auto (import)':'bsm-sure',Rule:'bsm-sure',Reconcile:'bsm-done',Suggestion:'bsm-done',Manual:'bsm-check',Advance:'bsm-check'};
+              return React.createElement('td',{'data-xr':ri,'data-xc':12,style:{whiteSpace:'nowrap',fontSize:11.5,background:cellRange.isSelected(ri,12)?'rgba(47,95,224,0.12)':undefined}},mb.how?React.createElement('span',null,React.createElement('span',{className:'bsm-badge '+(C[mb.how]||'bsm-done')},mb.how),mb.by?React.createElement('div',{style:{color:'var(--text3)',marginTop:2}},mb.by+' · '+mb.when):null):'—');})(),
             React.createElement('td',null,
               React.createElement('button',{'aria-label':'Delete',className:'btn btn-ghost btn-sm',style:{color:'var(--red)'},title:'Delete this transaction',onClick:()=>{if(confirm('Delete this transaction?'))setRows(prev=>prev.filter(x=>x.id!==r.id));}},React.createElement(IconTrash,{size:14}))
             )

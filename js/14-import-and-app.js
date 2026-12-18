@@ -341,6 +341,7 @@ function BankMappingSetup({sid,onNavTab}){
   const has=n=>typeof window[n]==='function';
   return h('div',{key:k},
     h('div',{className:'page-title',style:{marginBottom:10}},'Mapping setup & history'),
+    typeof BankAutomationPanel==='function'?h(BankAutomationPanel,{sid,onNavTab}):null,
     S('👥 Regular payees not set up yet','Paid 2+ times but not a vendor or employee — add them so their next payments match as Sure (by name, IFSC and account).',has('RcPayeeSetup')?h(RcPayeeSetup,{sid,onDone:re}):'—'),
     S('📏 Bank rules and own accounts','Rules for lines like rent, charges or card settlements, and your own accounts for transfers, are kept in the mapping pop-up.',
       h('button',{className:'btn btn-ghost btn-sm',onClick:()=>onNavTab&&onNavTab('bank-statement')},'Open All lines → 🔍 Review / exceptions')),

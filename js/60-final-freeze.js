@@ -30,11 +30,12 @@ function pnlSheetsUnlocked(sid,y,m){
   if(!ffSalaryFinal(sid,y,m))out.push({sheet:'Salary Working',how:'Salary Working → ✓ Approve All (or 🔒 Lock Entire Month)'});
   if(!ffIncFinal(sid,y,m))out.push({sheet:'Incentive Working',how:'Incentive Working → ✓ Approve All (or 🔒 Lock Entire Month)'});
   if(!ffDseFinal(sid,y,m))out.push({sheet:'Daily Sales & Exp',how:'Daily Sales & Exp → tick Mark Month Final'});
+  try{if(typeof bmaBankMonthIssues==='function')out.push(...bmaBankMonthIssues(sid,y,m));}catch(e){} // bank lines all mapped, balance unbroken (js/79)
   return out;
 }
 function pnlSheetsLockedMessage(sid,y,m){
   const L=pnlSheetsUnlocked(sid,y,m);if(!L.length)return'';
-  return 'The '+FF_MON[m]+' '+y+' P&L can’t be marked Final yet — '+L.map(x=>x.sheet).join(', ')+' '+(L.length===1?'is':'are')+' not locked. Lock '+(L.length===1?'it':'them')+' first:\n• '+L.map(x=>x.how).join('\n• ');
+  return 'The '+FF_MON[m]+' '+y+' P&L can’t be marked Final yet — '+L.map(x=>x.sheet).join(', ')+' '+(L.length===1?'is':'are')+' not ready. Finish '+(L.length===1?'it':'them')+' first:\n• '+L.map(x=>x.how).join('\n• ');
 }
 // letters: S salary approved/locked · M month locked by hand or by P&L Final · I incentive · D Daily Sales & Exp · P P&L
 const FF_AREAS={billing:'MDP',advance:'SIDP',dsePost:'MDP',pay:'SIP'};

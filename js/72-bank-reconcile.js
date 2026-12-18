@@ -253,7 +253,9 @@ function rcBuild(sid,ym){
 }
 
 // Score at which a match is "Sure" (Controls → rcSureLimit, default 90%).
-function rcSureAt(sid){try{if(typeof controlOn==='function'&&controlOn('rcSureLimit',sid)){const v=Number(controlLimit('rcSureLimit',sid))||90;return Math.min(0.99,Math.max(0.5,v/100));}}catch(e){}return 0.9;}
+function rcSureAt(sid){const base=rcSureAtBase(sid);let a=null;try{a=rcAccuracy(sid);}catch(e){} // js/79 #8: low acceptance → stricter Sure
+  return a&&a.n>=20&&a.pct<85?Math.min(0.99,base+0.05):base;}
+function rcSureAtBase(sid){try{if(typeof controlOn==='function'&&controlOn('rcSureLimit',sid)){const v=Number(controlLimit('rcSureLimit',sid))||90;return Math.min(0.99,Math.max(0.5,v/100));}}catch(e){}return 0.9;}
 const RC_DUE_KW={'PF Challan':/epfo|\bpf\b|provident/,'ESIC Challan':/esic/,'PT Payment':/\bpt\b|prof(essional)? ?tax|ptax/,'TDS Payment':/\btds\b|cbdt|oltas|itns|income tax/};
 const RC_DUE_NATURE={'PF Challan':'PF Payment','ESIC Challan':'ESIC Payment','PT Payment':'PT Payment','TDS Payment':'TDS'};
 // The other side of an inter-outlet transfer: same amount, opposite side, within a day, not mapped yet.
