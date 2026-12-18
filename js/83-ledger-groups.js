@@ -269,3 +269,11 @@ function BankSentButtons({sid,ids,rows,onDone}){
     h('button',{className:'btn btn-sm',style:{background:'rgba(74,158,255,0.12)',border:'1px solid rgba(74,158,255,0.4)',color:'var(--blue)',fontWeight:600},onClick:mark,title:'Record that these lines are already in '+soft+' — they will never be sent again'},'📤 Mark as sent to '+soft),
     sent.length>0&&h('button',{className:'btn btn-ghost btn-sm',onClick:unmark,title:'Only if they were deleted from '+soft+' — needs a reason'},'↩ Unmark sent ('+sent.length+')'));
 }
+
+// Vendor grids: "Ledger group" column in place of Category (saved group, else the default in grey).
+function accVendorGroupCol(sid){
+  const lbl=accChosen(sid)?'Ledger group ('+accSoftLabel(sid)+')':'Ledger group';
+  return{key:'ledgerGroup',label:lbl,width:150,get:v=>v.ledgerGroup||accVendorDefault(sid),
+    render:v=>v.ledgerGroup?React.createElement('span',null,v.ledgerGroup)
+      :React.createElement('span',{style:{color:'var(--text3)'},title:'Not saved yet — default for vendors. Open and save the vendor to store it.'},accVendorDefault(sid)||'—')};
+}

@@ -1580,7 +1580,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
         return v.state?React.createElement('span',{style:bad?{color:'var(--red)',fontWeight:600}:undefined,title:bad||''},(bad?'⚠ ':'')+v.state)
           :g?React.createElement('span',{style:{color:'var(--text3)'},title:'From the GSTIN — open and save the vendor to store it'},g):'—';}},
     {key:'gst',label:'GSTIN',width:150,mono:true},
-    {key:'cat',label:'Category',width:130},
+    (typeof accVendorGroupCol==='function'?accVendorGroupCol(salonId):{key:'cat',label:'Category',width:130}),
     {key:'contact',label:'Contact Person',width:130},
     {key:'phone',label:'Mobile',width:110,mono:true},
     full&&{key:'terms',label:'Payment Terms',width:110},
@@ -3182,7 +3182,7 @@ function VendorManagerModal({salon,vendors,setVendors,invoices,recurring,onClose
             {key:'id',label:'Code',width:80,mono:true},
             {key:'name',label:'Vendor Name',render:v=>h('span',{style:{fontWeight:600}},v.name)},
             {key:'gst',label:'GSTIN',width:150,mono:true},
-            {key:'cat',label:'Category',width:130},
+            (typeof accVendorGroupCol==='function'?accVendorGroupCol(salonId):{key:'cat',label:'Category',width:130}),
             {key:'phone',label:'Mobile',width:110,mono:true},
             {key:'bank',label:'Bank',width:130,get:v=>v.bankName?(v.bankName+(v.accountNo?' ··'+String(v.accountNo).slice(-4):'')):''},
             {key:'status',label:'Status',width:80,render:v=>h('span',{className:'badge '+(v.status==='Active'?'badge-green':'badge-gray')},v.status||'—')},
