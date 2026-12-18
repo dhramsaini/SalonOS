@@ -1486,7 +1486,9 @@ if('serviceWorker' in navigator){
       return null;
     }
     // Grids that get the full-screen button even when they fit the width.
-    const isGrid=el=>!!el&&(el.classList.contains('fgrid-wrap')||!!el.querySelector(':scope > table.bsgrid'));
+    // Also any long table (8+ rows) in its own box, e.g. the P&L statement.
+    const longTable=el=>{if(el.tagName!=='DIV')return false;const t=el.querySelector(':scope > table');return!!t&&t.tBodies.length>0&&t.querySelectorAll(':scope > tbody > tr').length>=8&&/auto|scroll|hidden/.test(getComputedStyle(el).overflowX);};
+    const isGrid=el=>!!el&&(el.classList.contains('fgrid-wrap')||!!el.querySelector(':scope > table.bsgrid')||longTable(el));
     function gridWrapOf(table){let el=table.parentElement,hops=0;while(el&&hops<10&&el!==document.body){if(isGrid(el))return el;el=el.parentElement;hops++;}return null;}
     const wrapOf=t=>scrollableAncestorOf(t)||gridWrapOf(t);
     const visibleHeight=w=>{const r=w.getBoundingClientRect();return Math.min(r.bottom,window.innerHeight)-Math.max(r.top,0);};
@@ -1568,7 +1570,8 @@ if('serviceWorker' in navigator){
       fullFixed=[];let a=w.parentElement;while(a&&a!==document.body){const cs=getComputedStyle(a);if(cs.transform!=='none'||cs.filter!=='none'||cs.contain==='paint'||cs.contain==='strict'||cs.contain==='content'){fullFixed.push([a,a.style.transform,a.style.filter,a.style.contain]);a.style.transform='none';a.style.filter='none';a.style.contain='none';}a=a.parentElement;}
       w.classList.add('tfull');document.body.classList.add('tfull-on');
       const title=(()=>{const pt=document.querySelector('.content .page-title');const tabs=[...document.querySelectorAll('.content .tab-btn.active, .content .bank-mode.on, .content .bank-mode.active')].map(x=>x.textContent.trim()).filter(Boolean);
-        return[pt&&pt.textContent.trim(),tabs.length?tabs[tabs.length-1]:''].filter(Boolean).join(' — ').slice(0,80);})();
+        const ptText=pt?(()=>{const c=pt.cloneNode(true);c.querySelectorAll('.badge,[class*=badge],button').forEach(x=>x.remove());return c.textContent.replace(/\s+/g,' ').trim();})():'';
+        return[ptText,tabs.length?tabs[tabs.length-1]:''].filter(Boolean).join(' — ').slice(0,80);})();
       fullHead=document.createElement('div');fullHead.className='tfull-head';
       fullHead.innerHTML='<span class="tfull-title"></span><span class="tfull-hint">Esc to close</span><button type="button" class="btn btn-ghost btn-sm tfull-close">✕ Close full screen</button>';
       fullHead.querySelector('.tfull-title').textContent='⛶ '+(title||'Table')+' — full screen';fullHead.querySelector('.tfull-close').addEventListener('click',closeFull);
