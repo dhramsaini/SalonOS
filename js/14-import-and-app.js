@@ -331,7 +331,8 @@ function BankMappingPage(p){
   const B=(m,label)=>h('button',{type:'button',role:'tab','aria-selected':mode===m,className:'bank-mode'+(mode===m?' active':''),onClick:()=>setMode(m)},label);
   return h(React.Fragment,null,
     h('div',{className:'bank-mode-bar',role:'tablist','aria-label':'Bank Statement view'},
-      B('lines','📋 All lines'),B('map',h(React.Fragment,null,'🔁 To map / reconcile',todo?h('span',{className:'bank-mode-n'},todo):null)),B('setup','⚙ Setup & history')),
+      B('lines','📋 All lines'),B('map',h(React.Fragment,null,'🔁 To map / reconcile',todo?h('span',{className:'bank-mode-n'},todo):null)),B('setup','⚙ Setup & history'),
+      typeof TallyBankSendButton==='function'&&sid!=null?h(TallyBankSendButton,{sid}):null),
     mode==='map'?h(BankReconcileSheet,{...p,onNavTab:nav}):mode==='setup'?h(BankMappingSetup,{sid,onNavTab:nav}):h(BankStatement,{...p,view:'lines',onNavTab:nav}));
 }
 // Mapping → ⚙ Setup & history: what mapping depends on, in one place (each is the original panel).

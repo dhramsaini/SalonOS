@@ -4182,7 +4182,8 @@ async function tallySyncVouchers(salonId,cfg,opts){
   const gst={igst:invs.some(i=>Number(i.igst)>0),cgst:invs.some(i=>Number(i.cgst)>0),sgst:invs.some(i=>Number(i.sgst)>0)};
   const base=tallyMastersPreviewRows(vendors,cats,gst,map.bankLedger,vName,cName,gstBlocked);
   const extra=tallyExtraLedgers(invs,rows,vendors,vName,map,gstBlocked,base.map(r=>r.name),pays,payroll);
-  const miss=base.concat(extra).filter(r=>!have.has(String(r.name).toLowerCase()));
+  // opts.createNames (Bank → Send to Tally, js/80): create only the ledgers chosen there — every other name was mapped to Tally's own.
+  const miss=base.concat(extra).filter(r=>!have.has(String(r.name).toLowerCase())&&(!o.createNames||o.createNames.has(r.name)));
   if(miss.length){
     const names=new Set(miss.map(r=>r.name));
     const xml=buildTallyMastersXml(vendors.filter(v=>names.has(vName(v.id))),cats.filter(x=>names.has(cName(x))),
