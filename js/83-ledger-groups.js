@@ -118,3 +118,24 @@ let ACC_GROUP_SID=null; // set by Tally Export / Send to Tally for the outlet be
 function accTallyOn(sid){const d=accDef(accSoftOf(sid));return!!d&&d.family==='tally';}
 function accTallyVendorParent(v){const sid=ACC_GROUP_SID;return sid!=null&&accTallyOn(sid)&&v&&v.ledgerGroup&&(!v.ledgerSoftware||/^Tally/.test(v.ledgerSoftware))?v.ledgerGroup:'Sundry Creditors';}
 function accTallyCatParent(cat,fallback){const sid=ACC_GROUP_SID;if(sid==null||!accTallyOn(sid))return fallback;const g=accGroupMap(sid)[accSoftOf(sid)+'|'+cat];return g||fallback;}
+
+// ── Bills: one field instead of Category — the expense ledger, listed under its ledger group ──
+// The bill's category is the expense ledger (Rent, Electricity …) that the P&L and Daily Sales use;
+// each sits under a group (Indirect Expenses …). Picking one sets both. “Move to another group”
+// opens the complete group list. fixedCat: the ledger is already decided (Daily Sales & Exp).
+function BillLedgerField({sid,form,setForm,cats,onCategory,fixedCat}){
+  const h=React.createElement;const [move,setMove]=useState(false);const soft=accSoftOf(sid);
+  const cat=fixedCat||form.category||'';const grp=form.ledgerGroup||(cat?accCatDefault(sid,cat):'');
+  const secs=accGroupSections(sid);const order=[].concat(...secs.map(s=>s[1]));const by={};
+  (cats||[]).forEach(c=>{const g=accCatDefault(sid,c);(by[g]=by[g]||[]).push(c);});
+  const groups=Object.keys(by).sort((a,b)=>{const i=order.indexOf(a),j=order.indexOf(b);return(i<0?99:i)-(j<0?99:j);});
+  const pick=val=>{if(onCategory)onCategory(val);setMove(false);setForm(f=>({...f,ledgerGroup:val?accCatDefault(sid,val):'',ledgerSoftware:soft}));};
+  return h('div',{className:'form-group',style:{gridColumn:'1 / -1'}},
+    h('label',null,'Ledger group in '+accSoftLabel(sid)+' *'),
+    fixedCat?h('input',{className:'form-control',disabled:true,style:{opacity:.75},value:grp+'  ›  '+fixedCat})
+      :h('select',{className:'form-control',value:cat,onChange:e=>pick(e.target.value)},h('option',{value:''},'— Select ledger —'),
+        groups.map(g=>h('optgroup',{key:g,label:g},by[g].map(c=>h('option',{key:c,value:c},c))))),
+    cat?h('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:3}},'Booked to “'+cat+'” under ',h('b',null,grp),' · ',
+      h('a',{href:'#',onClick:e=>{e.preventDefault();setMove(m=>!m);}},move?'close':'move to another group')):null,
+    move&&cat?h('div',{style:{marginTop:6}},h(LedgerGroupField,{sid,form,setForm,kind:'expense',category:cat})):null);
+}

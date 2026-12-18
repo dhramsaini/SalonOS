@@ -1191,7 +1191,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     {const orig=editInvoiceId?invoices.find(i=>i.id===editInvoiceId):null;
      if(!invoiceApprovalOk(salonId,invForm.vendorId==='__new__'?'new:'+(invForm.newVendorName||''):invForm.vendorId,invForm.vendorId==='__new__'?invForm.newVendorName:getVendorName(invForm.vendorId),invForm.invoiceNo,computedTotal,orig?orig.amount:null))return;}
     if(outletSettings(salonId).attachmentRequired&&!invForm.attachment){alert('This outlet requires the document to be attached for every '+invForm.docNature+' — please attach it (📎 below) before saving.');return;}
-    if(!invForm.category){alert('Please select a Category before saving.');return;}
+    if(!invForm.category){alert(typeof accActive==='function'&&accActive(salonId)?'Please select the ledger before saving.':'Please select a Category before saving.');return;}
     const isCN=isReducingNote(invForm); // Credit or Debit Note
     if(isCN&&invForm.category==='Fixed Assets'){alert('A '+invForm.docNature+' can’t be booked under Fixed Assets — reduce or remove the asset in the Fixed Assets register instead.');return;}
     if(invForm.category==='Fixed Assets'){
@@ -2192,7 +2192,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
           React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:6}},'The vendor’s category is taken from the Category chosen below.')
         ),
         React.createElement('div',{className:'form-row cols3'},
-          React.createElement('div',{className:'form-group'},
+          typeof accActive==='function'&&accActive(salonId)?React.createElement(BillLedgerField,{sid:salonId,form:invForm,setForm:setInvForm,cats:withBizCategories(['Purchase of Cosmetic','Housekeeping','Equipment','Utilities','Rent','DG Rent','Drycleaning Expenses','Professional Fee','Staff Room Rent','Royalty','Electricity Expenses','Water Expenses','Uniform Expenses','Telephone & Internet Expenses','Maintenance Expenses','Marketing','Fixed Assets','Other'],salonId),onCategory:val=>setInvForm(f=>({...f,category:val,assetLines:(val==='Fixed Assets'&&(!f.assetLines||!f.assetLines.length))?[{id:'AL1',name:'',amount:''}]:(f.assetLines||[])}))}):React.createElement('div',{className:'form-group'},
             React.createElement('label',null,'Category *'),
             React.createElement('select',{className:'form-control',value:invForm.category||'',onChange:e=>{
               const val=e.target.value;
@@ -2203,7 +2203,6 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
             )
           )
         ),
-        typeof LedgerGroupField==='function'&&React.createElement('div',{className:'form-row cols2'},React.createElement(LedgerGroupField,{sid:salonId,form:invForm,setForm:setInvForm,kind:'expense',category:invForm.category})),
         // ── Fixed Assets — one or more distinct assets on this single invoice, each with its own
         // name and amount (e.g. chairs ₹50,000 + mirror ₹30,000 + reception desk ₹70,000 on one
         // ₹1,50,000 bill). Each line gets its own depreciation Block later, on the Depreciation tab.

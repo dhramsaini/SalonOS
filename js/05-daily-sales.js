@@ -2056,9 +2056,8 @@ function DailySalesSheet({salon,period,onRequestVendorPayment,user}={}){
             )
           )
         ),
-        React.createElement('div',{className:'form-group'},React.createElement('label',null,'Category *'),
+        typeof accActive==='function'&&accActive(salonId)?React.createElement(BillLedgerField,{sid:salonId,form:invForm,setForm:setInvForm,fixedCat:showInvoiceForm.category}):React.createElement('div',{className:'form-group'},React.createElement('label',null,'Category *'),
           React.createElement('input',{className:'form-control',value:showInvoiceForm.category,disabled:true,style:{opacity:0.7}})),
-        typeof LedgerGroupField==='function'&&React.createElement(LedgerGroupField,{sid:salonId,form:invForm,setForm:setInvForm,kind:'expense',category:showInvoiceForm.category}),
         React.createElement('div',{className:'form-row cols2'},
           React.createElement('div',{className:'form-group'},React.createElement('label',null,'Invoice Date *'),
             React.createElement('input',{type:'date',className:'form-control',value:invForm.invoiceDate,onChange:ic2('invoiceDate')})),
