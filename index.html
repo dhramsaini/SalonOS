@@ -532,6 +532,16 @@ tbody tr:nth-child(n+11){animation-delay:0.16s}
 .tscroll-full{width:30px;height:28px;border-radius:14px;border:1px solid var(--border);background:var(--bg3);color:var(--text);font-size:15px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
 .tscroll-full:hover{background:var(--accent-fill,var(--accent));color:#fff;border-color:var(--accent-fill,var(--accent))}
 .tscroll-bar.only-full .tscroll-btn,.tscroll-bar.only-full .tscroll-track,.tscroll-bar.only-full .tscroll-label{display:none}
+.tscroll-v{width:30px;height:28px;border-radius:14px;border:1px solid var(--border);background:var(--bg3);color:var(--text);font-size:11px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
+.tscroll-v:hover:not(:disabled){background:var(--accent-fill,var(--accent));color:#fff;border-color:var(--accent-fill,var(--accent))}
+.tscroll-v:active:not(:disabled){transform:scale(0.94)}
+.tscroll-v:disabled{opacity:0.35;cursor:default}
+.tscroll-rows{font-size:11.5px;color:var(--text2);white-space:nowrap;text-align:center;min-width:96px}
+.tscroll-rows:empty{display:none}
+.tscroll-sep{width:1px;height:20px;background:var(--border2)}
+.tscroll-bar.no-v .tscroll-v,.tscroll-bar.no-v .tscroll-rows,.tscroll-bar.no-v .tscroll-sep{display:none}
+.tscroll-bar.only-full .tscroll-sep{display:none}
+@media(max-width:600px){.tscroll-rows{display:none}}
 .tfull{position:fixed!important;top:52px!important;left:10px!important;right:10px!important;bottom:10px!important;width:auto!important;max-width:none!important;max-height:none!important;height:auto!important;
   z-index:950!important;margin:0!important;overflow:auto!important;background:var(--bg2);border:1px solid var(--border2);border-radius:10px;box-shadow:0 10px 40px rgba(0,0,0,0.35)}
 body.tfull-on{overflow:hidden}
@@ -1183,7 +1193,7 @@ table.fgrid tr.fgrid-filters input::placeholder{color:transparent}
 <script src="js/82-money-checks.js?v=1fbc997c95"></script>
 <script src="js/83-ledger-groups.js?v=906f8111a0"></script>
 <script src="js/60-final-freeze.js?v=86ed33eca2"></script>
-<script src="js/14-import-and-app.js?v=6339a407bf"></script>
+<script src="js/14-import-and-app.js?v=1d6b26a1a0"></script>
 <script>
 // ── Phone card view for list tables — marks read-only list tables (one record per row) so the
 // CSS above can show each row as a labelled card on phones. Editable grids (text/number inputs or

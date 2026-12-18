@@ -1447,9 +1447,36 @@ if('serviceWorker' in navigator){
       +'<div class="tscroll-track" title="Click or drag to move across the table"><div class="tscroll-thumb"></div></div>'
       +'<span class="tscroll-label"></span>'
       +'<button type="button" class="tscroll-btn" data-d="1" aria-label="Next column">›</button>'
+      +'<span class="tscroll-sep"></span>'
+      +'<button type="button" class="tscroll-v" data-v="-1" title="Up — hold to keep going" aria-label="Scroll table up">▲</button>'
+      +'<span class="tscroll-rows"></span>'
+      +'<button type="button" class="tscroll-v" data-v="1" title="Down — hold to keep going" aria-label="Scroll table down">▼</button>'
       +'<button type="button" class="tscroll-full" title="Full screen" aria-label="Full screen">⛶</button>';
     document.body.appendChild(bar);
-    const fullBtn=bar.querySelector('.tscroll-full');
+    const fullBtn=bar.querySelector('.tscroll-full');const [upBtn,downBtn]=bar.querySelectorAll('.tscroll-v');const rowsLbl=bar.querySelector('.tscroll-rows');
+    // ── Up / down ── The table's own box when it scrolls inside itself (grids, full screen), else the page.
+    const canScrollY=el=>{const cs=getComputedStyle(el);return/auto|scroll/.test(cs.overflowY)&&el.scrollHeight>el.clientHeight+2;};
+    function vTarget(w){if(canScrollY(w))return w;let a=w.parentElement;while(a&&a!==document.body&&a!==document.documentElement){if(canScrollY(a))return a;a=a.parentElement;}return document.scrollingElement||document.documentElement;}
+    // Bottom of the fixed / sticky top bar — the page area starts below it.
+    const topEdge=()=>{const t=document.querySelector('.topbar');const r=t&&t.getBoundingClientRect();return r&&r.bottom>0&&r.top<=1?Math.round(r.bottom):0;};
+    const headH=w=>{const th=w.querySelector('thead');return th?th.getBoundingClientRect().height:0;};
+    // Visible band of the table on screen (below the sticky heading when it scrolls inside itself).
+    function vBand(w){const r=w.getBoundingClientRect();const inner=vTarget(w)===w;const top=Math.max(inner?r.top+headH(w):r.top,inner?r.top:topEdge());const bot=Math.min(r.bottom,window.innerHeight);return{top,bot,inner,r};}
+    function vState(w){const el=vTarget(w),b=vBand(w);
+      if(b.inner)return{up:el.scrollTop>2,down:el.scrollTop<el.scrollHeight-el.clientHeight-2,el,b};
+      const pageMax=el.scrollHeight-el.clientHeight;return{up:b.r.top<topEdge()-2&&el.scrollTop>2,down:b.r.bottom>window.innerHeight-4&&el.scrollTop<pageMax-2,el,b};}
+    function vStep(dir,smooth,small){const w=activeWrap;if(!w)return;const st=vState(w);const el=st.el,b=st.b;
+      // A click moves by one screenful of rows, keeping the last visible row in view; holding moves in small steps.
+      const rows=[...w.querySelectorAll('tbody tr')];let by;
+      if(small)by=90;else{const h=Math.max(80,b.bot-b.top);by=h*0.85;
+        const edge=dir>0?b.bot:b.top;const r=rows.find(x=>{const q=x.getBoundingClientRect();return q.top<edge&&q.bottom>edge;});if(r){const q=r.getBoundingClientRect();by=dir>0?Math.max(40,q.top-b.top):Math.max(40,b.bot-q.bottom);}}
+      if(!b.inner){if(dir>0)by=Math.min(by,Math.max(0,b.r.bottom-window.innerHeight+12));else by=Math.min(by,Math.max(0,topEdge()-b.r.top+6));}
+      if(by<1)return;el.scrollBy({top:dir*by,behavior:smooth?'smooth':'auto'});schedule();}
+    let vHoldT=null,vHoldI=null;const vStop=()=>{clearTimeout(vHoldT);clearInterval(vHoldI);vHoldT=vHoldI=null;};
+    [upBtn,downBtn].forEach(b=>{const d=Number(b.dataset.v);
+      b.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.preventDefault();vStep(d,true,false);vStop();vHoldT=setTimeout(()=>{vHoldI=setInterval(()=>vStep(d,false,true),60);},420);});
+      ['pointerup','pointerleave','pointercancel','blur'].forEach(ev=>b.addEventListener(ev,vStop));
+      b.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();vStep(d,true,false);}});});
     const [prevBtn,nextBtn]=bar.querySelectorAll('.tscroll-btn');const track=bar.querySelector('.tscroll-track');const thumb=bar.querySelector('.tscroll-thumb');const label=bar.querySelector('.tscroll-label');
 
     const isScrollable=el=>!!el&&el.scrollWidth>el.clientWidth+2;
@@ -1558,6 +1585,10 @@ if('serviceWorker' in navigator){
       activeWrap=pickActiveWrap();
       if(!activeWrap){hide();return;}
       bar.classList.toggle('only-full',!isScrollable(activeWrap));
+      {const vs=vState(activeWrap);const any=vs.up||vs.down;bar.classList.toggle('no-v',!any);upBtn.disabled=!vs.up;downBtn.disabled=!vs.down;
+        const rows=[...activeWrap.querySelectorAll('tbody tr')];let a=-1,z=-1;
+        if(any&&rows.length<=3000){const t0=vs.b.top+2,t1=vs.b.bot-2;for(let i=0;i<rows.length;i++){const q=rows[i].getBoundingClientRect();if(q.bottom>t0&&q.top<t1){if(a<0)a=i;z=i;}else if(a>=0)break;}}
+        rowsLbl.textContent=a>=0?'Rows '+(a+1)+'–'+(z+1)+' of '+rows.length:'';}
       const w=activeWrap,r=w.getBoundingClientRect(),max=w.scrollWidth-w.clientWidth,c=cur(w);
       // State
       prevBtn.disabled=c<=2;nextBtn.disabled=c>=max-2;
