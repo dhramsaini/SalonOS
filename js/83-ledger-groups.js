@@ -55,6 +55,9 @@ const ACC_SOFT_NAMES=Object.keys(ACC_SOFTWARE);
 function accDef(name){const d=ACC_SOFTWARE[name];return d&&d.same?ACC_SOFTWARE[d.same]:d||null;}
 // No software chosen (or None) → Tally groups are used, so every outlet asks for a ledger group.
 function accSoftOf(sid){let s='';try{s=String((outletSettings(sid)||{}).accSoftware||'');}catch(e){}return s&&s!=='None'&&ACC_SOFTWARE[s]?s:'Tally Prime';}
+// True only when the outlet itself names a software (blank / None → Tally groups, but not named).
+function accChosen(sid){let s='';try{s=String((outletSettings(sid)||{}).accSoftware||'');}catch(e){}return!!s&&s!=='None'&&!!ACC_SOFTWARE[s];}
+function accFieldLabel(sid){return accChosen(sid)?'Ledger group in '+accSoftLabel(sid)+' *':'Ledger group *';}
 function accSoftLabel(sid){const s=accSoftOf(sid);if(s==='Other'){const o=String((outletSettings(sid)||{}).accSoftwareOther||'').trim();return o||'your accounting software';}return s;}
 function accActive(sid){const s=accSoftOf(sid);return!!s&&s!=='None'&&!!accDef(s);}
 // Which role a bill category belongs to.
@@ -102,8 +105,8 @@ function LedgerGroupField({sid,form,setForm,kind,category}){
   const opt=g=>h('option',{key:g,value:g},g+(g===def?'  (usual)':''));
   const set=v=>{picked.current=true;setForm(f=>({...f,ledgerGroup:v,ledgerSoftware:soft}));};
   return h('div',{className:'form-group'},
-    h('label',null,'Ledger group in '+accSoftLabel(sid)+' *'),
-    typing?h('div',{style:{display:'flex',gap:6}},h('input',{className:'form-control',autoFocus:true,placeholder:'Group name exactly as in '+accSoftLabel(sid),value:form.ledgerGroup||'',onChange:e=>set(e.target.value)}),
+    h('label',null,accFieldLabel(sid)),
+    typing?h('div',{style:{display:'flex',gap:6}},h('input',{className:'form-control',autoFocus:true,placeholder:accChosen(sid)?'Group name exactly as in '+accSoftLabel(sid):'Group name exactly as in your books',value:form.ledgerGroup||'',onChange:e=>set(e.target.value)}),
         h('button',{type:'button',className:'btn btn-ghost btn-sm',onClick:()=>setTyping(false)},'List'))
       :h('select',{className:'form-control',value:val,onChange:e=>{if(e.target.value==='__other__'){setTyping(true);set('');}else set(e.target.value);}},
         secs.map(([head,gs])=>h('optgroup',{key:head,label:head},gs.map(opt))),extra.length?h('optgroup',{label:'Your own groups'},extra.map(opt)):null,h('option',{value:'__other__'},'＋ Other group (type the name)…')),
@@ -132,7 +135,7 @@ function BillLedgerField({sid,form,setForm,cats,onCategory,fixedCat}){
   const groups=Object.keys(by).sort((a,b)=>{const i=order.indexOf(a),j=order.indexOf(b);return(i<0?99:i)-(j<0?99:j);});
   const pick=val=>{if(onCategory)onCategory(val);setMove(false);setForm(f=>({...f,ledgerGroup:val?accCatDefault(sid,val):'',ledgerSoftware:soft}));};
   return h('div',{className:'form-group',style:{gridColumn:'1 / -1'}},
-    h('label',null,'Ledger group in '+accSoftLabel(sid)+' *'),
+    h('label',null,accFieldLabel(sid)),
     fixedCat?h('input',{className:'form-control',disabled:true,style:{opacity:.75},value:grp+'  ›  '+fixedCat})
       :h('select',{className:'form-control',value:cat,onChange:e=>pick(e.target.value)},h('option',{value:''},'— Select ledger —'),
         groups.map(g=>h('optgroup',{key:g,label:g},by[g].map(c=>h('option',{key:c,value:c},c))))),
