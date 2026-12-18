@@ -4935,7 +4935,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
               }
               return React.createElement('td',{'data-xr':ri,'data-xc':10,style:{minWidth:170,background:cellRange.isSelected(ri,10)?'rgba(47,95,224,0.12)':undefined}},body);
             })(),
-            (()=>{const m=matchOf(r);const st={minWidth:230,maxWidth:340,fontSize:12,background:cellRange.isSelected(ri,11)?'rgba(47,95,224,0.12)':undefined};
+            (()=>{const m=matchOf(r);const st={minWidth:340,maxWidth:420,fontSize:12,background:cellRange.isSelected(ri,11)?'rgba(47,95,224,0.12)':undefined};
               if(!m)return React.createElement('td',{'data-xr':ri,'data-xc':11,style:{...st,color:'var(--text3)'}},rcMap?'—':'…');
               if(m.done)return React.createElement('td',{'data-xr':ri,'data-xc':11,style:st},React.createElement('span',{className:'bsm-badge bsm-done'},'✓ Done'));
               const s=m.it.s;if(!s)return React.createElement('td',{'data-xr':ri,'data-xc':11,style:{...st,color:'var(--text3)'}},m.it.newPayee?'New payee: '+m.it.newPayee+' — map it in Reconcile':'No suggestion — map by hand');
@@ -4943,7 +4943,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
               return React.createElement('td',{'data-xr':ri,'data-xc':11,style:st,title:[s.why,...(s.reasons||[])].filter(Boolean).join(' · ')},
                 React.createElement('div',{style:{display:'flex',gap:6,alignItems:'flex-start'}},
                   React.createElement('span',{className:'bsm-badge '+(sure?'bsm-sure':'bsm-check')},(sure?'Sure ':'Check ')+Math.round((s.score||0)*100)+'%'),
-                  React.createElement('div',{style:{flex:1,minWidth:0}},React.createElement('div',{style:{fontWeight:600}},s.label),s.why&&React.createElement('div',{style:{fontSize:11,color:'var(--text3)'}},s.why),m.it.dup&&React.createElement('div',{style:{fontSize:11,color:'var(--red)'}},'Possible duplicate of '+m.it.dup[0].transactionDate)),
+                  React.createElement('div',{style:{flex:1,minWidth:0}},React.createElement('div',{style:{fontWeight:600}},s.label),s.why&&React.createElement('div',{style:{fontSize:11,color:'var(--text3)',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}},s.why),m.it.dup&&React.createElement('div',{style:{fontSize:11,color:'var(--red)'}},'Possible duplicate of '+m.it.dup[0].transactionDate)),
                   React.createElement('button',{type:'button',className:'btn btn-primary btn-sm bsm-ok',disabled:rcBusy!=null,title:'Confirm this match (same as OK in Reconcile — undo from Reconcile → Recent changes)',onClick:e=>{e.stopPropagation();okMatch(r);}},rcBusy===r.id?'…':'✓')));})(),
             React.createElement('td',null,
               React.createElement('button',{'aria-label':'Delete',className:'btn btn-ghost btn-sm',style:{color:'var(--red)'},title:'Delete this transaction',onClick:()=>{if(confirm('Delete this transaction?'))setRows(prev=>prev.filter(x=>x.id!==r.id));}},React.createElement(IconTrash,{size:14}))
