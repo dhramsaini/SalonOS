@@ -3688,7 +3688,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
     const list=loadVendors(salonId)||[];if(list.some(v=>String(v.name||'').trim().toLowerCase()===name.toLowerCase())){faError('“'+name+'” is already in the vendor list — pick it from the list instead.');return;}
     const gst=String(f.gst||'').trim().toUpperCase();if(gst&&!/^[0-9]{2}[A-Z0-9]{13}$/.test(gst)){faError('GSTIN should be 15 characters, e.g. 29ABCDE1234F1Z5 — or leave it blank.');return;}
     const v={id:nextPrefixedId(list,'V',3),name,address:'',gst,cat:String(f.cat||'').trim()||'Other',contact:'',phone:String(f.phone||'').trim(),terms:'30 days',status:'Active',tdsApplicable:false,tdsSection:'',tdsRate:''};
-    const next=[...list,v];saveVendors(next,salonId);setVendorsBS(next);updateVendorPick(row.id,v.name);setAddVendorRow(null);
+    const next=[...list,v];saveVendors(next,salonId);setVendorsBS(next);updateVendorPick(row.id,v.name,true);setAddVendorRow(null);
     try{logAuditEvent(salonId,{entity:'Vendor',entityId:v.id,action:'Created',summary:'Vendor “'+name+'” added from Bank Statement'});}catch(e){}
     if(thenInvoice)openAddInvoiceModal(row,v);
   };
@@ -3748,12 +3748,28 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
   // Re-classify. Picking an Employee ("EMP:" prefix) never forces Nature, since the small select
   // is what actually decides Salary vs Incentive for an employee row. Picking "Auto: …" or
   // "— No vendor —" leaves Nature exactly as it was too.
-  const updateVendorPick=(id,value)=>setRows(prev=>prev.map(r=>{
+  // Picking a vendor on a debit line opens that vendor's unpaid bills to tick (the Link pop-up), or —
+  // when nothing is pending — offers to record the payment as an advance to the vendor.
+  const [vAdvFor,setVAdvFor]=useState(null); // {row,vendor}
+  const updateVendorPick=(id,value,quiet)=>{setRows(prev=>prev.map(r=>{
     if(r.id!==id)return r;
     const vendorOverride=value===''?undefined:(value==='__none__'?'':value);
     const pickedRealVendor=value!==''&&value!=='__none__'&&!value.startsWith('EMP:');
     return{...r,vendorOverride,nature:pickedRealVendor?'Vendor Payment':r.nature};
   }));
+    if(quiet||!value||value==='__none__'||value.startsWith('EMP:'))return;
+    const row=rows.find(r=>r.id===id);if(!row||!(Number(row.debit)>0)||row.linkedInvoice)return;
+    const v=(vendors||[]).find(x=>x.name===value);if(!v)return;
+    const open=(loadVendorInvoices(salonId)||[]).filter(i=>i&&i.docNature!=='Performa Invoice'&&String(i.vendorId)===String(v.id)&&invBalance(i)>0);
+    const r2={...row,vendorOverride:value,nature:'Vendor Payment'};
+    setTimeout(()=>{if(open.length)openLinkModal(r2);else setVAdvFor({row:r2,vendor:v});},0);};
+  const recordVendorAdvance=()=>{const {row,vendor}=vAdvFor||{};if(!row)return;
+    const adv={amount:Number(row.debit)||0,on:localTodayIso()};
+    setRows(p=>p.map(x=>x.id===row.id?{...x,vendorOverride:vendor.name,nature:'Vendor Payment',vendorAdvance:adv,aiTagged:false}:x));
+    try{journalBankMapping(salonId,row,'Advance to vendor '+vendor.name);}catch(e){}
+    try{logAuditEvent(salonId,{entity:'Bank Statement',entityId:String(row.id),action:'Vendor advance',summary:money(adv.amount)+' on '+(row.transactionDate||'')+' recorded as advance to '+vendor.name});}catch(e){}
+    if(_addToast)_addToast(money(adv.amount)+' recorded as advance to '+vendor.name,'success',3500);setVAdvFor(null);};
+  const undoVendorAdvance=(r)=>{if(!confirm('Remove the advance mark from this payment?'))return;setRows(p=>p.map(x=>{if(x.id!==r.id)return x;const n={...x};delete n.vendorAdvance;return n;}));};
   // Filter boxes under the headings (type to narrow; all boxes together) — on top of the ▾ filters.
   const [bsBox,setBsBox]=useState({});
   // Suggested match (Reconcile's engine, js/72 rcBuild): {rowId:{it,bucket}} plus rowIds already done.
@@ -4938,12 +4954,19 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
                 }
               }else if(vendor){
                 const openInv=vendorInvoices.filter(inv=>inv.vendorId===vendor.id&&invBalance(inv)>0);
-                if(openInv.length){
+                if(r.vendorAdvance&&!r.linkedInvoice){
+                  body=React.createElement('div',{style:{display:'flex',gap:4,alignItems:'center',flexWrap:'wrap'}},
+                    React.createElement('span',{className:'bsm-badge bsm-check',title:'Paid in advance to '+vendor.name+' on '+(r.transactionDate||'')+' — no expense until it is adjusted against the bill'},'Advance '+money(r.vendorAdvance.amount)),
+                    openInv.length?React.createElement('button',{className:'btn btn-ghost btn-sm',style:{fontSize:10.5},title:'Adjust this advance against '+vendor.name+'’s unpaid bills',onClick:()=>openLinkModal(r)},'Adjust vs '+openInv.length+' bill'+(openInv.length===1?'':'s')):React.createElement('span',{style:{fontSize:10.5,color:'var(--text3)'}},'awaiting bill'),
+                    React.createElement('button',{className:'btn btn-ghost btn-sm',style:{fontSize:10.5,padding:'2px 6px'},title:'Remove the advance mark',onClick:()=>undoVendorAdvance(r)},'✕'));
+                }else if(openInv.length){
                   const openTotal=openInv.reduce((s,inv)=>s+invBalance(inv),0);
                   body=React.createElement('div',{style:{display:'flex',gap:4,alignItems:'center'}},React.createElement('button',{className:'btn btn-ghost btn-sm',style:{fontSize:10.5},title:'View and link '+vendor.name+'\u2019s open invoices',onClick:()=>openLinkModal(r)},openInv.length+' open · '+money(openTotal)),
                     React.createElement('button',{className:'btn btn-ghost btn-sm',style:{fontSize:10.5,padding:'3px 7px'},title:'Add a new bill for '+vendor.name+' for this payment',onClick:()=>openAddInvoiceModal(r,vendor)},'+ Invoice'));
                 }else{
-                  body=React.createElement('button',{className:'btn btn-ghost btn-sm',style:{fontSize:10.5},title:'No outstanding invoice for '+vendor.name+' — add one for this payment',onClick:()=>openAddInvoiceModal(r,vendor)},'+ Add Invoice');
+                  body=React.createElement('div',{style:{display:'flex',gap:4,alignItems:'center'}},
+                    React.createElement('button',{className:'btn btn-ghost btn-sm',style:{fontSize:10.5},title:'No outstanding invoice for '+vendor.name+' — add one for this payment',onClick:()=>openAddInvoiceModal(r,vendor)},'+ Add Invoice'),
+                    Number(r.debit)>0&&!r.linkedInvoice&&React.createElement('button',{className:'btn btn-ghost btn-sm',style:{fontSize:10.5,padding:'3px 7px'},title:'Record this payment as an advance to '+vendor.name,onClick:()=>setVAdvFor({row:r,vendor})},'Advance'));
                 }
               }else if(r.nature==='Advance Salary'){
                 // No single employee auto-matched — common for a batch advance transfer covering
@@ -5247,6 +5270,16 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
         document.body
       );
     })(),
+    vAdvFor&&React.createElement('div',{className:'modal-overlay',onClick:()=>setVAdvFor(null)},
+      React.createElement('div',{className:'modal',style:{maxWidth:500},onClick:e=>e.stopPropagation()},
+        React.createElement('div',{className:'modal-title'},'No pending invoice — '+vAdvFor.vendor.name),
+        React.createElement('div',{style:{fontSize:13,lineHeight:1.55,margin:'8px 0 14px'}},
+          React.createElement('div',null,'Payment of ',React.createElement('b',null,money(Number(vAdvFor.row.debit)||0)),' on '+(vAdvFor.row.transactionDate||'')+' — '+vAdvFor.vendor.name+' has no unpaid bill to link it to.'),
+          React.createElement('div',{style:{marginTop:8,color:'var(--text2)'}},'Record it as an advance? It is kept as an advance (no expense in P&L) until the bill comes — then the O/S Invoices column offers “Adjust vs bill” to link it.')),
+        React.createElement('div',{style:{display:'flex',gap:8,justifyContent:'flex-end',flexWrap:'wrap'}},
+          React.createElement('button',{className:'btn btn-ghost',onClick:()=>setVAdvFor(null)},'Later'),
+          React.createElement('button',{className:'btn btn-ghost',onClick:()=>{const a=vAdvFor;setVAdvFor(null);openAddInvoiceModal(a.row,a.vendor);}},'+ Add the bill instead'),
+          React.createElement('button',{className:'btn btn-primary',onClick:recordVendorAdvance},'Record as advance')))),
     linkRow&&React.createElement('div',{className:'modal-overlay',onClick:()=>setLinkRow(null)},
       React.createElement('div',{className:'modal',style:{width:560},onClick:e=>e.stopPropagation()},
         React.createElement('div',{className:'modal-title'},'Link to Vendor Sheet Invoice'),

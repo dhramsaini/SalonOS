@@ -127,7 +127,7 @@ function rcBuild(sid,ym){
   const items=[],done=[];
   inMonth.forEach(r=>{const problem=bankLineProblem(r,vendors);const nat=String(r.nature||'').trim();const cr=Number(r.credit)>0;
     if(problem){items.push({x:rcItemFromRow(r,problem),row:r,task:'map'});return;}
-    if(!cr&&nat==='Vendor Payment'&&!r.linkedInvoice){items.push({x:rcItemFromRow(r,''),row:r,task:'bill'});return;}
+    if(!cr&&nat==='Vendor Payment'&&!r.linkedInvoice&&!r.vendorAdvance){ /* an advance to a vendor waits for its bill */items.push({x:rcItemFromRow(r,''),row:r,task:'bill'});return;}
     if(!cr&&(nat==='Salary'||nat==='Incentive')&&!(Array.isArray(r.linkedEmployeePay)&&r.linkedEmployeePay.length)){items.push({x:rcItemFromRow(r,''),row:r,task:'pay'});return;}
     done.push(r);});
   // the existing engine for lines without a Nature (rules, narration, cradlee dates, refunds, loans …)
