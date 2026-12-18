@@ -20,10 +20,12 @@ function startPageFor(u,accessible){
   if(r.page==='salon'){const s=(accessible||[])[0];return s?{page:'salon',salonId:s.id,tab:r.tab}:null;}
   return r;
 }
-function StartPagePin({user,activePage,selectedSalon,salonTab}){
+function StartPagePin({user,activePage,selectedSalon,salonTab,compact}){
   const h=React.createElement;const [,setT]=useState(0);if(!user)return null;const pin=loadStartPin(user);
   const here={page:activePage,salonId:activePage==='salon'&&selectedSalon?selectedSalon.id:null,tab:activePage==='salon'?salonTab:null};
   const same=pin&&pin.page===here.page&&String(pin.salonId||'')===String(here.salonId||'')&&String(pin.tab||'')===String(here.tab||'');
+  if(compact)return h('button',{type:'button',className:'sidebar-mini'+(same?' on':''),'aria-label':'Start page',title:same?'This screen opens first when you sign in'+(pin?' — click to clear':''):'📌 Open this screen first every time you sign in',
+    onClick:()=>{saveStartPin(user,same?null:here);setT(t=>t+1);}},'📌');
   return h('div',{style:{display:'flex',gap:6,justifyContent:'center',marginTop:8,flexWrap:'wrap'}},
     h('button',{type:'button',className:'btn btn-ghost btn-sm',style:{fontSize:10.5,padding:'2px 8px'},title:'Open this screen first every time you sign in',disabled:same,onClick:()=>{saveStartPin(user,here);setT(t=>t+1);}},same?'📌 Start page':'📌 Start here'),
     pin&&h('button',{type:'button',className:'btn btn-ghost btn-sm',style:{fontSize:10.5,padding:'2px 8px'},title:'Go back to the default start page',onClick:()=>{saveStartPin(user,null);setT(t=>t+1);}},'Clear'));
@@ -33,12 +35,14 @@ function StartPagePin({user,activePage,selectedSalon,salonTab}){
 window.__sosInstall=window.__sosInstall||null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();window.__sosInstall=e;try{window.dispatchEvent(new Event('sos-install-ready'));}catch(err){}});
 window.addEventListener('appinstalled',()=>{window.__sosInstall=null;try{window.dispatchEvent(new Event('sos-install-ready'));}catch(err){}});
-function InstallAppButton(){
+function InstallAppButton({compact}={}){
   const h=React.createElement;const [,setT]=useState(0);
   useEffect(()=>{const f=()=>setT(t=>t+1);window.addEventListener('sos-install-ready',f);return()=>window.removeEventListener('sos-install-ready',f);},[]);
   if(!controlOn('appInstallPrompt',null))return null;
   const standalone=(window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches)||window.navigator.standalone;if(standalone)return null;
   const ios=/iphone|ipad|ipod/i.test(navigator.userAgent||'');
+  if(window.__sosInstall&&compact)return h('button',{type:'button',className:'sidebar-mini','aria-label':'Install SalonOS app',title:'📲 Install SalonOS app on this device',onClick:async()=>{const e=window.__sosInstall;if(!e)return;e.prompt();try{await e.userChoice;}catch(err){}window.__sosInstall=null;setT(t=>t+1);}},'📲');
+  if(compact)return null;
   if(window.__sosInstall)return h('button',{type:'button',className:'btn btn-primary btn-sm',style:{width:'100%',justifyContent:'center',marginTop:8,fontSize:11.5},
     onClick:async()=>{const e=window.__sosInstall;if(!e)return;e.prompt();try{await e.userChoice;}catch(err){}window.__sosInstall=null;setT(t=>t+1);}},'📲 Install SalonOS app');
   if(ios)return h('div',{style:{fontSize:10.5,color:'var(--text3)',textAlign:'center',marginTop:8}},'📲 iPhone: tap Share → “Add to Home Screen” to install SalonOS');

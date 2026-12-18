@@ -1267,22 +1267,20 @@ function App(){
           ),
           isOpen&&period&&!gateFor&&renderOutletMenu());})
       ),
-      React.createElement('div',{style:{padding:'0 12px 10px'}},
-        React.createElement('button',{className:'help-trigger',onClick:()=>setShowHelp(true)},
-          React.createElement('span',null,'❓'),React.createElement('span',null,'Help & Guide')
-        )
-      ),
-      React.createElement('div',{className:'sidebar-user'},
-        React.createElement('div',{className:'user-info'},
+      // Footer in one row: who is signed in, then small buttons for Help, Start page and Install.
+      React.createElement('div',{className:'sidebar-user sidebar-user-compact'},
+        React.createElement('div',{className:'user-info',style:{marginBottom:0}},
           React.createElement('div',{className:'user-avatar'},user?.name?.slice(0,2).toUpperCase()),
-          React.createElement('div',null,
-            React.createElement('div',{className:'user-name'},user?.name),
+          React.createElement('div',{style:{flex:1,minWidth:0}},
+            React.createElement('div',{className:'user-name',style:{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}},user?.name),
             React.createElement('div',{className:'user-role'},roleLabelForUser(user))
-          )
+          ),
+          React.createElement('div',{className:'sidebar-mini-btns'},
+            React.createElement('button',{type:'button',className:'sidebar-mini',title:'Help & Guide','aria-label':'Help & Guide',onClick:()=>setShowHelp(true)},'❓'),
+            React.createElement(StartPagePin,{user,activePage,selectedSalon,salonTab,compact:true}),
+            React.createElement(InstallAppButton,{compact:true}))
         ),
-        React.createElement(StartPagePin,{user,activePage,selectedSalon,salonTab}),
-        React.createElement(InstallAppButton,null),
-        React.createElement('div',{style:{fontSize:9.5,color:'var(--text3)',textAlign:'center',marginTop:10,paddingTop:10,borderTop:'1px solid var(--border)',letterSpacing:'0.02em'}},'Developed By CA Dharmender Saini, Gurugram')
+        React.createElement('div',{style:{fontSize:9,color:'var(--text3)',textAlign:'center',marginTop:6,opacity:.8,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}},'Developed By CA Dharmender Saini, Gurugram')
       )
     ),
     React.createElement('div',{className:'main'+(activePage==='salon'&&selectedSalon&&period&&!gateFor?' has-bottom-nav':'')},
