@@ -2012,7 +2012,7 @@ function CollectionSheetView({salon,onNavTab,period}={}){
   return React.createElement('div',{className:'fade-in'},
     React.createElement('div',{className:'section-header'},
       React.createElement('div',null,React.createElement('div',{className:'page-title'},'Collection Reco'),React.createElement('div',{className:'page-sub'},'Daily reconciliation — Cradlee vs Counter Report vs Bank Statement · '+(salon?salon.name.split('—')[0].trim():'Outlet'))),
-      salon&&React.createElement(CollectionRecoExcelButton,{salon,onNavTab})
+      salon&&React.createElement('div',{style:{display:'flex',gap:8,alignItems:'center'}},typeof SettlementMatchButton==='function'&&React.createElement(SettlementMatchButton,{salon,year:recoWorkMonth.year,month:recoWorkMonth.month,onApplied:()=>{setRecoMapTick(t=>t+1);setBankSettlements(loadBankSettlementsByDate(salonId));}}),React.createElement(CollectionRecoExcelButton,{salon,onNavTab}))
     ),
     recoUnmapped.length>0&&recoPopup&&React.createElement(UnmappedCreditsPopup,{sid:salonId,year:recoWorkMonth.year,month:recoWorkMonth.month,onMapped:()=>{setRecoMapTick(t=>t+1);setBankSettlements(loadBankSettlementsByDate(salonId));},monthLabel:RPT_MONTHS[recoWorkMonth.month]+' '+recoWorkMonth.year,onClose:()=>setRecoPopup(false),onNavTab}),
     recoUnmapped.length>0&&React.createElement('div',{style:{background:'rgba(224,82,82,0.08)',border:'1px solid rgba(224,82,82,0.35)',borderRadius:'var(--r)',padding:'8px 12px',margin:'12px 0',fontSize:12.5,display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}},
