@@ -276,9 +276,9 @@ const SALON_TABS=[
   {id:'due-dates',label:'Due Dates',icon:'📌',group:'Money'},
   {id:'recurring-expenses',label:'Recurring Expenses',icon:'🔁',group:'Money'},
   {id:'fixed-assets',label:'Fixed Assets',icon:'🏢',group:'Money'},
-  {id:'bank-upload',label:'Upload',icon:'⬆',group:'Bank'},
-  {id:'bank-statement',label:'Bank Statement',icon:'🏦',group:'Bank'},
-  {id:'bank-payment',label:'Bank Payment',icon:'🏧',group:'Bank'},
+  {id:'bank-upload',label:'Upload Statement',icon:'⬆',group:'Bank'},
+  {id:'bank-statement',label:'Mapping',icon:'🧩',group:'Bank'}, // id kept: links, permissions and saved settings use it
+  {id:'bank-payment',label:'Bank Payment Template',icon:'🏧',group:'Bank'},
   {id:'outlet-pnl',label:'P&L (Monthly)',icon:'📈',group:'Reports'},
   {id:'previous-pnl',label:'Previous Months P&L',icon:'🗂️',group:'Reports'},
   {id:'reports',label:'Reports',icon:'📇',group:'Reports'},
@@ -331,8 +331,22 @@ function BankMappingPage(p){
   const B=(m,label)=>h('button',{type:'button',role:'tab','aria-selected':mode===m,className:'bank-mode'+(mode===m?' active':''),onClick:()=>setMode(m)},label);
   return h(React.Fragment,null,
     h('div',{className:'bank-mode-bar',role:'tablist','aria-label':'Bank Statement view'},
-      B('lines','📋 All lines'),B('map',h(React.Fragment,null,'🔁 To map / reconcile',todo?h('span',{className:'bank-mode-n'},todo):null))),
-    mode==='map'?h(BankReconcileSheet,{...p,onNavTab:nav}):h(BankStatement,{...p,view:'lines',onNavTab:nav}));
+      B('lines','📋 All lines'),B('map',h(React.Fragment,null,'🔁 To map / reconcile',todo?h('span',{className:'bank-mode-n'},todo):null)),B('setup','⚙ Setup & history')),
+    mode==='map'?h(BankReconcileSheet,{...p,onNavTab:nav}):mode==='setup'?h(BankMappingSetup,{sid,onNavTab:nav}):h(BankStatement,{...p,view:'lines',onNavTab:nav}));
+}
+// Mapping → ⚙ Setup & history: what mapping depends on, in one place (each is the original panel).
+function BankMappingSetup({sid,onNavTab}){
+  const h=React.createElement;const [k,setK]=useState(0);const re=()=>setK(x=>x+1);
+  const S=(title,sub,body)=>h('div',{className:'card',style:{marginBottom:14}},h('div',{style:{fontWeight:700,fontSize:14,marginBottom:2}},title),sub&&h('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:10}},sub),body);
+  const has=n=>typeof window[n]==='function';
+  return h('div',{key:k},
+    h('div',{className:'page-title',style:{marginBottom:10}},'Mapping setup & history'),
+    S('👥 Regular payees not set up yet','Paid 2+ times but not a vendor or employee — add them so their next payments match as Sure (by name, IFSC and account).',has('RcPayeeSetup')?h(RcPayeeSetup,{sid,onDone:re}):'—'),
+    S('📏 Bank rules and own accounts','Rules for lines like rent, charges or card settlements, and your own accounts for transfers, are kept in the mapping pop-up.',
+      h('button',{className:'btn btn-ghost btn-sm',onClick:()=>onNavTab&&onNavTab('bank-statement')},'Open All lines → 🔍 Review / exceptions')),
+    S('🏦 Loans','EMIs are split into interest and principal using these.',has('RcLoans')?h(RcLoans,{sid,onNavTab}):'—'),
+    has('BlLedgerManager')&&typeof blOn==='function'&&blOn(sid)?S('📒 Tally ledgers','Ledgers each bank line goes to in the Tally export.',h(BlLedgerManager,{sid})):null,
+    S('↶ Recent mapping changes','Undo any mapping made in Reconcile or with ✓ in All lines.',has('RcRecent')?h(RcRecent,{sid,onDone:re}):'—'));
 }
 function BankStatementTab(p){return React.createElement(BankMappingPage,p);}
 function BankReconcileRoute(p){return React.createElement(BankMappingPage,{...p,startMode:'map'});}

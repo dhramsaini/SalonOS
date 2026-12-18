@@ -4503,7 +4503,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
       React.createElement('span',null,'⚠ ',React.createElement('b',null,setDtMismatch.length+' settlement line'+(setDtMismatch.length===1?'':'s')),' have a Date as per Cradlee different from the sale date in the bank narration (SETDT), e.g. '+(setDtMismatch[0].transactionDate||'')+': '+(setDtMismatch[0].cradleeDate||'blank')+' instead of '+settlementDateFromNarration(setDtMismatch[0].description)+'. Collection Reco adds bank credits by this date.'),
       React.createElement('button',{className:'btn btn-primary btn-sm',onClick:fixSetDt},'Fix from narration')),
     React.createElement('div',{className:'section-header'},
-      React.createElement('div',null,React.createElement('div',{className:'page-title'},view==='upload'?'Upload Bank Statement':'Bank Statement'),React.createElement('div',{className:'page-sub'},'Import a bank-specific statement and map transactions with Cradlee details')),
+      React.createElement('div',null,React.createElement('div',{className:'page-title'},view==='upload'?'Upload Bank Statement':view==='lines'?'Bank Mapping — statement lines':'Bank Statement'),React.createElement('div',{className:'page-sub'},'Import a bank-specific statement and map transactions with Cradlee details')),
       React.createElement('div',{className:'quick-actions'},
         onNavTab&&React.createElement('button',{className:'btn btn-ghost btn-sm',title:'Jump to Due Dates',onClick:()=>onNavTab('due-dates')},'📅 Due Dates'),
         BANK_LOGIN_URLS[bank]&&React.createElement('div',{style:{display:'flex',gap:6,alignItems:'center'}},
