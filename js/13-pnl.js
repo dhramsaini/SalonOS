@@ -2829,9 +2829,13 @@ async function buildIncentiveWorkingPdfBlob(o){
     add(g,'Incentive','amt',e=>amt(e[p+'IncAmt']),p+'IncAmt',{bold:true});
   });
   const mT=oneMult('total');const gT={name:mT?'Overall · target '+mT+'×':'Overall',dark:[51,65,85],light:[237,240,245]};
+  // Only Service shown and Overall is the same figures → leave Overall out rather than repeat it.
+  const sameAsSvc=!cols.membership&&!cols.product&&list.every(e=>Math.round(N(e.totalActual))===Math.round(N(e.svcActual))&&Math.round(N(e.totalTarget))===Math.round(N(e.svcTarget)));
+  if(!sameAsSvc){
   if(!mT)add(gT,'Target','amt',e=>amt(e.totalTarget),'totalTarget');
   add(gT,'Achieved','amt',e=>amt(e.totalActual),'totalActual');
   add(gT,'×','times',e=>times(e.totalTimesRaw),null,{tone:e=>tone(e.totalActual,e.totalTarget),totalTimes:'total'});
+  }
   const gA={name:'Additions / deductions',dark:[146,64,14],light:[253,243,230]};
   const adj=[];
   if(anyNZ('mgrIncAmt'))adj.push(['Manager','mgrIncAmt',false]);
