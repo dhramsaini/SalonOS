@@ -42,6 +42,7 @@ function makeXlKit(wb,footer){
 // previews, WhatsApp, Google Drive) show the right figures. Handles the functions these reports
 // use: + − × ÷, comparisons, SUM, ROUND, IF, ABS, MAX, RANK, and cross-sheet references.
 function xlFillResults(wb){
+  xlCheckFigures(wb); /* before stored results are overwritten by the formulas' own values */
   const sheets={};wb.eachSheet(ws=>{sheets[ws.name]=ws;});const memo={},busy={};
   const val=(sn,addr)=>{const key=sn+'!'+addr;if(key in memo)return memo[key];const ws=sheets[sn];if(!ws)return 0;const c=ws.getCell(addr);let v=c.value;
     if(v&&typeof v==='object'&&'formula' in v){if(busy[key])return 0;busy[key]=1;try{v=calc(sn,v.formula);}catch(e){v=v.result;}busy[key]=0;}
@@ -54,6 +55,81 @@ function xlFillResults(wb){
     if(v&&typeof v==='object'&&'formula' in v&&!/TEXT\(|&"|"&/.test(v.formula)){const res=val(ws.name,c.address);if(typeof res==='number'&&isFinite(res))c.value={formula:v.formula,result:Math.round(res*10000)/10000};}
     else if(v&&typeof v==='object'&&'formula' in v){const m=/^TEXT\((.+),"0\.(0+)%"\)&"(.*)"$/.exec(v.formula);if(m){try{const x=Number(calc(ws.name,m[1]))||0;c.value={formula:v.formula,result:(x*100).toFixed(m[2].length)+'%'+m[3]};}catch(e){}}}})));
   return wb;
+}
+// ── Excel figure check — runs on EVERY ExcelJS workbook the app saves (xlPatchExcelJS wraps
+// writeBuffer), so a download can never show different figures from the screen:
+//  1. A formula cell carries the app's own figure as its stored result. If the formula, worked
+//     out, gives something else (typed amounts, special rules, slabs, arrears, manual pay… that
+//     the formula doesn't know about), Excel would recalculate on open and show a wrong figure —
+//     so the cell keeps the app's figure as a plain number. A stored result of 0 / blank is a
+//     placeholder (filled later by xlFillResults) and is not checked.
+//  2. A TOTAL row that left a money column blank (e.g. OT Inc) gets a SUM for it.
+// Every change goes to window.__xlCheckLog (tests read it) and the console.
+function xlEvaluator(wb){
+  const sheets={};wb.eachSheet(ws=>{sheets[ws.name]=ws;});const memo={},busy={};
+  const val=(sn,addr)=>{const key=sn+'!'+addr;if(key in memo)return memo[key];const ws=sheets[sn];if(!ws)return 0;const c=ws.getCell(addr);let v=c.value;
+    if(v&&typeof v==='object'&&'formula' in v){if(busy[key])throw new Error('cycle');busy[key]=1;try{v=calc(sn,v.formula);}finally{busy[key]=0;}}
+    else if(v&&typeof v==='object'&&'sharedFormula' in v)throw new Error('shared formula');
+    else if(v&&typeof v==='object'&&'text' in v)v=v.text;
+    else if(v&&typeof v==='object'&&'result' in v)v=v.result;
+    memo[key]=v;return v;};
+  const rng=(sn,a,b)=>{const ws=sheets[sn];if(!ws)return[];const A=ws.getCell(a),B=ws.getCell(b),o=[];for(let r=A.row;r<=B.row;r++)for(let c=A.col;c<=B.col;c++)o.push(val(sn,ws.getCell(r,c).address));return o;};
+  const flat=a=>a.flat(9).map(x=>Number(x)||0);
+  const calc=(sn,f)=>{if(/"/.test(f)&&/&/.test(f))throw new Error('text formula');
+    if(/[A-Z]+\(/.test(f.replace(/"[^"]*"/g,'').replace(/\b(SUM|ROUND|IF|ABS|MAX|MIN|RANK|SUMIF|SUMIFS)\(/g,'')))throw new Error('unsupported function');
+    const src=f.replace(/(?:'([^']+)'!)?\$?([A-Z]{1,3})\$?(\d+)(?::\$?([A-Z]{1,3})\$?(\d+))?(?![\w(])/g,(m,s2,c1,r1,c2,r2)=>c2?'G('+JSON.stringify(s2||sn)+',"'+c1+r1+'","'+c2+r2+'")':'V('+JSON.stringify(s2||sn)+',"'+c1+r1+'")').replace(/<>/g,'!=').replace(/([^<>!=])=([^=])/g,'$1==$2');
+    return new Function('V','G','SUM','ROUND','IF','ABS','MAX','RANK','MIN','SUMIF','SUMIFS','return '+src)((s2,a)=>{const v=val(s2,a);return v==null||v===''?0:v;},rng,(...a)=>flat(a).reduce((x,y)=>x+y,0),(x,d)=>{const p=Math.pow(10,d||0);return Math.sign(x)*Math.round(Math.abs(x)*p)/p;},(c,a,b)=>c?a:b,Math.abs,(...a)=>Math.max(...flat(a)),(x,arr,o)=>1+flat(arr).filter(y=>o?y<x:y>x).length,(...a)=>Math.min(...flat(a)),(cr,crit,sr)=>cr.reduce((t,c,i)=>t+(String(c)===String(crit)?(Number(sr[i])||0):0),0),(sr,...pairs)=>sr.reduce((t,v,i)=>{for(let k=0;k<pairs.length;k+=2){if(String(pairs[k][i])!==String(pairs[k+1]))return t;}return t+(Number(v)||0);},0));};
+  return{val};
+}
+const XL_MONEY_HDR=/(\binc\b|incentive|amount|\bamt\b|salary|gross|\bnet\b|\bpay|tds|\bpf\b|esic|tax|penalty|adv|sale|cost|charge|fee|wage|bonus|arrear|deduct|earn|total|₹)/i;
+const XL_NOT_MONEY_HDR=/(rate|%|times|×|achv|achievement|days|hrs|hours|s\.?\s?no|^no\.?$|code|ifsc|account|uan|ip number|status|mode|date|month|target)/i;
+function xlCheckFigures(wb){
+  if(!wb||typeof wb.eachSheet!=='function'||wb.__xlChecked)return wb;
+  wb.__xlChecked=true;const log=(window.__xlCheckLog=window.__xlCheckLog||[]);const n0=log.length;
+  try{
+    // 1. formula vs the app's figure — one cell at a time, re-working everything after each fix,
+    //    because fixing a line changes the totals that use it (those then agree and stay live)
+    for(let pass=0;pass<500;pass++){
+      const E=xlEvaluator(wb);let changed=0;
+      wb.eachSheet(ws=>ws.eachRow(row=>row.eachCell(c=>{if(changed||(c.isMerged&&c.master!==c))return;const v=c.value;
+        if(!v||typeof v!=='object'||!('formula' in v))return;const want=v.result;
+        if(typeof want!=='number'||!isFinite(want)||want===0)return;
+        let got;try{got=E.val(ws.name,c.address);}catch(e){return;}
+        if(typeof got!=='number'||!isFinite(got))return;
+        // a plain SUM of a column adds rounded lines, so allow ½ rupee of rounding per line
+        const sm=/^SUM\(\$?([A-Z]{1,3})\$?(\d+):\$?([A-Z]{1,3})\$?(\d+)\)$/.exec(v.formula);
+        const tol=Math.abs(want)<5?0.002:sm?Math.max(1.01,(Math.abs(Number(sm[4])-Number(sm[2]))+1)*0.5):1.01;
+        if(Math.abs(got-want)>tol){c.value=want;changed++;log.push({sheet:ws.name,cell:c.address,kind:'figure',formula:v.formula,formulaGave:got,kept:want});}
+      })));
+      if(!changed)break;
+    }
+    // 2. TOTAL rows: a money column with only numbers above it, but nothing in the total cell
+    const isHdr=row=>{let s=0,o=0;row.eachCell(c=>{const v=c.value;if(v==null||v==='')return;if(typeof v==='string')s++;else o++;});return s>=2&&!o;};
+    wb.eachSheet(ws=>ws.eachRow((row,rn)=>{const a=row.getCell(1).value;if(typeof a!=='string'||!/^total(\s*\(selected\))?$/i.test(a.trim()))return;
+      let hdr=0;for(let r=rn-1;r>=1&&r>=rn-2000;r--){if(isHdr(ws.getRow(r))){hdr=r;break;}}
+      if(!hdr||rn-hdr<2)return;
+      for(let col=2;col<=ws.columnCount;col++){const tc=row.getCell(col);if(tc.isMerged||(tc.value!=null&&tc.value!==''))continue;
+        const h=ws.getRow(hdr).getCell(col).value,hs=typeof h==='string'?h:'';
+        if(!XL_MONEY_HDR.test(hs)||XL_NOT_MONEY_HDR.test(hs))continue;
+        let nums=0,other=0;for(let r=hdr+1;r<rn;r++){const v=ws.getRow(r).getCell(col).value;if(v==null||v==='')continue;if(typeof v==='number'||(typeof v==='object'&&'formula' in v))nums++;else other++;}
+        if(!nums||other)continue;
+        const L=ws.getColumn(col).letter,left=row.getCell(col-1);tc.value={formula:'SUM('+L+(hdr+1)+':'+L+(rn-1)+')'};
+        if(left.font)tc.font=left.font;if(left.fill)tc.fill=left.fill;if(left.border)tc.border=left.border;tc.numFmt=ws.getRow(rn-1).getCell(col).numFmt||'#,##0';tc.alignment={horizontal:'right'};
+        log.push({sheet:ws.name,cell:tc.address,kind:'total',header:hs});}
+    }));
+    // stored results for formulas that have none, so phone / Drive previews show the figures too
+    const E=xlEvaluator(wb);
+    wb.eachSheet(ws=>ws.eachRow(row=>row.eachCell(c=>{const v=c.value;if(v&&typeof v==='object'&&'formula' in v&&v.result==null){try{const g=E.val(ws.name,c.address);if(typeof g==='number'&&isFinite(g))c.value={formula:v.formula,result:g};}catch(e){}}})));
+  }catch(e){console.warn('Excel figure check skipped:',e&&e.message);}
+  if(log.length>n0)console.info('Excel figure check: '+(log.length-n0)+' change(s)',log.slice(n0,n0+20));
+  return wb;
+}
+// Wraps ExcelJS's writeBuffer once, so every workbook passes xlCheckFigures before it is saved.
+function xlPatchExcelJS(){
+  try{const X=window.ExcelJS;if(!X||X.__xlPatched)return;const p=Object.getPrototypeOf(new X.Workbook().xlsx);
+    const orig=p.writeBuffer;if(typeof orig!=='function')return;
+    p.writeBuffer=function(...a){try{xlCheckFigures(this.workbook);}catch(e){}return orig.apply(this,a);};X.__xlPatched=true;
+  }catch(e){console.warn('Excel figure check not installed:',e&&e.message);}
 }
 async function xlDownload(wb,filename){
   xlFillResults(wb);

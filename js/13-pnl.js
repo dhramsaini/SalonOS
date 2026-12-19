@@ -1999,7 +1999,7 @@ function loadScript(url){
       if(fn===rej)delete _loaded[url]; // don't cache a failure — the next attempt should retry, not stay stuck
       fn(arg);
     };
-    s.onload=()=>finish(res,true);
+    s.onload=()=>{if(window.ExcelJS&&typeof xlPatchExcelJS==='function')xlPatchExcelJS();finish(res,true);}; /* every ExcelJS file passes the figure check (js/25) */
     s.onerror=()=>finish(rej,new Error('Could not load '+url.split('/').pop()+' — check your internet connection and try again'));
     document.head.appendChild(s);
   });
@@ -2179,6 +2179,7 @@ const CDN_EXCELJS_URL='https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exce
 async function loadExcelJS(){
   await loadScript(CDN_EXCELJS_URL);
   if(!window.ExcelJS)throw new Error('Excel engine unavailable — check your internet connection.');
+  if(typeof xlPatchExcelJS==='function')xlPatchExcelJS();
 }
 // Rows whose first cell reads like a grand total / key subtotal get the highlighted "total row"
 // treatment (bold, tinted background, top border) — same visual language as the PDF/Word exports.
