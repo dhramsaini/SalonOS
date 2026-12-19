@@ -2378,6 +2378,13 @@ async function buildSalaryWorkingExcelBlob({title,workings,cols,metaFor,MONTHS,s
 // category's Incentive amount are all formulas too, built from Achieved and Rate cells on the
 // same row (edit either and Incentive recalculates). Mgr Incentive stays a value — it comes from
 // the separate salon-wide Manager Incentive panel, not a per-row rate.
+// One incentive amount cell for the Incentive Working Excel: the live formula when
+// ROUND(achieved × rate% / 100) equals the app's figure, otherwise the app's figure as a number.
+function incXlAmt(achieved,rate,amount,formula){
+  const amt=Number(amount)||0,rt=Number(rate);
+  if(rate==null||rate===''||!isFinite(rt))return amt;
+  return Math.round((Number(achieved)||0)*rt/100)===Math.round(amt)?{formula,result:amt}:amt;
+}
 async function buildIncentiveWorkingExcelBlob({title,incData,targetMult,includeBankDetails,includeOT}){
   await loadExcelJS();
   const wb=new ExcelJS.Workbook();
@@ -2429,14 +2436,19 @@ async function buildIncentiveWorkingExcelBlob({title,incData,targetMult,includeB
       svcRate:e.svcRateUsed,memRate:e.memRateUsed,prodRate:e.prodRateUsed!=null?e.prodRateUsed:'',
       penalty:e.penaltyAmt||0,
       advAdj:e.advAdj||0,
-      svcInc:{formula:'ROUND('+L('svcAchieved')+r+'*'+L('svcRate')+r+'/100,0)',result:e.svcIncAmt},
-      memInc:{formula:'ROUND('+L('memAchieved')+r+'*'+L('memRate')+r+'/100,0)',result:e.memIncAmt},
-      // Rule 2 (flat ₹ amount, irrespective of Product Sale) has no rate to build a formula off
-      // of — falls back to the plain figure instead of a formula referencing an empty rate cell.
-      prodInc:e.prodRateUsed!=null?{formula:'ROUND('+L('prodAchieved')+r+'*'+L('prodRate')+r+'/100,0)',result:e.prodIncAmt}:e.prodIncAmt,
+      // Svc / Mem / Prod Inc: keep the "Achieved × Rate %" formula only when it gives exactly the
+      // amount on screen. Typed amounts (manual Prod Inc), membership rules, slabs, pro-rata etc.
+      // don't follow that formula, so those rows get the on-screen figure as a plain number —
+      // otherwise Excel recalculates on open and the sheet stops matching the screen.
+      svcInc:incXlAmt(e.svcActual,e.svcRateUsed,e.svcIncAmt,'ROUND('+L('svcAchieved')+r+'*'+L('svcRate')+r+'/100,0)'),
+      memInc:incXlAmt(e.memActual,e.memRateUsed,e.memIncAmt,'ROUND('+L('memAchieved')+r+'*'+L('memRate')+r+'/100,0)'),
+      prodInc:incXlAmt(e.prodActual,e.prodRateUsed,e.prodIncAmt,'ROUND('+L('prodAchieved')+r+'*'+L('prodRate')+r+'/100,0)'),
       mgrInc:e.mgrIncAmt||0,
       ...(includeOT?{otAmt:e.otAmt||0}:{}),
-      totalInc:{formula:'MAX(0,'+L('svcInc')+r+'+'+L('memInc')+r+'+'+L('prodInc')+r+'+'+L('mgrInc')+r+(includeOT?'+'+L('otAmt')+r:'')+'-'+L('penalty')+r+'-'+L('advAdj')+r+')',result:e.totalInc},
+      // Total: formula only when it adds up to the on-screen Total (adjustments, rounding or a typed
+      // whole amount can make them differ) — else the on-screen figure as a plain number.
+      totalInc:(()=>{const n=v=>Math.round(Number(v)||0),sum=Math.max(0,n(e.svcIncAmt)+n(e.memIncAmt)+n(e.prodIncAmt)+n(e.mgrIncAmt)+(includeOT?n(e.otAmt):0)-n(e.penaltyAmt)-n(e.advAdj));
+        return sum===n(e.totalInc)?{formula:'MAX(0,'+L('svcInc')+r+'+'+L('memInc')+r+'+'+L('prodInc')+r+'+'+L('mgrInc')+r+(includeOT?'+'+L('otAmt')+r:'')+'-'+L('penalty')+r+'-'+L('advAdj')+r+')',result:e.totalInc}:(Number(e.totalInc)||0);})(),
       bankName:e.bankName||'',accountNo:e.accountNo||'',ifsc:e.ifsc||''
     };
     const excelRow=ws.addRow(colDefs.map(c=>rowVals[c.id]));
@@ -2452,7 +2464,7 @@ async function buildIncentiveWorkingExcelBlob({title,incData,targetMult,includeB
   });
 
   const lastDataRow=headerRowIdx+incData.length;
-  const SUMMABLE=new Set(['salary','svcTarget','svcAchieved','memTarget','memAchieved','prodTarget','prodAchieved','totalTarget','totalAchieved','penalty','advAdj','svcInc','memInc','prodInc','mgrInc','totalInc']);
+  const SUMMABLE=new Set(['salary','svcTarget','svcAchieved','memTarget','memAchieved','prodTarget','prodAchieved','totalTarget','totalAchieved','penalty','advAdj','svcInc','memInc','prodInc','mgrInc','otAmt','totalInc']);
   const totalCells=colDefs.map((c,i)=>{
     if(i===0)return 'TOTAL';
     if(SUMMABLE.has(c.id)){const Lc=excelColLetter(i+1);return{formula:'SUM('+Lc+(headerRowIdx+1)+':'+Lc+lastDataRow+')'};}
