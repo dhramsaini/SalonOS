@@ -90,7 +90,7 @@ function incBreakdownLines(sid,y,m,w){
   if(Number(w.otAmt))add('Overtime',ivM(w.otAmt),w.manualInc&&w.manualInc.ot!=null?'typed in ✍ Manual incentive':ivM(w.salary)+' ÷ '+w.otDays+' days ÷ '+w.otNormalHours+' h × '+w.otHours+' h','earn');
   if(Number(w.penaltyAmt))add('Penalty','− '+ivM(w.penaltyAmt),w.manualInc&&w.manualInc.pen!=null?'typed in ✍ Manual incentive':'','ded');
   if(Number(w.advAdj))add('Advance recovered','− '+ivM(w.advAdj),'','ded');
-  const a=w.incAdj||{};if(a.team)add('Team incentive',ivM(a.team),'','earn');if(a.feedback)add('Client feedback','− '+ivM(a.feedback),'average '+a.fbAvg+'★','ded');if(a.clawback)add('Clawback','− '+ivM(a.clawback),(a.clawLines||[]).length+' bill(s)','ded');if(a.capped)add('Cap','− '+ivM(a.capped),'','ded');if(a.floored)add('New-joiner floor top-up',ivM(a.floored),'','earn');
+  const a=w.incAdj||{};if(a.team)add('Team incentive',ivM(a.team),'','earn');if(a.feedback)add('Client feedback','− '+ivM(a.feedback),'average '+a.fbAvg+'★','ded');if(a.clawback)add('Clawback','− '+ivM(a.clawback),(a.clawLines||[]).length+' invoice(s)','ded');if(a.capped)add('Cap','− '+ivM(a.capped),'','ded');if(a.floored)add('New-joiner floor top-up',ivM(a.floored),'','earn');
   if(w.manualInc&&w.manualInc.total!=null)add('Incentive typed in by hand',ivM(w.manualInc.total),'✍ Manual incentive — replaces the lines above; advance recovery is still taken off','earn');
   add('Total incentive',ivM(w.totalInc),'never below ₹0','total');return L;
 }

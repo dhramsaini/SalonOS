@@ -56,7 +56,7 @@ function MsmeField({form,setForm,who}){
       h('input',{className:'form-control',value:no,placeholder:'UDYAM-KR-03-0012345',style:{textTransform:'uppercase'},maxLength:19,onChange:e=>set('msmeNo',e.target.value.toUpperCase().replace(/\s/g,''))}),
       h('div',{style:{fontSize:10.5,marginTop:3,color:no&&!msmeNoOk(no)?'var(--orange)':'var(--text3)'}},
         no&&!msmeNoOk(no)?'⚠ The Udyam number looks like UDYAM-XX-00-0000000 (state code, district code, 7 digits).'
-        :who==='vendor'||!who?(form.msmeType==='Medium'?'Medium enterprises are not covered by the 45-day payment rule.':'Micro and Small: bills must be paid within 45 days (15 days if no credit terms were agreed), or the expense is not allowed that year — sec. 43B(h).'):'Shown on documents and used for MSME benefits.')):null);
+        :who==='vendor'||!who?(form.msmeType==='Medium'?'Medium enterprises are not covered by the 45-day payment rule.':'Micro and Small: invoices must be paid within 45 days (15 days if no credit terms were agreed), or the expense is not allowed that year — sec. 43B(h).'):'Shown on documents and used for MSME benefits.')):null);
 }
 // Before saving a vendor / outlet. Returns true to go ahead.
 function msmeSaveOk(form){
@@ -93,9 +93,9 @@ function VendorAgeingPanel({sid,onNavTab}){
   return h('div',null,
     McCard({title:'📆 Vendor ageing',sub:'Unpaid bills by how old they are (from the booking date). Credit days come from each vendor’s Payment Terms.',children:
       rows.length?h('div',null,mcStats([mcStat('Total unpaid',MC_M(tot),'var(--red)'),mcStat('Overdue',MC_M(rows.reduce((t,r)=>t+r.od,0)),'#b45309'),mcStat('Older than 90 days',MC_M(T[3]),T[3]?'var(--red)':undefined),mcStat('Vendors',rows.length)]),
-        mcTable(['Vendor','Terms','0–30 days','31–60','61–90','90+','Total','Overdue'],rows.map(r=>[r.name,r.terms,...r.b.map(x=>x?MC_M(x):'—'),h('b',null,MC_M(r.tot)),r.od?h('span',{style:{color:'var(--red)'}},MC_M(r.od)):'—']),{right:[2,3,4,5,6,7],foot:['Total','',...T.map(MC_M),MC_M(tot),'']})):mcEmpty('✓ No unpaid vendor bills.',true)}),
-    McCard({title:'💸 Payment run — bills due',sub:'Tick the bills to pay; they go into a Bank Payment Template file with the amounts filled in. When the bank debit appears, Reconcile links it to these bills.',
-      right:[h('select',{key:'s',className:'form-control',style:{width:'auto'},value:show,onChange:e=>setShow(e.target.value)},h('option',{value:'week'},'Overdue + due in 7 days'),h('option',{value:'all'},'All unpaid bills')),
+        mcTable(['Vendor','Terms','0–30 days','31–60','61–90','90+','Total','Overdue'],rows.map(r=>[r.name,r.terms,...r.b.map(x=>x?MC_M(x):'—'),h('b',null,MC_M(r.tot)),r.od?h('span',{style:{color:'var(--red)'}},MC_M(r.od)):'—']),{right:[2,3,4,5,6,7],foot:['Total','',...T.map(MC_M),MC_M(tot),'']})):mcEmpty('✓ No unpaid vendor invoices.',true)}),
+    McCard({title:'💸 Payment run — invoices due',sub:'Tick the invoices to pay; they go into a Bank Payment Template file with the amounts filled in. When the bank debit appears, Reconcile links it to these invoices.',
+      right:[h('select',{key:'s',className:'form-control',style:{width:'auto'},value:show,onChange:e=>setShow(e.target.value)},h('option',{value:'week'},'Overdue + due in 7 days'),h('option',{value:'all'},'All unpaid invoices')),
         h('button',{key:'b',className:'btn btn-primary btn-sm',disabled:!pick.size,onClick:run},'🏧 Make payment file ('+pick.size+(pick.size?' · '+MC_M(pickedAmt):'')+')')],
       children:list.length?mcTable(['',`Vendor`,'Bill no.','Bill date','Due','Status','Unpaid'],list.map(b=>{const id=b.inv.id||b.inv.invoiceNo;const noBank=!(b.vendor&&b.vendor.accountNo&&b.vendor.ifsc);
         return[h('input',{type:'checkbox',checked:pick.has(id),disabled:noBank,title:noBank?'Add this vendor’s bank account and IFSC first':'',onChange:e=>setPick(p=>{const n=new Set(p);e.target.checked?n.add(id):n.delete(id);return n;})}),
@@ -106,13 +106,13 @@ function MsmePanel({sid}){
   const h=React.createElement;const vendors=loadVendors(sid)||[];const ms=vendors.filter(v=>v.msme==='Yes');const bills=mcOpenBills(sid).filter(b=>b.msme);
   const crossed=bills.filter(b=>b.msme.left<0),soon=bills.filter(b=>b.msme.left>=0&&b.msme.left<=7);
   const noNo=ms.filter(v=>!msmeNoOk(v.msmeNo));const t=new Date();const fyEnd=(t.getMonth()>=3?t.getFullYear()+1:t.getFullYear())+'-03-31';
-  return McCard({title:'🏭 MSME 45-day rule',sub:'Micro and Small vendors must be paid within the agreed credit days (at most 45; 15 if none agreed). A bill still unpaid past that on 31 March is not allowed as an expense for the year (Income-tax sec. 43B(h)) — it is allowed only in the year it is paid.',children:
+  return McCard({title:'🏭 MSME 45-day rule',sub:'Micro and Small vendors must be paid within the agreed credit days (at most 45; 15 if none agreed). An invoice still unpaid past that on 31 March is not allowed as an expense for the year (Income-tax sec. 43B(h)) — it is allowed only in the year it is paid.',children:
     h('div',null,mcStats([mcStat('MSME vendors',ms.length),mcStat('Past the limit',crossed.length+' · '+MC_M(crossed.reduce((a,b)=>a+b.bal,0)),crossed.length?'var(--red)':'var(--green)'),
         mcStat('Reaching it in 7 days',soon.length+' · '+MC_M(soon.reduce((a,b)=>a+b.bal,0)),soon.length?'#b45309':undefined),mcStat('Days to 31 March',mcDiff(mcToday(),fyEnd))]),
       !ms.length?mcEmpty('No vendor is marked MSME yet. Edit a vendor → “Is this vendor registered as MSME?” → Yes, and enter the Udyam number.'):null,
       noNo.length?h('div',{style:{fontSize:12.5,color:'#b45309',marginBottom:8}},'⚠ MSME without a valid Udyam number: '+noNo.map(v=>v.name).join(', ')):null,
       crossed.length||soon.length?mcTable(['Vendor','Category','Bill no.','Bill date','Pay by','Status','Unpaid'],crossed.concat(soon).map(b=>[b.vendor.name,b.vendor.msmeType||'—',b.inv.invoiceNo||'—',mcDmy(b.billIso),mcDmy(b.msme.dueIso),
-        b.msme.left<0?mcTag((-b.msme.left)+' days past','red'):mcTag(b.msme.left+' days left','amber'),MC_M(b.bal)]),{right:[6]}):ms.length?mcEmpty('✓ No MSME bill is past or near its limit.',true):null)});
+        b.msme.left<0?mcTag((-b.msme.left)+' days past','red'):mcTag(b.msme.left+' days left','amber'),MC_M(b.bal)]),{right:[6]}):ms.length?mcEmpty('✓ No MSME invoice is past or near its limit.',true):null)});
 }
 // GSTR-2B (download from the GST portal → Returns → GSTR-2B → Excel) against vendor bills.
 function mcParse2b(sheets){
@@ -136,12 +136,12 @@ function Gstr2bPanel({sid}){
     const notIn2b=books.filter(b=>!used.has(b)&&b.d>=from);
     setRes({n:L.length,from,to,matched,differs,notInBooks,notIn2b,file:f.name});if(typeof gstr2bSaveSummary==='function')gstr2bSaveSummary(sid,{to,file:f.name,matched,differs,notInBooks,notIn2b});}catch(e){setErr('Could not read the file: '+e.message);}};
   const vName=id=>{const v=(loadVendors(sid)||[]).find(x=>x.id===id);return v?v.name:id;};
-  return McCard({title:'🧾 GSTR-2B match',sub:'Upload the GSTR-2B Excel from the GST portal. Bills with GST that are not in 2B mean the input credit is not available yet — follow up with the vendor before claiming it.',
+  return McCard({title:'🧾 GSTR-2B match',sub:'Upload the GSTR-2B Excel from the GST portal. Invoices with GST that are not in 2B mean the input credit is not available yet — follow up with the vendor before claiming it.',
     right:h('label',{className:'btn btn-primary btn-sm',style:{cursor:'pointer'}},'⬆ Upload GSTR-2B',h('input',{type:'file',accept:'.xlsx,.xls',style:{display:'none'},onChange:e=>{const f=e.target.files&&e.target.files[0];if(f)load(f);e.target.value='';}})),
     children:err?h('div',{style:{color:'var(--red)',fontSize:12.5}},err):!res?mcEmpty('Nothing loaded yet. The file is read here only — nothing is saved.'):h('div',null,
       h('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:8}},res.file+' · '+res.n+' invoices · '+mcDmy(res.from)+' – '+mcDmy(res.to)),
-      mcStats([mcStat('Matched',res.matched.length,'var(--green)'),mcStat('GST amount differs',res.differs.length,res.differs.length?'#b45309':undefined),mcStat('Bill entered, not in 2B',res.notIn2b.length+' · GST '+MC_M(res.notIn2b.reduce((a,b)=>a+b.tax,0)),res.notIn2b.length?'var(--red)':undefined),
-        mcStat('In 2B, no bill entered',res.notInBooks.length+' · GST '+MC_M(res.notInBooks.reduce((a,b)=>a+b.tax,0)),res.notInBooks.length?'#b45309':undefined)]),
+      mcStats([mcStat('Matched',res.matched.length,'var(--green)'),mcStat('GST amount differs',res.differs.length,res.differs.length?'#b45309':undefined),mcStat('Invoice entered, not in 2B',res.notIn2b.length+' · GST '+MC_M(res.notIn2b.reduce((a,b)=>a+b.tax,0)),res.notIn2b.length?'var(--red)':undefined),
+        mcStat('In 2B, no invoice entered',res.notInBooks.length+' · GST '+MC_M(res.notInBooks.reduce((a,b)=>a+b.tax,0)),res.notInBooks.length?'#b45309':undefined)]),
       h('div',{style:{display:'flex',gap:6,marginBottom:8}},[['notIn2b','Not in 2B'],['notInBooks','No bill entered'],['differs','Amount differs'],['matched','Matched']].map(([k,l])=>h('button',{key:k,className:'btn btn-sm '+(tab===k?'btn-primary':'btn-ghost'),onClick:()=>setTab(k)},l))),
       tab==='notIn2b'?mcTable(['Vendor','GSTIN','Bill no.','Date','GST'],res.notIn2b.map(b=>[vName(b.i.vendorId),b.g||mcTag('no GSTIN','amber'),b.i.invoiceNo,mcDmy(b.d),MC_M(b.tax)]),{right:[4]})
       :tab==='notInBooks'?mcTable(['Supplier','GSTIN','Invoice','Date','Value','GST'],res.notInBooks.map(x=>[x.name,x.gstin,x.inv,mcDmy(x.date),MC_M(x.value),MC_M(x.tax)]),{right:[4,5]})
@@ -163,13 +163,13 @@ function VendorStatementPanel({sid}){
       const from=L.map(x=>x.d).sort()[0],to=L.map(x=>x.d).sort().slice(-1)[0];
       const usedI=new Set(),usedP=new Set();const theirBillsMissing=[],theirPaysMissing=[];
       L.forEach(x=>{if(x.dr>0){const k=mcInvKey(x.text);const i=invs.find(i=>!usedI.has(i)&&mcInvKey(i.invoiceNo)&&k.includes(mcInvKey(i.invoiceNo)))||invs.find(i=>!usedI.has(i)&&Math.abs((Number(i.amount)||0)-x.dr)<=1&&Math.abs(mcDiff(mcIso(i.invoiceDate),x.d))<=7);
-          if(i){usedI.add(i);if(Math.abs((Number(i.amount)||0)-x.dr)>1)theirBillsMissing.push({...x,note:'amount differs: ours '+MC_M(i.amount)});}else theirBillsMissing.push({...x,note:'bill not entered here'});}
+          if(i){usedI.add(i);if(Math.abs((Number(i.amount)||0)-x.dr)>1)theirBillsMissing.push({...x,note:'amount differs: ours '+MC_M(i.amount)});}else theirBillsMissing.push({...x,note:'invoice not entered here'});}
         else if(x.cr>0){const p=pays.find(p=>!usedP.has(p)&&Math.abs(p.amt-x.cr)<=1&&p.d&&Math.abs(mcDiff(p.d,x.d))<=7);if(p)usedP.add(p);else theirPaysMissing.push({...x,note:'payment not recorded here'});}});
       const oursMissing=invs.filter(i=>!usedI.has(i)&&mcIso(i.invoiceDate)>=from&&mcIso(i.invoiceDate)<=to);
       const paysMissing=pays.filter(p=>!usedP.has(p)&&p.d>=from&&p.d<=to);
       const theirBal=L.reduce((t,x)=>t+x.dr-x.cr,0);const ourBal=invs.reduce((t,i)=>t+(Number(i.amount)||0)-mcPaid(i),0);
       setRes({from,to,n:L.length,theirBillsMissing,theirPaysMissing,oursMissing,paysMissing,theirBal,ourBal});}catch(e){setErr('Could not read the file: '+e.message);}};
-  return McCard({title:'📒 Vendor statement match',sub:'Ask the vendor for their ledger of your account (Excel), choose the vendor and upload it. Lists bills or payments that are on one side only, and amounts that differ.',
+  return McCard({title:'📒 Vendor statement match',sub:'Ask the vendor for their ledger of your account (Excel), choose the vendor and upload it. Lists invoices or payments that are on one side only, and amounts that differ.',
     right:[h('select',{key:'v',className:'form-control',style:{width:'auto',maxWidth:230},value:vid,onChange:e=>{setVid(e.target.value);setRes(null);}},h('option',{value:''},'— choose vendor —'),vendors.map(v=>h('option',{key:v.id,value:v.id},v.name))),
       h('label',{key:'u',className:'btn btn-primary btn-sm',style:{cursor:'pointer',opacity:vid?1:.5}},'⬆ Upload their ledger',h('input',{type:'file',accept:'.xlsx,.xls,.csv',style:{display:'none'},disabled:!vid,onChange:e=>{const f=e.target.files&&e.target.files[0];if(f)load(f);e.target.value='';}}))],
     children:err?h('div',{style:{color:'var(--red)',fontSize:12.5}},err):!res?mcEmpty('The file is read here only — nothing is saved.'):h('div',null,
@@ -203,8 +203,8 @@ function SpendWatchPanel({sid}){
     const perBill=e.n[months[0]]?last/e.n[months[0]]:0;const prevBills=months.slice(1).reduce((t,m)=>t+(e.n[m]||0),0);const prevPer=prevBills?months.slice(1).reduce((t,m)=>t+(e.m[m]||0),0)/prevBills:0;
     return{...e,last,avg,seen:seen.length,perBill,prevPer};}).filter(r=>r.seen>=2&&r.avg>=1000&&(r.last>r.avg*1.25||(r.perBill&&r.prevPer&&r.perBill>r.prevPer*1.15))).sort((a,b)=>(b.last-b.avg)-(a.last-a.avg));
   const vn=id=>{const v=vendors.find(x=>x.id===id);return v?v.name:id;};const [y,m]=months[0].split('-');
-  return McCard({title:'📈 Spend & rate watch',sub:'Vendors whose bills in '+MC_MON[Number(m)-1]+' '+y+' are 25%+ above their usual month, or whose average bill went up 15%+ — a rate rise or extra quantity worth asking about. (Bills don’t carry item rates, so this compares bill amounts before GST.)',
-    children:rows.length?mcTable(['Vendor','Category','Last month','Usual month','Change','Avg bill now','Avg bill before'],rows.map(r=>[vn(r.vid),r.cat,MC_M(r.last),MC_M(r.avg),mcTag('+'+Math.round((r.last/r.avg-1)*100)+'%',r.last>r.avg*1.5?'red':'amber'),MC_M(r.perBill),MC_M(r.prevPer)]),{right:[2,3,4,5,6]}):mcEmpty('✓ No vendor’s spend or bill size jumped last month.',true)});
+  return McCard({title:'📈 Spend & rate watch',sub:'Vendors whose invoices in '+MC_MON[Number(m)-1]+' '+y+' are 25%+ above their usual month, or whose average invoice went up 15%+ — a rate rise or extra quantity worth asking about. (Invoices don’t carry item rates, so this compares invoice amounts before GST.)',
+    children:rows.length?mcTable(['Vendor','Category','Last month','Usual month','Change','Avg invoice now','Avg bill before'],rows.map(r=>[vn(r.vid),r.cat,MC_M(r.last),MC_M(r.avg),mcTag('+'+Math.round((r.last/r.avg-1)*100)+'%',r.last>r.avg*1.5?'red':'amber'),MC_M(r.perBill),MC_M(r.prevPer)]),{right:[2,3,4,5,6]}):mcEmpty('✓ No vendor’s spend or invoice size jumped last month.',true)});
 }
 function VendorChecksTab({salon,onNavTab}){
   const h=React.createElement;const sid=salon&&salon.id;if(sid==null)return null;
@@ -266,7 +266,7 @@ function mcBankBalance(sid){const rows=bankRowsFor(sid)||[];try{if(typeof mbLate
   const L=rows.map(r=>({iso:mcIso(r.transactionDate),b:r.closingBalance})).filter(x=>x.iso&&x.b!==''&&x.b!=null&&!isNaN(mcNum(x.b))).sort((a,b)=>a.iso.localeCompare(b.iso));return L.length?{b:mcNum(L[L.length-1].b),iso:L[L.length-1].iso}:null;}
 function mcForecast(sid){
   const today=mcToday();const end=mcAdd(today,30);const out=[];
-  const overdue=[];mcOpenBills(sid).forEach(b=>{const x={d:b.dueIso<today?today:b.dueIso,what:'Vendor bill '+(b.inv.invoiceNo||'')+' — '+(b.vendor?b.vendor.name:''),amt:b.bal,kind:'Vendor'};if(b.dueIso<today)overdue.push({...x,kind:'Vendor (overdue)'});else if(b.dueIso<=end)out.push(x);});
+  const overdue=[];mcOpenBills(sid).forEach(b=>{const x={d:b.dueIso<today?today:b.dueIso,what:'Vendor invoice '+(b.inv.invoiceNo||'')+' — '+(b.vendor?b.vendor.name:''),amt:b.bal,kind:'Vendor'};if(b.dueIso<today)overdue.push({...x,kind:'Vendor (overdue)'});else if(b.dueIso<=end)out.push(x);});
   try{(allDueItemsFor(sid)||[]).forEach(d=>{if(!d||d.paid||d.status==='done'||!(Number(d.amount)>0))return;const due=mcIso(d.dueDate||d.due);if(!due||due>end)return;if(/vendor/i.test(String(d.type||d.category||''))||/^vendor|^vinv/i.test(String(d.id||'')))return;
     out.push({d:due<today?today:due,what:String(d.label||d.title||d.type||'Due')+(d.period?' '+d.period:''),amt:Number(d.amount),kind:'Statutory / salary'});});}catch(e){}
   try{const t=new Date();(bankRecurringExpected(sid,t.getFullYear(),t.getMonth())||[]).forEach(r=>{if(r.pendingId||/vendor/i.test(r.nature))return;const d=mcAdd(today.slice(0,8)+'01',r.day-1);out.push({d:d<today?today:d,what:'Usual '+r.nature+' — '+String(r.who).slice(0,30),amt:r.amount,kind:'Recurring'});});}catch(e){}
@@ -277,11 +277,11 @@ function CashForecast({sid}){
   const h=React.createElement;const F0=mcForecast(sid);const [withOd,setWithOd]=useState(false);const F={...F0,out:withOd?F0.overdue.concat(F0.out):F0.out};const today=mcToday();const B=F.bal?F.bal.b:0;const odT=F0.overdue.reduce((t,x)=>t+x.amt,0);
   const weeks=[[0,7],[8,14],[15,21],[22,30]].map(([a,b])=>{const o=F.out.filter(x=>{const n=mcDiff(today,x.d);return n>=a&&n<=b;}).reduce((t,x)=>t+x.amt,0);return{a,b,o,i:F.inPerDay*(b-a+1)};});
   let run=B;const W=weeks.map(w=>{run=run-w.o+w.i;return{...w,end:run};});const low=W.find(w=>w.end<0);
-  return McCard({title:'🔮 Cash forecast — next 30 days',sub:'Bank balance today, minus bills, dues and usual payments coming up, plus money usually coming in (card/UPI settlements and cash deposits, last 30 days’ average).',children:
+  return McCard({title:'🔮 Cash forecast — next 30 days',sub:'Bank balance today, minus invoices, dues and usual payments coming up, plus money usually coming in (card/UPI settlements and cash deposits, last 30 days’ average).',children:
     !F.bal?mcEmpty('No closing balance in the statement yet — upload a statement with a balance column.'):h('div',null,
       low?h('div',{style:{background:'rgba(220,38,38,.08)',border:'1px solid rgba(220,38,38,.3)',borderRadius:8,padding:'8px 12px',marginBottom:10,fontSize:12.5,color:'var(--red)'}},'⚠ The balance may go below zero around days '+low.a+'–'+low.b+' ('+MC_M(low.end)+'). Arrange funds or move payments.'):null,
-      mcStats([mcStat('Bank balance ('+mcDmy(F.bal.iso)+')',MC_M(B)),mcStat('Going out (30 days)',MC_M(F.out.reduce((t,x)=>t+x.amt,0)),'var(--red)'),mcStat('Usually coming in',MC_M(F.inPerDay*30),'var(--green)'),mcStat('Bills already overdue',F0.overdue.length+' · '+MC_M(odT),odT?'#b45309':undefined,'Not paid by their due date — not counted unless ticked below'),mcStat('Expected on day 30',MC_M(W[3].end),W[3].end<0?'var(--red)':undefined)]),
-      F0.overdue.length?h('label',{style:{display:'flex',gap:6,alignItems:'center',fontSize:12.5,marginBottom:8,cursor:'pointer'}},h('input',{type:'checkbox',checked:withOd,onChange:e=>setWithOd(e.target.checked)}),'Also pay the '+F0.overdue.length+' overdue bills ('+MC_M(odT)+') this week — check Vendors → Payables first, some may already be paid but not linked'):null,
+      mcStats([mcStat('Bank balance ('+mcDmy(F.bal.iso)+')',MC_M(B)),mcStat('Going out (30 days)',MC_M(F.out.reduce((t,x)=>t+x.amt,0)),'var(--red)'),mcStat('Usually coming in',MC_M(F.inPerDay*30),'var(--green)'),mcStat('Invoices already overdue',F0.overdue.length+' · '+MC_M(odT),odT?'#b45309':undefined,'Not paid by their due date — not counted unless ticked below'),mcStat('Expected on day 30',MC_M(W[3].end),W[3].end<0?'var(--red)':undefined)]),
+      F0.overdue.length?h('label',{style:{display:'flex',gap:6,alignItems:'center',fontSize:12.5,marginBottom:8,cursor:'pointer'}},h('input',{type:'checkbox',checked:withOd,onChange:e=>setWithOd(e.target.checked)}),'Also pay the '+F0.overdue.length+' overdue invoices ('+MC_M(odT)+') this week — check Vendors → Payables first, some may already be paid but not linked'):null,
       mcTable(['Days','Going out','Coming in (usual)','Balance at end'],W.map(w=>['Day '+w.a+'–'+w.b,MC_M(w.o),MC_M(w.i),h('b',{style:{color:w.end<0?'var(--red)':undefined}},MC_M(w.end))]),{right:[1,2,3],max:200}),
       F.out.length?h('details',{style:{marginTop:8}},h('summary',{style:{cursor:'pointer',fontSize:12.5}},'What is going out ('+F.out.length+')'),mcTable(['Date','What','Type','Amount'],F.out.map(x=>[mcDmy(x.d),x.what,x.kind,MC_M(x.amt)]),{right:[3]})):null)});
 }
@@ -413,14 +413,14 @@ function CreditSalesAgeing({sid}){
   const L=Object.values(sold).map(x=>({...x,due:Math.round((x.amt-(rec[x.inv]||0))*100)/100,age:mcDiff(x.d,today)})).filter(x=>x.due>0.5).sort((a,b)=>b.age-a.age);
   const band=[0,0,0,0];L.forEach(x=>{band[x.age<=30?0:x.age<=60?1:x.age<=90?2:3]+=x.due;});
   const outlet=mcName(outletSettings(sid));
-  const wa=x=>window.open('https://wa.me/?text='+encodeURIComponent('Dear '+(x.person||'Customer')+', a friendly reminder from '+outlet+': ₹'+Math.round(x.due).toLocaleString('en-IN')+' is pending against bill '+x.inv+' dated '+mcDmy(x.d)+'. Kindly pay at your earliest convenience. Thank you!'),'_blank','noopener');
-  return McCard({title:'🧾 Credit sales — still to recover',sub:'“Outstanding Sale” entries in Daily Sales & Exp less the “Outstanding Recovery” against the same bill number. Send a polite reminder on WhatsApp.',children:
+  const wa=x=>window.open('https://wa.me/?text='+encodeURIComponent('Dear '+(x.person||'Customer')+', a friendly reminder from '+outlet+': ₹'+Math.round(x.due).toLocaleString('en-IN')+' is pending against invoice '+x.inv+' dated '+mcDmy(x.d)+'. Kindly pay at your earliest convenience. Thank you!'),'_blank','noopener');
+  return McCard({title:'🧾 Credit sales — still to recover',sub:'“Outstanding Sale” entries in Daily Sales & Exp less the “Outstanding Recovery” against the same invoice number. Send a polite reminder on WhatsApp.',children:
     L.length?h('div',null,mcStats([mcStat('To recover',MC_M(L.reduce((t,x)=>t+x.due,0)),'var(--red)'),mcStat('0–30 days',MC_M(band[0])),mcStat('31–60',MC_M(band[1])),mcStat('61–90',MC_M(band[2]),band[2]?'#b45309':undefined),mcStat('90+ days',MC_M(band[3]),band[3]?'var(--red)':undefined)]),
       mcTable(['Bill no.','Client','Sold on','Days','Still due',''],L.map(x=>[x.inv.startsWith('?')?'—':x.inv,x.person||'—',mcDmy(x.d),x.age>60?mcTag(x.age+' days','red'):x.age+' days',MC_M(x.due),h('button',{className:'btn btn-ghost btn-sm',onClick:()=>wa(x)},'📲 Remind')]),{right:[4]})):mcEmpty('✓ No credit sales waiting to be recovered.',true)});
 }
 // ── Refunds & cancelled bills ──
 function mcRefunds(sid){const v=mcGet(sid,'salonos_refund_register',[]);return Array.isArray(v)?v:[];}
-const MC_REASONS=['Refund to client','Tip given out of sales','Paid by another mode (wrong mode)','Card/UPI short settlement','Entry mistake — corrected','Bill cancelled','Other'];
+const MC_REASONS=['Refund to client','Tip given out of sales','Paid by another mode (wrong mode)','Card/UPI short settlement','Entry mistake — corrected','Invoice cancelled','Other'];
 function DiffReasons({sid}){
   const h=React.createElement;const [k,setK]=useState(0);const t=new Date();const ms=[0,1].map(i=>{const d=new Date(t.getFullYear(),t.getMonth()-i,1);return[d.getFullYear(),d.getMonth()];});
   let flagged=[];let limit=0;ms.forEach(([y,m])=>{try{const s=collectionDiffStatusFor(sid,y,m);if(s.applicable){flagged=flagged.concat(s.flagged);limit=s.limit;}}catch(e){}});
@@ -446,9 +446,9 @@ function RefundRegister({sid}){
   const ym=mcToday().slice(0,7);const thisM=L.filter(x=>String(x.date).startsWith(ym));
   const I=(key,ph,w,type)=>h('input',{className:'form-control',style:{width:w},placeholder:ph,type:type||'text',value:f[key],onChange:e=>setF(x=>({...x,[key]:e.target.value}))});
   const S=(key,opts,w)=>h('select',{className:'form-control',style:{width:w||'auto'},value:f[key],onChange:e=>setF(x=>({...x,[key]:e.target.value}))},opts.map(o=>h('option',{key:o},o)));
-  return McCard({title:'↩ Refunds & cancelled bills',sub:'Note every refund and cancelled bill, so it is explained and does not look like a short collection.',children:h('div',{key:k},
+  return McCard({title:'↩ Refunds & cancelled invoices',sub:'Note every refund and cancelled invoice, so it is explained and does not look like a short collection.',children:h('div',{key:k},
     h('div',{style:{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center',marginBottom:10}},S('kind',['Refund','Cancelled bill']),I('date','',150,'date'),I('billNo','Bill no.',110),I('client','Client',150),I('amount','Amount',100,'number'),S('mode',['Cash','Card','UPI','Bank Transfer']),I('reason','Reason',200),h('button',{className:'btn btn-primary btn-sm',onClick:add},'＋ Add')),
-    mcStats([mcStat('This month',thisM.length+' · '+MC_M(thisM.reduce((t,x)=>t+Number(x.amount),0)),thisM.length?'#b45309':undefined),mcStat('Refunds',thisM.filter(x=>x.kind==='Refund').length),mcStat('Cancelled bills',thisM.filter(x=>x.kind==='Cancelled bill').length)]),
+    mcStats([mcStat('This month',thisM.length+' · '+MC_M(thisM.reduce((t,x)=>t+Number(x.amount),0)),thisM.length?'#b45309':undefined),mcStat('Refunds',thisM.filter(x=>x.kind==='Refund').length),mcStat('Cancelled invoices',thisM.filter(x=>x.kind==='Cancelled bill').length)]),
     L.length?mcTable(['Date','Type','Bill no.','Client','Mode','Amount','Reason','By',''],L.slice().reverse().slice(0,100).map(x=>[mcDmy(x.date),x.kind,x.billNo||'—',x.client||'—',x.mode,MC_M(x.amount),x.reason,x.by,h('button',{className:'btn btn-ghost btn-sm',onClick:()=>del(x)},'✕')]),{right:[5]}):mcEmpty('Nothing noted yet.'))});
 }
 function CollectionChecksTab({salon}){

@@ -31,7 +31,7 @@ function itdsFieldsFor(f,amount){
   if(!f.tdsSection)return'Select the TDS Section, or untick "Deduct TDS".';
   const t=itdsCalc(f);
   if(!(t>0))return'TDS works out to ₹0 — enter the Rate % (or the TDS amount), or untick "Deduct TDS".';
-  if(t>=amount)return'TDS (₹'+t.toLocaleString('en-IN')+') can’t be the whole bill (₹'+Math.round(amount).toLocaleString('en-IN')+') — check the rate or amount.';
+  if(t>=amount)return'TDS (₹'+t.toLocaleString('en-IN')+') can’t be the whole invoice (₹'+Math.round(amount).toLocaleString('en-IN')+') — check the rate or amount.';
   return{tdsApplicable:true,tdsSection:f.tdsSection,tdsRate:f.tdsManual?(f.tdsRate||''):(Number(f.tdsRate)||0),tdsAmt:t,tdsManual:!!f.tdsManual};
 }
 // Bills with TDS booked in a month (bills made from Recurring Expenses are counted there already).
@@ -39,7 +39,7 @@ function itdsBillsForMonth(sid,year,month){
   let inv=[],ven=[];try{inv=loadVendorInvoices(sid)||[];ven=loadVendors(sid)||[];}catch(e){}
   const ym=year+'-'+String(month+1).padStart(2,'0');
   return inv.filter(i=>i&&!i.recurringId&&i.docNature!=='Performa Invoice'&&i.tdsApplicable&&Number(i.tdsAmt)>0&&i.tdsSection&&typeof invoiceBookMonthOf==='function'&&invoiceBookMonthOf(i)===ym)
-    .map(i=>({key:'inv_'+i.id,party:(ven.find(v=>v.id===i.vendorId)||{}).name||i.vendorId||'Vendor',source:'Bill '+(i.invoiceNo||i.id),section:i.tdsSection,amt:Number(i.tdsAmt)||0}));
+    .map(i=>({key:'inv_'+i.id,party:(ven.find(v=>v.id===i.vendorId)||{}).name||i.vendorId||'Vendor',source:'Invoice '+(i.invoiceNo||i.id),section:i.tdsSection,amt:Number(i.tdsAmt)||0}));
 }
 function itdsBillSections(sid){let inv=[];try{inv=loadVendorInvoices(sid)||[];}catch(e){}return[...new Set(inv.filter(i=>i&&!i.recurringId&&i.tdsApplicable&&Number(i.tdsAmt)>0&&i.tdsSection).map(i=>i.tdsSection))];}
 
@@ -55,7 +55,7 @@ function InvTdsBlock({sid,form,setForm,vendors,isEdit,total}){
   return h('div',{style:{background:'var(--bg3)',border:'1px solid '+(form.tdsApplicable?'rgba(240,160,40,0.5)':'var(--border)'),borderRadius:'var(--r)',padding:'10px 12px',marginBottom:14}},
     h('label',{style:{display:'flex',gap:8,alignItems:'center',fontSize:12.5,fontWeight:600,cursor:'pointer'}},
       h('input',{type:'checkbox',checked:!!form.tdsApplicable,onChange:e=>{const on=e.target.checked;setForm(f=>({...f,tdsApplicable:on,tdsSection:on?(f.tdsSection||(v&&v.tdsSection)||''):f.tdsSection,tdsRate:on?(f.tdsRate||(v&&v.tdsRate)||''):f.tdsRate}));}}),
-      '✂ Deduct TDS on this bill',
+      '✂ Deduct TDS on this invoice',
       v&&v.tdsApplicable&&v.tdsSection&&h('span',{style:{fontSize:11,fontWeight:400,color:'var(--text3)'}},'(vendor’s setting: '+v.tdsSection+' @ '+(Number(v.tdsRate)||0)+'%)'),
       v&&v.tdsApplicable&&v.tdsSection&&!form.tdsApplicable&&h('button',{type:'button',className:'btn btn-ghost btn-sm',style:{fontSize:11,padding:'2px 8px'},onClick:e=>{e.preventDefault();setForm(f=>({...f,tdsApplicable:true,tdsSection:v.tdsSection,tdsRate:v.tdsRate,tdsManual:false,tdsAmt:''}));}},'Use vendor’s setting')),
     limitNote,
@@ -77,14 +77,14 @@ function InvTdsBlock({sid,form,setForm,vendors,isEdit,total}){
         h('span',null,'TDS ',h('b',{style:{color:'var(--orange)'}},R(t))),
         h('span',null,'Net payable to vendor ',h('b',null,R((Number(total)||0)-t)))),
       panNote,
-      t>0&&!(form.payments||[]).some(p=>p.mode==='TDS'&&Math.round(Number(p.paidAmount))===t)&&h('div',{style:{fontSize:11.5,color:'var(--accent)',marginTop:4,fontWeight:600}},'ℹ The TDS of '+R(t)+' is added to this bill’s Payments when you click '+(isEdit?'Update':'Save')+' Invoice — until then the bill still shows it as outstanding.'),
-      form.invoiceDate&&form.invoiceDate>='2026-04-01'&&cur&&/^19/.test(cur)&&h('div',{style:{fontSize:11,color:'var(--orange)',marginTop:4}},'⚠ This bill is dated on/after 1 Apr 2026 — the Income-tax Act 2025 payment codes apply. Pick the new code for this section.')));
+      t>0&&!(form.payments||[]).some(p=>p.mode==='TDS'&&Math.round(Number(p.paidAmount))===t)&&h('div',{style:{fontSize:11.5,color:'var(--accent)',marginTop:4,fontWeight:600}},'ℹ The TDS of '+R(t)+' is added to this invoice’s Payments when you click '+(isEdit?'Update':'Save')+' Invoice — until then the invoice still shows it as outstanding.'),
+      form.invoiceDate&&form.invoiceDate>='2026-04-01'&&cur&&/^19/.test(cur)&&h('div',{style:{fontSize:11,color:'var(--orange)',marginTop:4}},'⚠ This invoice is dated on/after 1 Apr 2026 — the Income-tax Act 2025 payment codes apply. Pick the new code for this section.')));
 }
 
 if(typeof HELP_TOPICS!=='undefined'&&Array.isArray(HELP_TOPICS)&&!HELP_TOPICS.some(t=>t.title==='TDS on vendor bills'))HELP_TOPICS.push({title:'TDS on vendor bills',body:[
   '<b>Where</b>: Vendors → Add / Edit Invoice → “✂ Deduct TDS on this bill”. Nothing is ticked by itself — when the vendor has TDS Applicable in its own details, “Use vendor’s setting” fills it in with one click.',
-  '<b>Section</b>: bills dated before 1 Apr 2026 use the old sections (194C, 194J, 194I…); from 1 Apr 2026 the Income-tax Act 2025 payment codes. Choosing a section fills its usual rate; change it if needed.',
-  '<b>Amount</b>: TDS is worked out on Taxable Value + Freight (before GST). Type the TDS amount instead if the bill needs a different figure.',
-  '<b>What it does</b>: the bill keeps its full value; a “TDS” line on the invoice date reduces what is still payable to the vendor to the net amount. Tally gets a Journal (Vendor Dr, TDS Payable Cr). The TDS appears in Statutory → TDS Summary and the TDS due date for that month.',
+  '<b>Section</b>: invoices dated before 1 Apr 2026 use the old sections (194C, 194J, 194I…); from 1 Apr 2026 the Income-tax Act 2025 payment codes. Choosing a section fills its usual rate; change it if needed.',
+  '<b>Amount</b>: TDS is worked out on Taxable Value + Freight (before GST). Type the TDS amount instead if the invoice needs a different figure.',
+  '<b>What it does</b>: the invoice keeps its full value; a “TDS” line on the invoice date reduces what is still payable to the vendor to the net amount. Tally gets a Journal (Vendor Dr, TDS Payable Cr). The TDS appears in Statutory → TDS Summary and the TDS due date for that month.',
   '<b>Switch</b>: Master Settings → Controls → Entry checks → Vendor bills → TDS on vendor bills.'
 ]});

@@ -24,13 +24,13 @@ function InvoiceIntake({vendors,salonId,onUse,onManual,onClose,initial}){
 
   const run=async(f)=>{
     const ext=(f.name.split('.').pop()||'').toLowerCase();
-    if(OK_EXT.indexOf(ext)<0){setErr('“'+f.name+'” is not a supported format. Attach a PDF, Word file or photo of the bill.');setStage('error');return}
+    if(OK_EXT.indexOf(ext)<0){setErr('“'+f.name+'” is not a supported format. Attach a PDF, Word file or photo of the invoice.');setStage('error');return}
     if(f.size>20*1024*1024){setErr('That file is '+(f.size/1048576).toFixed(1)+' MB. Please keep attachments under 20 MB.');setStage('error');return}
     setFile(f);setStage('busy');setErr('');
     // AI first (when a Super Admin has set it up); the in-browser reader below is the fallback.
     let aiNote='';
     try{
-      setMsg('Reading the bill with AI');
+      setMsg('Reading the invoice with AI');
       const ai=await aiReadBill(f,vendors);
       if(ai){
         ai.fileName=f.name;
@@ -82,30 +82,30 @@ function InvoiceIntake({vendors,salonId,onUse,onManual,onClose,initial}){
 
   const use=()=>{
     if(!data.amount)return toast('Enter the '+(data.docNature==='Performa Invoice'?'PI':'invoice')+' amount before continuing','error');
-    if(!data.category)return toast('Select a Category before continuing','error');
+    if(!data.category)return toast('Select a Ledger before continuing','error');
     onUse({...data,amount:Math.round(Number(data.amount)||0),_file:file,_attachment:initial?initial.attachment:null},newVendor);
   };
   const isPI=data&&data.docNature==='Performa Invoice';
 
   return h('div',{className:'modal-overlay',onClick:onClose},
     h('div',{className:'modal',style:{width:stage==='review'?720:560},onClick:e=>e.stopPropagation()},
-      h('div',{className:'modal-title'},'Add invoice — attach the bill first'),
+      h('div',{className:'modal-title'},'Add invoice — attach the invoice first'),
 
       stage==='pick'&&h('div',null,
         h('div',{className:'dropzone'+(drag?' on':''),
           onDragOver:e=>{e.preventDefault();setDrag(true)},onDragLeave:()=>setDrag(false),onDrop:drop,
           onClick:()=>document.getElementById('intake-file').click()},
           h('div',{className:'dz-icon'},'📄'),
-          h('div',{className:'dz-title'},'Drop the vendor bill here'),
+          h('div',{className:'dz-title'},'Drop the vendor invoice here'),
           h('div',{className:'dz-sub'},'or click to browse — PDF, Word (.doc / .docx) or a photo (JPG, PNG)'),
           h('input',{type:'file',id:'intake-file',style:{display:'none'},
             accept:'.pdf,.doc,.docx,.jpg,.jpeg,.png,.webp',onChange:pick})),
         // Phones: open the camera straight away and read the photo.
         h('div',{style:{display:'flex',justifyContent:'center',marginTop:10}},
           h('input',{type:'file',id:'intake-camera',accept:'image/*',capture:'environment',style:{display:'none'},onChange:pick}),
-          h('button',{type:'button',className:'btn btn-primary',onClick:()=>document.getElementById('intake-camera').click()},'📷 Take a photo of the bill')),
+          h('button',{type:'button',className:'btn btn-primary',onClick:()=>document.getElementById('intake-camera').click()},'📷 Take a photo of the invoice')),
         h('div',{className:'help-note',style:{marginTop:14}},
-          'The bill is read in your browser — nothing is uploaded anywhere. GSTIN, invoice number, date and amount are picked up automatically and matched against your vendor master. Scanned bills and photos go through OCR, which takes a few seconds longer.'),
+          'The invoice is read in your browser — nothing is uploaded anywhere. GSTIN, invoice number, date and amount are picked up automatically and matched against your vendor master. Scanned invoices and photos go through OCR, which takes a few seconds longer.'),
         h('div',{className:'modal-actions'},
           h('button',{className:'btn btn-ghost',onClick:onManual},'Skip — enter manually'),
           h('button',{className:'btn btn-ghost',onClick:onClose},'Cancel'))),
@@ -131,11 +131,11 @@ function InvoiceIntake({vendors,salonId,onUse,onManual,onClose,initial}){
           h('div',{style:{fontSize:15,color:'var(--text)',fontWeight:600}},
             data.vendorId?vendors.find(v=>v.id===data.vendorId).name:(data.vendorName||'Unknown supplier')),
           h('div',{style:{fontSize:11.5,color:'var(--text3)',marginTop:3}},
-            data.gst?'GSTIN '+data.gst+(data.conf.gst==='high'?' · checksum valid':' · checksum failed, verify'):'No GSTIN found on the bill'),
+            data.gst?'GSTIN '+data.gst+(data.conf.gst==='high'?' · checksum valid':' · checksum failed, verify'):'No GSTIN found on the invoice'),
           !data.vendorId&&h('label',{className:'gate-remember',style:{marginTop:12,marginBottom:0}},
             h('input',{type:'checkbox',checked:newVendor,onChange:e=>setNewVendor(e.target.checked)}),
             h('div',null,h('div',{className:'t'},'Add this supplier to the vendor master'),
-              h('div',{className:'s'},'Creates a vendor record with the name, GSTIN and contact read from this bill.')))),
+              h('div',{className:'s'},'Creates a vendor record with the name, GSTIN and contact read from this invoice.')))),
         h('div',{className:'form-row cols2'},field('Supplier name','vendorName'),field('GSTIN','gst')),
         h('div',{className:'form-row cols3'},
           h('div',{className:'form-group',key:'docNature'},
@@ -149,9 +149,9 @@ function InvoiceIntake({vendors,salonId,onUse,onManual,onClose,initial}){
         h('div',{className:'form-row cols3'},
           field('Booking date','bookingDate','date'),field('Due date','dueDate','date'),
           h('div',{className:'form-group',key:'category'},
-            h('label',null,'Category *'),
+            h('label',null,'Ledger *'),
             h('select',{className:'form-control',value:data.category||'',onChange:e=>set('category',e.target.value)},
-              h('option',{value:''},'— Select Category —'),
+              h('option',{value:''},'— Select Ledger —'),
               withBizCategories(['Purchase of Cosmetic','Housekeeping','Equipment','Utilities','Rent','DG Rent','Drycleaning Expenses','Professional Fee','Staff Room Rent','Royalty','Electricity Expenses','Water Expenses','Uniform Expenses','Telephone & Internet Expenses','Maintenance Expenses','Marketing','Other'],salonId).map(c=>h('option',{key:c,value:c},c)))
           )
         ),
@@ -189,7 +189,7 @@ function InvoiceIntake({vendors,salonId,onUse,onManual,onClose,initial}){
 function ImportCenter({salon,onNavTab}={}){
   const CARDS=[
     {icon:'🧑‍💼',title:'Employee / Staff Master Import',desc:'Bulk-add employees straight into Master Salary — download the template, fill it in, then upload it from Master Salary.',tab:'master-salary',cta:'Go to Master Salary'},
-    {icon:'🏭',title:'Vendor Invoice Import',desc:'Bulk-import vendor invoices with amounts, dates, and categories into Vendor Sheet.',tab:'vendors',cta:'Go to Vendor Sheet'},
+    {icon:'🏭',title:'Vendor Invoice Import',desc:'Bulk-import vendor invoices with amounts, dates, and ledgers into Vendor Sheet.',tab:'vendors',cta:'Go to Vendor Sheet'},
     {icon:'🏆',title:'Membership / Incentive Rule C Import',desc:'Bulk-load target multipliers and incentive rates for Rule C into Incentive Working.',tab:'incentive-working',cta:'Go to Incentive Working'},
     {icon:'📥',title:'Collection Reco Import',desc:'Import daily Cash/Card/UPI/Wallet/District/Luzo/Online collection figures against Cradlee for reconciliation.',tab:'collection',cta:'Go to Collection Reco'},
     {icon:'🏦',title:'Bank Statement Import',desc:'Import a bank statement (per-bank column template) for classification, reconciliation, and Settle Pay.',tab:'bank-statement',cta:'Go to Bank Statement'},
@@ -462,7 +462,7 @@ function AskSalonOS({user,salons,currentSalonId}){
     }catch(e){setLog(l=>[...l,{q:question,error:e.message}]);}
     setBusy(false);
   };
-  const examples=['What were total sales last month vs the month before?','Which vendor bills are overdue?','पिछले महीने कौन सा खर्च सबसे ज़्यादा बढ़ा?'];
+  const examples=['What were total sales last month vs the month before?','Which vendor invoices are overdue?','पिछले महीने कौन सा खर्च सबसे ज़्यादा बढ़ा?'];
   return h(React.Fragment,null,
     h('button',{className:'topbar-icon-btn',title:'Ask SalonOS a question about an outlet',onClick:()=>setOpen(o=>!o)},h('span',{style:{fontSize:15,lineHeight:1}},'💬'),h('span',{className:'lbl-full'},'Ask')),
     open&&h(React.Fragment,null,
@@ -475,7 +475,7 @@ function AskSalonOS({user,salons,currentSalonId}){
             salons.map(s=>h('option',{key:s.id,value:s.id},String(s.name||'').split('—')[0].trim()))),
           h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setOpen(false),'aria-label':'Close'},'✕')),
         h('div',{style:{flex:1,overflowY:'auto',padding:'10px 14px',fontSize:13,lineHeight:1.6}},
-          !log.length&&h('div',{style:{color:'var(--text3)',fontSize:12.5}},'Ask in English or Hindi about sales, expenses, staff, attendance, vendor bills or the bank statement of this outlet. Try:',
+          !log.length&&h('div',{style:{color:'var(--text3)',fontSize:12.5}},'Ask in English or Hindi about sales, expenses, staff, attendance, vendor invoices or the bank statement of this outlet. Try:',
             examples.map((x,i)=>h('div',{key:i},h('button',{className:'btn btn-ghost btn-sm',style:{marginTop:6,textAlign:'left',whiteSpace:'normal'},onClick:()=>setQ(x)},x)))),
           log.map((m,i)=>h('div',{key:i,style:{marginBottom:12}},
             h('div',{style:{fontWeight:600,color:'var(--accent)'}},m.q),

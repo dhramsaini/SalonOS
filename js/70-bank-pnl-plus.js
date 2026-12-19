@@ -71,7 +71,7 @@ if(typeof dataGapsFor==='function'){
 function pvcFinalOk(sid,year,month){
   if(!bpOn('pnlFinalNeedsBills',sid)||typeof pvcRows!=='function')return true;
   const bad=pvcRows(sid,year,month).filter(r=>!r.ok);
-  if(bad.length&&!window.confirm(bad.length+' vendor bill'+(bad.length===1?'':'s')+' of this month '+(bad.length===1?'is':'are')+' not in the P&L ('+bad.slice(0,4).map(r=>r.vendor+' '+r.no+' '+bpR(r.amount)).join(', ')+(bad.length>4?' …':'')+') — their category has no P&L line.\n\nMark the P&L Final anyway? (Cancel to fix the category in Vendors first.)'))return false;
+  if(bad.length&&!window.confirm(bad.length+' vendor invoice'+(bad.length===1?'':'s')+' of this month '+(bad.length===1?'is':'are')+' not in the P&L ('+bad.slice(0,4).map(r=>r.vendor+' '+r.no+' '+bpR(r.amount)).join(', ')+(bad.length>4?' …':'')+') — their ledger has no P&L line.\n\nMark the P&L Final anyway? (Cancel to fix the ledger in Vendors first.)'))return false;
   return bpNotesFinalOk(sid,year,month);
 }
 
@@ -106,6 +106,6 @@ function PnlLineNote({sid,year,month,lineName}){
 if(typeof HELP_TOPICS!=='undefined'&&Array.isArray(HELP_TOPICS)&&!HELP_TOPICS.some(t=>t.title==='Bank accounts & P&L checks'))HELP_TOPICS.push({title:'Bank accounts & P&L checks',body:[
   '<b>Own transfers</b>: money moved between two of the outlet’s bank accounts (same amount out of one and into another within 3 days) is found on Bank Statement — “Mark all as Transfer”.',
   '<b>Balances</b>: Bank Statement shows each account’s latest balance and its last line date; the dashboard warns when an account has no statement for more than the set days.',
-  '<b>P&L Final</b>: marking Final asks first if vendor bills of the month aren’t in the P&L, or if an expense line moved a lot from last month without a reason.',
+  '<b>P&L Final</b>: marking Final asks first if vendor invoices of the month aren’t in the P&L, or if an expense line moved a lot from last month without a reason.',
   '<b>Reasons</b>: click a P&L expense line that moved more than the set % — type why in the box.'
 ]});

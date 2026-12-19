@@ -1300,7 +1300,7 @@ function canBookInvoiceInMonth(ym,user){
   return !ym||ym===localTodayIso().slice(0,7);
 }
 function invoiceMonthBlockMessage(){
-  return 'Only a Super Admin or Accountant can add an invoice outside the current month. Use a booking date in '+new Date().toLocaleString('en-IN',{month:'long',year:'numeric'})+', or ask your Accountant. A Super Admin can allow it: Master Settings → Controls → Vendor bills only in the current month (switch it off for the outlet, 👤 exempt a person, or ⏱ allow it for a few days).';
+  return 'Only a Super Admin or Accountant can add an invoice outside the current month. Use a booking date in '+new Date().toLocaleString('en-IN',{month:'long',year:'numeric'})+', or ask your Accountant. A Super Admin can allow it: Master Settings → Controls → Vendor invoices only in the current month (switch it off for the outlet, 👤 exempt a person, or ⏱ allow it for a few days).';
 }
 // Safety net under every screen that writes vendor bills: a new (or re-dated) invoice is refused
 // when its booking month isn't allowed for this user, and nothing about an invoice booked in a
@@ -1362,7 +1362,7 @@ function saveVendorInvoices(invoices,salonId,opts){
   prev.forEach(o=>{if(o&&o.id!=null&&!seen.has(o.id)&&lockedYm(invoiceBookMonthOf(o))){out.push(o);refused.push('locked');}
     else if(o&&o.id!=null&&!seen.has(o.id)&&typeof logPaidBillChange==='function')logPaidBillChange(salonId,o,null);});
   safeLocalSet(outletKey('salonos_vendor_invoices',salonId),JSON.stringify(out));
-  if(refused.length){try{window.alert(refused.includes('month')?invoiceMonthBlockMessage():"That bill belongs to a locked month — it can’t be added, changed or deleted while the month is locked.");}catch(e){}}
+  if(refused.length){try{window.alert(refused.includes('month')?invoiceMonthBlockMessage():"That invoice belongs to a locked month — it can’t be added, changed or deleted while the month is locked.");}catch(e){}}
   return !refused.length;
 }
 // ── Advances (salonos_advances) read/write helpers — same store the Advances sheet itself
@@ -2048,8 +2048,8 @@ function buildTallyVouchersWorkbook(entries,prefix){
 function buildTallyVouchersTemplateWorkbook(){
   const ex=[
     {date:'05-10-2026',type:'Purchase',ref:'INV-1042',refDate:'03-10-2026',narr:'Hair products — Invoice INV-1042 dated 03-10-2026 from ABC Traders',lines:[['Purchase of Cosmetic',10000],['CGST Input',900],['SGST Input',900],['ABC Traders',-11800]]},
-    {date:'06-10-2026',type:'Payment',ref:'UTR123456',refDate:'',narr:'Paid against bill INV-1042 (Ref: UTR123456) — NEFT',lines:[['ABC Traders',11800],['HDFC Bank',-11800]]},
-    {date:'06-10-2026',type:'Journal',ref:'',refDate:'',narr:'TDS deducted on bill INV-1042 — TDS',lines:[['ABC Traders',200],['TDS Payable',-200]]},
+    {date:'06-10-2026',type:'Payment',ref:'UTR123456',refDate:'',narr:'Paid against invoice INV-1042 (Ref: UTR123456) — NEFT',lines:[['ABC Traders',11800],['HDFC Bank',-11800]]},
+    {date:'06-10-2026',type:'Journal',ref:'',refDate:'',narr:'TDS deducted on invoice INV-1042 — TDS',lines:[['ABC Traders',200],['TDS Payable',-200]]},
   ];
   return buildTallyVouchersWorkbook(ex,'EXAMPLE');
 }
@@ -2114,7 +2114,7 @@ function tallyExtraLedgers(invoices,bankRows,vendors,vendorLedgerNameFor,map,gst
   });
   const PL=tallyPayLedgers(map);
   if((payItems||[]).some(g=>g.kind==='cash'))add(PL.cash,'Cash-in-Hand','System','Cash paid to suppliers');
-  if((payItems||[]).some(g=>g.kind==='tds'))add(PL.tds,'Duties & Taxes','System','TDS deducted from supplier bills');
+  if((payItems||[]).some(g=>g.kind==='tds'))add(PL.tds,'Duties & Taxes','System','TDS deducted from supplier invoices');
   if((payroll||[]).length){const used=new Set();payroll.forEach(e=>e.lines.forEach(l=>used.add(l[0])));
     Object.keys(TALLY_PAYROLL_LEDGERS).forEach(k=>{const n=tallyPayrollLedger(map,k);if(used.has(n))add(n,TALLY_PAYROLL_LEDGERS[k][1],'System','Salary / Incentive journal');});}
   // Your own ledgers for loans, capital and assets (js/71 — Tally Export → Ledgers), even before a bank line uses them.

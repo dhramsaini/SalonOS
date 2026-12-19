@@ -149,7 +149,7 @@ function bankCashForecast(sid,days){
   // unpaid bills by due date (vendors not already counted as regular)
   (loadVendorInvoices(sid)||[]).forEach(i=>{if(!i||i.docNature==='Performa Invoice')return;const bal=(Number(i.amount)||0)-(i.payments||[]).reduce((t,q)=>t+(Number(q.paidAmount)||0),0);if(!(bal>1))return;
     const v=vendors.find(z=>String(z.id)===String(i.vendorId));if(v&&recVendors.has(v.name))return;const di=toISO(i.dueDate)||toISO(i.invoiceDate);if(!di)return;
-    let off=Math.round((new Date(di+'T00:00:00')-d0)/864e5);if(off<1)off=1;if(off>days)return;outs.push({off,date:new Date(d0.getTime()+off*864e5),label:'Bill '+(i.invoiceNo||'')+(v?' · '+v.name:''),amount:Math.round(bal),kind:'bill'});});
+    let off=Math.round((new Date(di+'T00:00:00')-d0)/864e5);if(off<1)off=1;if(off>days)return;outs.push({off,date:new Date(d0.getTime()+off*864e5),label:'Invoice '+(i.invoiceNo||'')+(v?' · '+v.name:''),amount:Math.round(bal),kind:'bill'});});
   const series=[start];let bal=start,min=start,minOff=0;
   for(let d=1;d<=days;d++){bal+=inflowDay-outs.filter(o=>o.off===d).reduce((t,o)=>t+o.amount,0);series.push(Math.round(bal));if(bal<min){min=bal;minOff=d;}}
   return{start:Math.round(start),startDate:last.r.transactionDate,inflowDay:Math.round(inflowDay),outs:outs.sort((a,b)=>a.off-b.off),payments:Math.round(outs.reduce((t,o)=>t+o.amount,0)),series,min:Math.round(min),minDate:new Date(d0.getTime()+minOff*864e5),end:Math.round(bal)};
@@ -237,7 +237,7 @@ function printBankQuarterDeck(outs,year,month){
     +slide('Mapping health by outlet','<table><tr><th>Outlet</th>'+months.map(mm=>'<th>'+RPT_MONTHS[mm.m].slice(0,3)+'</th>').join('')+'</tr>'+health.map(x=>'<tr><td>'+esc(rptShort(x.s))+'</td>'+x.h.map(h2=>'<td class="'+(h2.score>=90?'g':h2.score>=70?'a':'r')+'">'+h2.score+' <span class="muted">('+h2.mapped+'% mapped)</span></td>').join('')+'</tr>').join('')+'</table>')
     +slide('Money in and out','<table><tr><th>Outlet</th>'+months.map(mm=>'<th>'+RPT_MONTHS[mm.m].slice(0,3)+' in / out / net</th>').join('')+'</tr>'+flows.map(x=>'<tr><td>'+esc(rptShort(x.s))+'</td>'+x.cf.months.map((_,i)=>'<td>'+R(x.cf.tin[i])+' / '+R(x.cf.tout[i])+' / <b>'+R(x.cf.net[i])+'</b></td>').join('')+'</tr>').join('')+'</table>')
     +slide('Exceptions this quarter',Object.keys(excK).length?'<table><tr><th>Kind</th><th>Open</th></tr>'+Object.entries(excK).sort((a,b)=>b[1]-a[1]).map(([k,n])=>'<tr><td>'+esc(k)+'</td><td>'+n+'</td></tr>').join('')+'</table>':'<p class="g">No open exceptions.</p>')
-    +slide('How fast vendors and staff were paid','<table><tr><th>Outlet</th><th>Vendors — avg days after bill</th><th>Late vendor payments</th><th>Staff — avg days after month end</th></tr>'+outs.map(s=>{const vp=vendorPaymentPattern(s.id,4);const pay=vp.reduce((t,e)=>t+e.amount,0);const avg=pay?Math.round(vp.reduce((t,e)=>t+e.avgDays*e.amount,0)/pay):null;const sd=staffDays(s);
+    +slide('How fast vendors and staff were paid','<table><tr><th>Outlet</th><th>Vendors — avg days after invoice</th><th>Late vendor payments</th><th>Staff — avg days after month end</th></tr>'+outs.map(s=>{const vp=vendorPaymentPattern(s.id,4);const pay=vp.reduce((t,e)=>t+e.amount,0);const avg=pay?Math.round(vp.reduce((t,e)=>t+e.avgDays*e.amount,0)/pay):null;const sd=staffDays(s);
       return'<tr><td>'+esc(rptShort(s))+'</td><td>'+(avg==null?'—':avg+' days')+'</td><td>'+vp.reduce((t,e)=>t+e.late,0)+'</td><td>'+(sd==null?'—':sd+' days')+'</td></tr>';}).join('')+'</table>')
     +'<script>window.onload=()=>{window.print();}<\/script></body></html>';
   const w=window.open('','_blank');if(!w){window.alert('Allow pop-ups for this site to print the review.');return false;}w.document.write(html);w.document.close();return true;
@@ -254,7 +254,7 @@ async function buildBankMappingSummaryWorkbook(sid,year,month){
   const vendors=loadVendors(sid)||[];const pushed=loadTallyPushed(sid);const J=bankMapJournal(sid);
   const ws=K.sheet('Bank lines','FF00838F'),wsS=K.sheet('Summary');const COLS=14;
   K.banner(ws,'Bank lines and their mapping — '+rptShort(salon)+' · '+lbl,'Every bank line of the month with what it is mapped to, who mapped it in the mapping pop-up, and whether it has been sent to Tally.',COLS);
-  K.head(ws,4,['Date','Description','Ref','Debit ₹','Credit ₹','Status','Nature','Vendor / employee','Linked bills','Pay / advance','Cradlee date','Mapped by','Mapped on','Tally'],4);
+  K.head(ws,4,['Date','Description','Ref','Debit ₹','Credit ₹','Status','Nature','Vendor / employee','Linked invoices','Pay / advance','Cradlee date','Mapped by','Mapped on','Tally'],4);
   let r=5;const st=r;
   rows.forEach(x=>{const prob=bankLineProblem(x,vendors);const je=J.filter(e=>e.rowId===x.id&&!e.undone).pop();
     const ov=String(x.vendorOverride||'');const who=ov.startsWith('EMP:')?((x.linkedEmployeePay||x.linkedAdvance||[])[0]||{}).employeeName||ov.slice(4):ov&&ov!=='__none__'?ov:(Number(x.debit)>0&&x.nature==='Vendor Payment'?((findVendorMatch(x.description,vendors)||{}).name||''):'');
@@ -271,8 +271,8 @@ async function buildBankMappingSummaryWorkbook(sid,year,month){
   ws.columns=[{width:11},{width:42},{width:14},{width:12},{width:12},{width:24},{width:18},{width:20},{width:18},{width:24},{width:11},{width:14},{width:17},{width:14}];K.setup(ws,true,4);
   // Vendor-wise and employee-wise
   {const ps=bankPayeeSummary(sid,year,month,bankRowsFor(sid));
-    const wv=K.sheet('By vendor','FF2F5FE0');K.banner(wv,'Vendor-wise bank payments — '+rptShort(salon)+' · '+lbl,'Debits mapped as Vendor Payment (or linked to bills), split parts included.',4);
-    K.head(wv,4,['Vendor','Lines','Bills linked','Paid ₹'],4);let rv2=5;const sv=rv2;
+    const wv=K.sheet('By vendor','FF2F5FE0');K.banner(wv,'Vendor-wise bank payments — '+rptShort(salon)+' · '+lbl,'Debits mapped as Vendor Payment (or linked to invoices), split parts included.',4);
+    K.head(wv,4,['Vendor','Lines','Invoices linked','Paid ₹'],4);let rv2=5;const sv=rv2;
     ps.vendors.forEach(v=>{K.put(wv,rv2,1,v.name);K.put(wv,rv2,2,v.lines);K.put(wv,rv2,3,v.bills.join(', '));K.put(wv,rv2,4,R2(v.amount),N2);K.style(wv,rv2,4);rv2++;});
     if(rv2===sv){K.put(wv,rv2,1,'No vendor payments');K.style(wv,rv2,4);rv2++;}
     K.put(wv,rv2,1,'Total');K.put(wv,rv2,2,{f:'SUM(B'+sv+':B'+(rv2-1)+')',r:0});K.put(wv,rv2,4,{f:'SUM(D'+sv+':D'+(rv2-1)+')',r:0},N2);K.style(wv,rv2,4,'grand');

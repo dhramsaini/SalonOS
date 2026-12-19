@@ -17,7 +17,7 @@ function rcExplain(sid,it){
   if(it.dup)out.push('⚠ Same amount and payee within 3 days: '+it.dup.map(r=>r.transactionDate+' '+RC_M(Number(r.debit)||Number(r.credit))).join(', ')+' — check it isn’t paid twice.');
   if(!s||s.score<0.9){
     if(x.side==='Debit'){const vendors=loadVendors(sid)||[];const v=rcBestPayee(vendors,x.description,false);const emps=(loadEmployees(sid)||[]).filter(e=>e&&e.status!=='Inactive');const e=rcBestPayee(emps,x.description,true);
-      if(v){const open=(loadVendorInvoices(sid)||[]).filter(i=>String(i.vendorId)===String(v.rec.id)&&rcBal(i)>0.5);out.push('Vendor '+v.rec.name+': '+(open.length?open.length+' open bill'+(open.length===1?'':'s')+' totalling '+RC_M(open.reduce((t,i)=>t+rcBal(i),0))+' — none adds up to '+RC_M(x.debit):'no open bills — add the bill on Vendor Sheet, or map it as a payment.'));}
+      if(v){const open=(loadVendorInvoices(sid)||[]).filter(i=>String(i.vendorId)===String(v.rec.id)&&rcBal(i)>0.5);out.push('Vendor '+v.rec.name+': '+(open.length?open.length+' open invoice'+(open.length===1?'':'s')+' totalling '+RC_M(open.reduce((t,i)=>t+rcBal(i),0))+' — none adds up to '+RC_M(x.debit):'no open invoices — add the invoice on Vendor Sheet, or map it as a payment.'));}
       if(e){const pm=rcPayMonth(x.date);if(pm){const du=rcDues(sid,e.rec,pm.year,pm.month);out.push(e.rec.name+' for '+rcYmLabel(pm.year+'-'+String(pm.month+1).padStart(2,'0'))+': salary still open '+RC_M(du.sal)+', incentive '+RC_M(du.inc)+'.');}}
       if(!v&&!e)out.push('No vendor or employee has this name, IFSC or account number — add them (＋ New vendor, or Master Salary), or choose what it is.');}
     else out.push('Money in: card / UPI settlements match a day’s sales less charges; loans, capital and customer payments are chosen below.');}
@@ -29,7 +29,7 @@ function rcExportMonth(sid,ym,salon){
   const rows=bankRowsFor(sid).filter(r=>r&&rcMonthKey(r.transactionDate)===ym);const vendors=loadVendors(sid)||[];
   const J=bankMapJournal(sid);const lastBy={};J.forEach(e=>{if(!e.undone)lastBy[e.rowId]=e;});
   const mapped=r=>{if(Array.isArray(r.linkedEmployeePay)&&r.linkedEmployeePay.length)return r.linkedEmployeePay.map(l=>l.employeeName+' '+(RPT_MONTHS[l.month]||'').slice(0,3)+(l.salary?' salary '+l.salary:'')+(l.incentive?' incentive '+l.incentive:'')).join('; ');
-    if(r.linkedInvoice)return String(r.linkedInvoice).startsWith('due|')?'Due Date register: '+String(r.linkedInvoice).slice(4):'Bills: '+String(r.linkedInvoice).split(',').map(k=>k.split('|')[1]||k).join(', ');
+    if(r.linkedInvoice)return String(r.linkedInvoice).startsWith('due|')?'Due Date register: '+String(r.linkedInvoice).slice(4):'Invoices: '+String(r.linkedInvoice).split(',').map(k=>k.split('|')[1]||k).join(', ');
     if(r.vendorOverride&&!String(r.vendorOverride).startsWith('EMP:'))return r.vendorOverride;if(r.transferOf)return'Transfer pair '+r.transferOf;if(r.cradleeDate)return'Sale date '+r.cradleeDate;return'';};
   const aoa=[['Bank reconciliation — '+((salon&&salon.name)||'')+' — '+rcYmLabel(ym)],[],['Date','Narration','Ref no.','Debit','Credit','Balance','Nature','Mapped to','Status','By','When']];
   rows.forEach(r=>{const p=bankLineProblem(r,vendors);const j=lastBy[r.id];
@@ -55,7 +55,7 @@ function rcCertificate(sid,ym,data,salon){
     +'<h1>Bank reconciliation certificate</h1><div>'+esc((salon&&salon.name)||'')+' · '+esc(rcYmLabel(ym))+'</div>'
     +'<h2>Summary</h2><table>'+tr('Opening balance (statement)',b?RC_M(b.opening):'—')+tr('Receipts',RC_M(rec))+tr('Payments',RC_M(pay))+tr('Closing balance as per books (opening + receipts − payments)',books!=null?RC_M(books):'—')+tr('Closing balance as per bank statement',b?RC_M(b.closing):'—')
     +tr('Difference',b?RC_M(b.closing-books):'—')+tr('Lines reconciled',data.done.length+' of '+data.all.length)+'</table>'
-    +'<h2>Not reconciled ('+open.length+')</h2>'+(open.length?'<table><tr><th>Date</th><th>Narration</th><th class="r">Debit</th><th class="r">Credit</th><th>Status</th></tr>'+open.map(i=>'<tr><td>'+esc(i.x.date)+'</td><td>'+esc(i.x.description)+'</td><td class="r">'+(i.x.debit?RC_M(i.x.debit):'')+'</td><td class="r">'+(i.x.credit?RC_M(i.x.credit):'')+'</td><td>'+esc(i.x.problem||(i.task==='bill'?'No bill linked':i.task==='pay'?'No employee linked':''))+'</td></tr>').join('')+'</table>':'<p>None — every line is reconciled.</p>')
+    +'<h2>Not reconciled ('+open.length+')</h2>'+(open.length?'<table><tr><th>Date</th><th>Narration</th><th class="r">Debit</th><th class="r">Credit</th><th>Status</th></tr>'+open.map(i=>'<tr><td>'+esc(i.x.date)+'</td><td>'+esc(i.x.description)+'</td><td class="r">'+(i.x.debit?RC_M(i.x.debit):'')+'</td><td class="r">'+(i.x.credit?RC_M(i.x.credit):'')+'</td><td>'+esc(i.x.problem||(i.task==='bill'?'No invoice linked':i.task==='pay'?'No employee linked':''))+'</td></tr>').join('')+'</table>':'<p>None — every line is reconciled.</p>')
     +(so?'<p>Signed off in SalonOS by '+esc(so.by)+' on '+esc(new Date(so.at).toLocaleString('en-GB'))+'.</p>':'')
     +'<div class="sig"><div>Prepared by (Accountant)</div><div>Approved by</div></div><p style="color:#777;margin-top:24px">Generated '+esc(new Date().toLocaleString('en-GB'))+' from SalonOS.</p><script>window.onload=()=>window.print()<\/script></body></html>';
   const w=window.open('','_blank');if(!w){window.alert('Allow pop-ups to print the certificate.');return;}w.document.write(html);w.document.close();
@@ -119,7 +119,7 @@ function RcUnpaidBills({sid,onNavTab}){
   const h=React.createElement;const vendors=loadVendors(sid)||[];const today=localIsoOf(new Date());
   const L=(loadVendorInvoices(sid)||[]).filter(i=>i&&i.docNature!=='Performa Invoice'&&rcBal(i)>0.5).map(i=>{const due=toISO(i.dueDate)||(()=>{const d=new Date((toISO(i.invoiceDate)||today)+'T00:00:00');d.setDate(d.getDate()+30);return localIsoOf(d);})();
     return{i,due,days:Math.round((new Date(today+'T00:00:00')-new Date(due+'T00:00:00'))/864e5)};}).filter(x=>x.days>0).sort((a,b)=>b.days-a.days);
-  if(!L.length)return h('div',{style:{fontSize:12.5,color:'var(--text3)'}},'No overdue unpaid bills.');
+  if(!L.length)return h('div',{style:{fontSize:12.5,color:'var(--text3)'}},'No overdue unpaid invoices.');
   return h('div',null,rcTable(['Vendor','Bill','Bill date','Balance','Overdue'],L.slice(0,25).map(x=>[(vendors.find(v=>String(v.id)===String(x.i.vendorId))||{}).name||'—',x.i.invoiceNo||x.i.id,x.i.invoiceDate||'',RC_M(rcBal(x.i)),x.days+' days']),[3]),
     h('div',{style:{display:'flex',gap:8,alignItems:'center',marginTop:6,fontSize:11.5,color:'var(--text3)'}},(L.length>25?L.length+' bills in all · ':'')+'Paid in cash or not paid yet? Record it on Vendor Sheet.',onNavTab&&h('button',{className:'btn btn-ghost btn-sm',onClick:()=>onNavTab('vendors')},'Vendor Sheet →')));
 }

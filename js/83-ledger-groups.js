@@ -87,8 +87,8 @@ function AccSoftwareField({form,setForm}){
           h('option',{value:''},'— choose —'),ACC_SOFT_NAMES.map(n=>h('option',{key:n,value:n},n==='Other'?'Other (type name)':n)),h('option',{value:'None'},'None — books not kept in software'))),
       s==='Other'?h('div',{className:'form-group',style:{marginBottom:0}},h('label',null,'Software name'),
         h('input',{className:'form-control',value:form.accSoftwareOther||'',placeholder:'e.g. Vyapar, Miracle',onChange:e=>setForm(f=>({...f,accSoftwareOther:e.target.value}))})):null),
-    h('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:5}},d?'Vendors and bills will ask for a ledger group using '+(s==='Other'?'your software':s)+'’s names — e.g. vendors under “'+d.payable+'”, rent under “'+d.indirect+'”, cosmetics under “'+d.purchase+'”.'
-      :'Not chosen — vendors and bills use Tally’s ledger groups (Sundry Creditors, Indirect Expenses, Purchase Accounts …).'));
+    h('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:5}},d?'Vendors and invoices will ask for a ledger group using '+(s==='Other'?'your software':s)+'’s names — e.g. vendors under “'+d.payable+'”, rent under “'+d.indirect+'”, cosmetics under “'+d.purchase+'”.'
+      :'Not chosen — vendors and invoices use Tally’s ledger groups (Sundry Creditors, Indirect Expenses, Purchase Accounts …).'));
 }
 
 // ── Vendor and bill forms: the ledger group ──
@@ -130,7 +130,7 @@ function LedgerGroupField({sid,form,setForm,kind,category}){
     adding?h(NewGroupForm,{sid,onAdd:n=>{setAdding(false);set(n);},onCancel:()=>setAdding(false)})
       :h('select',{className:'form-control',value:val,onChange:e=>{if(e.target.value==='__new__')setAdding(true);else set(e.target.value);}},
         secs.map(([head,gs])=>h('optgroup',{key:head,label:head},gs.map(opt))),extra.length?h('optgroup',{label:'Your own groups'},extra.map(opt)):null,h('option',{value:'__new__'},'＋ Add new group…')),
-    h('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:3}},kind==='vendor'?'The group this vendor’s ledger sits under in your books.':category?'Group for “'+category+'” expenses. Your choice is remembered for the next '+category+' bill.':'Choose the Category first.'));
+    h('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:3}},kind==='vendor'?'The group this vendor’s ledger sits under in your books.':category?'Group for “'+category+'” expenses. Your choice is remembered for the next '+category+' bill.':'Choose the Ledger first.'));
 }
 // Before saving a vendor or a bill: fill the usual group if left blank, and clean helper fields.
 function accFillGroup(sid,obj,kind,category){if(!obj)return obj;const o={...obj};delete o.__catAuto;delete o.__catAutoNote;
@@ -159,7 +159,7 @@ function BillLedgerField({sid,form,setForm,cats,onCategory,fixedCat}){
     fixedCat?h('input',{className:'form-control',disabled:true,style:{opacity:.75},value:grp+'  ›  '+fixedCat})
       :h('select',{className:'form-control',value:cat,onChange:e=>pick(e.target.value)},h('option',{value:''},'— Select ledger —'),
         groups.map(g=>h('optgroup',{key:g,label:g},by[g].map(c=>h('option',{key:c,value:c},c))))),
-    form.__catAuto&&form.__catAutoNote?h('div',{style:{fontSize:11,color:'var(--green)',marginTop:3,fontWeight:600}},'✨ '+form.__catAutoNote+' — change it above if this bill is different.'):null,
+    form.__catAuto&&form.__catAutoNote?h('div',{style:{fontSize:11,color:'var(--green)',marginTop:3,fontWeight:600}},'✨ '+form.__catAutoNote+' — change it above if this invoice is different.'):null,
     cat?h('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:3}},'Booked to “'+cat+'” under ',h('b',null,grp),' · ',
       h('a',{href:'#',onClick:e=>{e.preventDefault();setMove(m=>!m);}},move?'close':'move to another group')):null,
     move&&cat?h('div',{style:{marginTop:6}},h(LedgerGroupField,{sid,form,setForm,kind:'expense',category:cat})):null);
@@ -181,12 +181,12 @@ function accLedgerFromHistory(sid,vendorId){
   const iso=s=>{const p=String(s||'').split('/');return p.length===3?p[2]+'-'+p[1]+'-'+p[0]:String(s||'');};
   const bills=(loadVendorInvoices(sid)||[]).filter(i=>i&&i.vendorId===vendorId&&i.category&&i.docNature!=='Performa Invoice')
     .sort((a,b)=>(iso(b.bookingDate||b.invoiceDate)+(b.enteredAt||'')).localeCompare(iso(a.bookingDate||a.invoiceDate)+(a.enteredAt||''))).slice(0,6);
-  if(!bills.length)return v.cat?{category:v.cat,ledgerGroup:accCatDefault(sid,v.cat),n:0,note:'From the vendor’s Category — no earlier bills'}:null;
+  if(!bills.length)return v.cat?{category:v.cat,ledgerGroup:accCatDefault(sid,v.cat),n:0,note:'From the vendor’s Ledger — no earlier invoices'}:null;
   const cnt={};bills.forEach(b=>{cnt[b.category]=(cnt[b.category]||0)+1;});
   let best=bills[0].category;Object.keys(cnt).forEach(c=>{if(cnt[c]>cnt[best])best=c;});
   const last=bills.find(b=>b.category===best);
   return{category:best,ledgerGroup:(last&&last.ledgerGroup)||accCatDefault(sid,best),n:bills.length,used:cnt[best],
-    note:'Auto-picked: '+cnt[best]+' of this vendor’s last '+bills.length+' bill'+(bills.length>1?'s':'')+' went to “'+best+'”'};
+    note:'Auto-picked: '+cnt[best]+' of this vendor’s last '+bills.length+' invoice'+(bills.length>1?'s':'')+' went to “'+best+'”'};
 }
 
 // ── GST: vendor's State must match the GSTIN; no GST on bills of a vendor without GSTIN ──

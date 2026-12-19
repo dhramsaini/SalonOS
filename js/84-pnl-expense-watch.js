@@ -79,10 +79,10 @@ function PnlExpenseWatch({salon,period,onNavTab}){
     h('div',{style:{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',cursor:'pointer'},onClick:()=>setOpen(o=>!o)},
       h('b',{style:{fontSize:13}},'🔎 Expense check — '+mon),
       open_.length?h('span',{className:'badge badge-amber'},open_.length+' likely missing'):h('span',{className:'badge badge-green'},'✓ nothing missing'),
-      (()=>{const n=new Date();return n.getFullYear()===cal.year&&n.getMonth()===cal.month;})()&&h('span',{style:{fontSize:11.5,color:'var(--text3)'}},'month still running — some bills may not have come yet'),
+      (()=>{const n=new Date();return n.getFullYear()===cal.year&&n.getMonth()===cal.month;})()&&h('span',{style:{fontSize:11.5,color:'var(--text3)'}},'month still running — some invoices may not have come yet'),
       a.moves.length>0&&h('span',{className:'badge badge-red'},a.moves.length+' big change'+(a.moves.length===1?'':'s')),
       a.bankWarn&&h('span',{className:'badge badge-red'},'bank charges '+a.bankWarn.pct+'% of revenue'),
-      a.noAttach&&a.noAttach.length>0&&h('span',{className:'badge badge-amber'},a.noAttach.length+' bill'+(a.noAttach.length===1?'':'s')+' without attachment'),
+      a.noAttach&&a.noAttach.length>0&&h('span',{className:'badge badge-amber'},a.noAttach.length+' invoice'+(a.noAttach.length===1?'':'s')+' without attachment'),
       h('span',{style:{marginLeft:'auto',fontSize:12,color:'var(--text3)'}},open?'▲ Hide':'▼ Show')),
     open&&h('div',{style:{marginTop:10}},
       a.bankWarn&&h('div',{style:{marginBottom:12,padding:'8px 10px',borderRadius:8,background:'rgba(224,82,82,0.07)',border:'1px solid rgba(224,82,82,0.35)',fontSize:12.5}},
@@ -90,18 +90,18 @@ function PnlExpenseWatch({salon,period,onNavTab}){
         h('div',{style:{marginTop:3,color:'var(--text2)'}},'Card / UPI charges are normally 0–3% of revenue. This line comes from Collection Reco → Reco of Actual Bank Charges: check the collection and bank figures entered there for this month.'),
         typeof BankChargeDays==='function'&&h(BankChargeDays,{sid,year:cal.year,month:cal.month}),
         onNavTab&&h('button',{className:'btn btn-ghost btn-sm',style:{marginTop:6},onClick:()=>onNavTab('collection-sheet')},'Open Collection Reco →')),
-      a.noAttach&&a.noAttach.length>0&&h('div',{style:{marginBottom:12,fontSize:12.5}},h('b',null,'📎 Bills without the bill copy attached: '),a.noAttach.slice(0,8).map(i=>i.invoiceNo).join(', ')+(a.noAttach.length>8?' …':''),
+      a.noAttach&&a.noAttach.length>0&&h('div',{style:{marginBottom:12,fontSize:12.5}},h('b',null,'📎 Invoices without the invoice copy attached: '),a.noAttach.slice(0,8).map(i=>i.invoiceNo).join(', ')+(a.noAttach.length>8?' …':''),
         onNavTab&&h('button',{className:'btn btn-ghost btn-sm',style:{marginLeft:8},onClick:()=>onNavTab('vendors')},'Attach →')),
       a.missing.length>0&&h('div',{style:{marginBottom:14}},
         h('div',{style:{fontSize:12.5,fontWeight:700,marginBottom:4}},'Likely missing this month'),
-        h('div',{style:{fontSize:11.5,color:'var(--text3)',marginBottom:6}},'Came every month before, but nothing is booked for '+mon+'. Add the bill or entry — or mark it not needed if it really didn’t happen.'),
+        h('div',{style:{fontSize:11.5,color:'var(--text3)',marginBottom:6}},'Came every month before, but nothing is booked for '+mon+'. Add the invoice or entry — or mark it not needed if it really didn’t happen.'),
         h('div',{style:{overflowX:'auto'}},h('table',{style:{width:'100%',borderCollapse:'collapse'}},
           h('thead',null,h('tr',null,['Expense / vendor','Usual amount','Last seen','',''].map((t,i)=>h('th',{key:i,style:th},t)))),
           h('tbody',null,a.missing.map(x=>h('tr',{key:x.key,style:{opacity:x.ok?0.55:1}},
             h('td',{style:td},x.kind==='vendor'?'🧾 '+x.name+' (bill)':'📄 '+x.name,x.kind==='vendor'&&x.cat?h('span',{style:{fontSize:10.5,color:'var(--text3)',marginLeft:6}},x.cat):null),
             h('td',{style:td},'≈ '+pewR(x.usual)),
             h('td',{style:td},x.lastSeen+(x.kind==='line'?' · '+x.seen+' of '+x.of+' months before':' · every month')),
-            h('td',{style:td},!x.ok&&onNavTab&&h('button',{className:'btn btn-primary btn-sm',onClick:()=>go(x)},x.kind==='vendor'?'＋ Add bill':'＋ Add entry')),
+            h('td',{style:td},!x.ok&&onNavTab&&h('button',{className:'btn btn-primary btn-sm',onClick:()=>go(x)},x.kind==='vendor'?'＋ Add invoice':'＋ Add entry')),
             h('td',{style:td},h('button',{className:'btn btn-ghost btn-sm',onClick:()=>{pewSetOk(sid,a.ym,x.key,!x.ok);setTick(t=>t+1);}},x.ok?'↩ Needed after all':'✓ Not needed this month')))))))),
       a.moves.length>0&&h('div',null,
         h('div',{style:{fontSize:12.5,fontWeight:700,marginBottom:4}},'Big changes'),
@@ -123,9 +123,9 @@ function PnlExpenseWatch({salon,period,onNavTab}){
 function pewFinalOk(sid,year,month){
   let a;try{a=pewAnalyse(sid,year,month);}catch(e){return true;}
   if(a.bankWarn&&!window.confirm('Bank Charges for '+PEW_MONTHS[month]+' are '+pewR(a.bankWarn.amt)+' — '+a.bankWarn.pct+'% of revenue. That usually means a wrong figure in Collection Reco.\n\nMark P&L Final anyway?'))return false;
-  if(a.noAttach&&a.noAttach.length&&!window.confirm(a.noAttach.length+' bill(s) of this month have no bill copy attached ('+a.noAttach.slice(0,5).map(i=>i.invoiceNo).join(', ')+(a.noAttach.length>5?' …':'')+').\n\nTo fix: Vendors → Invoices → Attach on each bill.\n\nMark P&L Final anyway?'))return false;
+  if(a.noAttach&&a.noAttach.length&&!window.confirm(a.noAttach.length+' invoice(s) of this month have no invoice copy attached ('+a.noAttach.slice(0,5).map(i=>i.invoiceNo).join(', ')+(a.noAttach.length>5?' …':'')+').\n\nTo fix: Vendors → Invoices → Attach on each invoice.\n\nMark P&L Final anyway?'))return false;
   const miss=a.missing.filter(x=>!x.ok);if(!miss.length)return true;
   return window.confirm(miss.length+' expense'+(miss.length===1?'':'s')+' that came every month '+(miss.length===1?'is':'are')+' missing in '+PEW_MONTHS[month]+' '+year+':\n\n'
     +miss.slice(0,8).map(x=>'• '+x.name+(x.kind==='vendor'?' (bill)':'')+' — usually '+pewR(x.usual)).join('\n')+(miss.length>8?'\n• …':'')
-    +'\n\nTo fix: add the bill / entry, or press “Not needed this month” in the Expense check box above the P&L.\n\nMark P&L Final anyway?');
+    +'\n\nTo fix: add the invoice / entry, or press “Not needed this month” in the Expense check box above the P&L.\n\nMark P&L Final anyway?');
 }

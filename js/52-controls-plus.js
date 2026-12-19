@@ -36,11 +36,11 @@ const CTL_WHERE_AREA={frontdesk:'billing',clients:'clients',stock:'inventory',ch
 const CTL_WHERE_SECTION={'Reconcile screen':'bank-reconcile','Appointments':'appointments','Messages & privacy':'clients','Full workings Excel':'salary-working','Employees':'master-salary','Advances':'advance'};
 const CTL_TAB_LABEL={'bank-reconcile':'Reconcile','billing':'Billing','appointments':'Appointments','clients':'Clients','inventory':'Inventory','daily-sales':'Daily Sales & Exp','attendance':'Attendance','salary-working':'Salary Working','incentive-working':'Incentive Working','master-salary':'Master Salary','vendors':'Vendors','advance':'Advances','bank-statement':'Bank Statement','bank-payment':'Bank Payment','collection':'Collection Reco','page:dashboard':'Dashboard','page:reports':'Reports Hub','page:settings':'Master Settings'};
 const CTL_SAMPLE={dupEmployee:'“PAN ABCDE1234F is already on Priya Sharma (E1) — Save anyway?”',dupVendor:'“The name looks like existing vendor “L’Oréal India Pvt Ltd” (V1)”',
-  sameBillNewNumber:'“A bill of ₹28,320 from this vendor is already entered as No. LOR/26/4471 dated 04/09/2026 — the same bill under a new number?”',
+  sameBillNewNumber:'“An invoice of ₹28,320 from this vendor is already entered as No. LOR/26/4471 dated 04/09/2026 — the same invoice under a new number?”',
   repeatExpense:'“The same ₹1,500 is entered under “Pentry Expenses” on 11/10/2026”',extraZeroCheck:'“₹9,000 is 22.4× the usual “Pentry Expenses” of ₹402 — an extra zero?”',
   dupAdvancePenalty:'“An advance of ₹2,000 to Priya Sharma dated 10/10/2026 is already entered”',importSeen:'“This bank statement file looks like one already imported — “stmt.xlsx”, 16/10/2026 by Amit Kumar. Import it again anyway?”',
   stockTwice:'“3 pcs of Test Shampoo was already received 1 min ago”',gstMathCheck:'“CGST ₹90 and SGST ₹80 should be equal”',dateSenseCheck:'“The invoice date 17/10/2026 is in the future”',
-  futureLock:'“Entries dated after today are blocked”',negativeStockBlock:'“Not enough stock — Test Shampoo: 5 on the bill, 2 in stock”',proofAboveLimit:'“Bills of ₹5,000 or more need the bill copy attached (📎)”',
+  futureLock:'“Entries dated after today are blocked”',negativeStockBlock:'“Not enough stock — Test Shampoo: 5 on the invoice, 2 in stock”',proofAboveLimit:'“Invoices of ₹5,000 or more need the invoice copy attached (📎)”',
   salaryChangeReason:'“Gross pay changes from ₹38,000 to ₹57,000 (+50%) — give the reason”',modeVsBilling:'“01/10/2026: Card ₹6,990 in Daily Sales, ₹7,670 billed”',attendanceSense:'“Anjali Gupta: worked on the weekly off (Monday) on day 26”'};
 // ── when each switch was added (Controls → ctlWhatsNew) ──
 const CONTROL_ADDED=(()=>{const m={};const add=(d,ids)=>ids.forEach(i=>m[i]=d);

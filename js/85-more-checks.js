@@ -22,14 +22,14 @@ const FX_RULES=[
   [/already (marked as )?sent to|can.t be sent twice/i,'It is already in Tally. Only if it was deleted from Tally: Tally Export → Vouchers → Mark as not sent (needs a reason).',()=>[fxTab('tally-export','Open Tally Export')]],
   [/approval limit|not approved yet|needs approval/i,'A Super Admin approves it (Review Centre), or the limit is changed in Controls.',()=>[fxPage('controls','Open Controls')]],
   [/month is locked|is locked|locked for|backdat/i,'Pick a date in an open month, or ask a Super Admin to unlock the month (Master Settings → locks).',()=>[fxPage('settings','Open Master Settings')]],
-  [/already entered for this vendor|duplicate/i,'Open the bill that is already there instead of entering it again (search the Invoice No. in Vendors → Invoices).',()=>[fxTab('vendors','Open Invoices')]],
+  [/already entered for this vendor|duplicate/i,'Open the invoice that is already there instead of entering it again (search the Invoice No. in Vendors → Invoices).',()=>[fxTab('vendors','Open Invoices')]],
   [/bank statement|statement not uploaded|No bank/i,'Upload the bank statement for that month in Bank → Upload Statement.',()=>[fxTab('bank-upload','Open Upload Statement')]],
   [/Attendance .*Final|Month Final/i,'Mark the month Final on its own sheet first.',()=>[fxTab('attendance','Open Attendance'),fxTab('daily-sales','Open Daily Sales')]],
   [/Incentive Working/i,'Lock the Incentive Working for the month first.',()=>[fxTab('incentive-working','Open Incentive Working')]],
   [/Salary/i,'Approve or lock the Salary Working for the month first.',()=>[fxTab('salary-working','Open Salary Working')]],
   [/permission|not allowed|no access|Only a Super Admin/i,'Ask a Super Admin to give your user this permission (User Management).',()=>[fxPage('users','Open User Management')]],
   [/GST|GSTIN/i,'Check the outlet’s GSTIN in Master Sheet → Outlets, and the vendor’s GSTIN on the vendor.',()=>[fxPage('master-sheet','Open Master Sheet'),fxTab('vendors','Open Vendors')]],
-  [/ledger|Category/i,'Pick the ledger on the bill; new ledgers and groups can be added from the same drop-down.',()=>[]],
+  [/ledger|Category/i,'Pick the ledger on the invoice; new ledgers and groups can be added from the same drop-down.',()=>[]],
 ];
 function fixHintFor(msg){const m=String(msg||'');if(!m)return null;
   for(const[re,hint,links]of FX_RULES){if(re.test(m)){let L=[];try{L=(links()||[]).filter(Boolean);}catch(e){}return{hint,links:L};}}
@@ -81,15 +81,15 @@ function DuePaymentsCard({salon,onNavTab}){
   const sum=a=>a.reduce((t,r)=>t+r.bal,0);if(!p.overdue.length&&!p.soon.length&&!p.msme.length)return null;
   const R=n=>'₹'+Math.round(n).toLocaleString('en-IN');const dmy=d=>d?d.split('-').reverse().join('/'):'';
   const box=(t,a,c)=>h('div',{style:{flex:'1 1 160px',padding:'10px 12px',borderRadius:10,border:'1px solid '+c,background:'var(--bg3)'}},
-    h('div',{style:{fontSize:11.5,color:'var(--text3)'}},t),h('div',{style:{fontSize:18,fontWeight:700}},R(sum(a))),h('div',{style:{fontSize:11.5,color:'var(--text2)'}},a.length+' bill'+(a.length===1?'':'s')));
+    h('div',{style:{fontSize:11.5,color:'var(--text3)'}},t),h('div',{style:{fontSize:18,fontWeight:700}},R(sum(a))),h('div',{style:{fontSize:11.5,color:'var(--text2)'}},a.length+' invoice'+(a.length===1?'':'s')));
   const list=[...p.msme.map(r=>({...r,tag:'MSME '+r.msmeDays+' days'})),...p.overdue.filter(r=>!r.msmeLate).map(r=>({...r,tag:'Overdue since '+dmy(r.due)})),...p.soon.map(r=>({...r,tag:'Due '+dmy(r.due)}))];
   return h('div',{className:'card',style:{marginBottom:16}},
     h('div',{style:{display:'flex',alignItems:'center',gap:10,marginBottom:10,flexWrap:'wrap'}},h('b',null,'💳 Payments to arrange'),
       h('span',{style:{fontSize:12,color:'var(--text3)'}},'Total '+R(sum(p.overdue)+sum(p.soon))+' (overdue + next 7 days)'),
-      onNavTab&&h('button',{className:'btn btn-ghost btn-sm',style:{marginLeft:'auto'},onClick:()=>onNavTab('vendors')},'Open bills →')),
-    h('div',{style:{display:'flex',gap:10,flexWrap:'wrap'}},box('Overdue',p.overdue,'rgba(224,82,82,0.45)'),box('Due in the next 7 days',p.soon,'rgba(240,160,40,0.45)'),box('MSME bills past 45 days',p.msme,'rgba(224,82,82,0.6)')),
+      onNavTab&&h('button',{className:'btn btn-ghost btn-sm',style:{marginLeft:'auto'},onClick:()=>onNavTab('vendors')},'Open invoices →')),
+    h('div',{style:{display:'flex',gap:10,flexWrap:'wrap'}},box('Overdue',p.overdue,'rgba(224,82,82,0.45)'),box('Due in the next 7 days',p.soon,'rgba(240,160,40,0.45)'),box('MSME invoices past 45 days',p.msme,'rgba(224,82,82,0.6)')),
     p.msme.length>0&&h('div',{style:{fontSize:11.5,color:'var(--red)',marginTop:8}},'⚠ MSME suppliers must be paid within 45 days (MSMED Act; unpaid amounts are not allowed as expense under section 43B(h) until paid).'),
-    h('button',{className:'btn btn-ghost btn-sm',style:{marginTop:8},onClick:()=>setOpen(o=>!o)},open?'▲ Hide bills':'▼ Show bills ('+list.length+')'),
+    h('button',{className:'btn btn-ghost btn-sm',style:{marginTop:8},onClick:()=>setOpen(o=>!o)},open?'▲ Hide invoices':'▼ Show invoices ('+list.length+')'),
     open&&h('div',{style:{overflowX:'auto',marginTop:6}},h('table',{style:{width:'100%',borderCollapse:'collapse',fontSize:12.5}},
       h('tbody',null,list.slice(0,40).map((r,k)=>h('tr',{key:k,style:{borderBottom:'1px solid var(--border)'}},
         h('td',{style:{padding:'5px 6px'}},r.v.name||r.i.vendorId),h('td',{style:{padding:'5px 6px',fontFamily:'monospace',fontSize:11}},r.i.invoiceNo),
@@ -105,7 +105,7 @@ function TallyMonthReport({sid,onSend,onCatchup}){
   const h=React.createElement;const [open,setOpen]=useState(false);const [det,setDet]=useState(null);
   const data=useMemo(()=>{const p=loadTallyPushed(sid);const by={};const add=(ym,k,kind,label,diff)=>{const o=by[ym]=by[ym]||{ym,inv:{sent:0,new:0,changed:0},bank:{sent:0,new:0,changed:0},changes:[]};o[kind][k]++;if(k==='changed')o.changes.push({label,diff});};
     loadVendorInvoices(sid).filter(i=>i.docNature!=='Performa Invoice').forEach(i=>{const ym=(tallyIsoOf(i.bookingDate||i.invoiceDate)||'').slice(0,7);if(!ym)return;const e=p.inv[i.id];
-      add(ym,e?(e.sig===tallyInvSig(i)?'sent':'changed'):'new','inv','Bill '+(i.invoiceNo||i.id),e&&e.sig!==tallyInvSig(i)?(e.snap?tallySnapDiff(e.snap,tallyInvSnap(i)):null):null);});
+      add(ym,e?(e.sig===tallyInvSig(i)?'sent':'changed'):'new','inv','Invoice '+(i.invoiceNo||i.id),e&&e.sig!==tallyInvSig(i)?(e.snap?tallySnapDiff(e.snap,tallyInvSnap(i)):null):null);});
     loadBankStatementRows(sid).filter(r=>r.debit||r.credit).forEach(r=>{const ym=(tallyIsoOf(r.transactionDate)||'').slice(0,7);if(!ym)return;const e=p.bank[r.id];
       add(ym,e?(e.sig===tallyBankSig(r)?'sent':'changed'):'new','bank','Bank '+r.transactionDate+' '+String(r.description||'').slice(0,30),e&&e.sig!==tallyBankSig(r)?(e.snap?tallySnapDiff(e.snap,tallyBankSnap(r)):null):null);});
     return Object.values(by).sort((a,b)=>b.ym.localeCompare(a.ym)).slice(0,12);},[sid,open]);
@@ -133,7 +133,7 @@ function TallyMonthReport({sid,onSend,onCatchup}){
     try{const p=loadTallyPushed(sid);const ym=year+'-'+String(month+1).padStart(2,'0');const inM=d=>(tallyIsoOf(d)||'').slice(0,7)===ym;
       const bills=loadVendorInvoices(sid).filter(i=>i.docNature!=='Performa Invoice'&&inM(i.bookingDate||i.invoiceDate));const bank=loadBankStatementRows(sid).filter(r=>(r.debit||r.credit)&&inM(r.transactionDate));
       const left=bills.filter(i=>!p.inv[i.id]).length+bank.filter(r=>!p.bank[r.id]).length;
-      add.push({key:'tally',label:'Bills and bank lines sent to '+accSoftOf(sid),tab:'tally-export',done:(bills.length+bank.length)>0&&left===0,detail:(bills.length+bank.length)?left?left+' of '+(bills.length+bank.length)+' not sent yet':'All '+(bills.length+bank.length)+' sent':'Nothing to send'});}catch(e){}
+      add.push({key:'tally',label:'Invoices and bank lines sent to '+accSoftOf(sid),tab:'tally-export',done:(bills.length+bank.length)>0&&left===0,detail:(bills.length+bank.length)?left?left+' of '+(bills.length+bank.length)+' not sent yet':'All '+(bills.length+bank.length)+' sent':'Nothing to send'});}catch(e){}
     steps.splice(at,0,...add);return steps;};})();
 
 // ═════════ #12 Budgets ═════════
@@ -197,19 +197,19 @@ function BulkBankMatch({sid,invoices,setInvoices,needsApproval,isLocked,invoiceK
   if(!plan.length)return null;const R=n=>'₹'+Math.round(n).toLocaleString('en-IN');const sel=pick||new Set();
   const accept=()=>{const go=plan.filter(o=>sel.has(o.i.id));if(!go.length)return;
     const locked=go.filter(o=>isLocked&&isLocked(tallyIsoOf(o.r.transactionDate)));if(locked.length){window.alert(locked.length+' payment date(s) fall in a locked month: '+locked.slice(0,4).map(o=>o.i.invoiceNo).join(', ')+'. Untick them, or unlock the month first.');return;}
-    if(!window.confirm('Record '+go.length+' payment(s) from the bank statement and map each bank line to its bill?\n\n'+go.slice(0,10).map(o=>'• '+(o.v?o.v.name:o.i.vendorId)+' '+o.i.invoiceNo+' ← '+o.r.transactionDate+' '+R(o.r.debit)).join('\n')+(go.length>10?'\n• …':'')))return;
+    if(!window.confirm('Record '+go.length+' payment(s) from the bank statement and map each bank line to its invoice?\n\n'+go.slice(0,10).map(o=>'• '+(o.v?o.v.name:o.i.vendorId)+' '+o.i.invoiceNo+' ← '+o.r.transactionDate+' '+R(o.r.debit)).join('\n')+(go.length>10?'\n• …':'')))return;
     const snapInv=invoices,snapBank=loadBankStatementRows(sid);
     setInvoices(prev=>prev.map(inv=>{const o=go.find(x=>x.i.id===inv.id);if(!o)return inv;const ps=inv.payments||[];
       return{...inv,payments:[...ps,{id:nextPrefixedId(ps,'PMT-',3),paidAmount:Number(o.r.debit),paidDate:tallyIsoOf(o.r.transactionDate),mode:'Bank Transfer',ref:o.r.refNo||'',note:'Mapped from bank statement (bulk)',linkId:'bank-'+o.r.id}]};}));
     const fresh=loadBankStatementRows(sid);const map={};go.forEach(o=>{map[String(o.r.id)]=invoiceKeyFor(o.i);});
     const upd=fresh.map(r=>map[String(r.id)]?{...r,linkedInvoice:map[String(r.id)]}:r);saveBankStatementRows(upd,sid);onBankChange&&onBankChange(upd);
-    try{logAuditEvent(sid,{entity:'Vendor Payment',entityId:'bulk-bank',action:'Mapped from bank statement',summary:go.length+' bill(s): '+go.slice(0,10).map(o=>o.i.invoiceNo).join(', ')});}catch(e){}
+    try{logAuditEvent(sid,{entity:'Vendor Payment',entityId:'bulk-bank',action:'Mapped from bank statement',summary:go.length+' invoice(s): '+go.slice(0,10).map(o=>o.i.invoiceNo).join(', ')});}catch(e){}
     setOpen(false);if(_addToast)_addToast(go.length+' payment(s) recorded and mapped to the bank statement.','success',4000);
     if(typeof otOfferUndo==='function'){const ii=new Set(go.map(o=>o.i.id)),bb=new Set(go.map(o=>String(o.r.id)));const u1=otUndoInvoices(snapInv,ii,setInvoices),u2=otUndoBank(sid,snapBank,bb,onBankChange);otOfferUndo(go.length+' bank payment(s) mapped',()=>{u1();u2();},sid);}};
   return h('div',{style:{marginBottom:12}},
-    h('button',{className:'btn btn-ghost btn-sm',style:{border:'1px solid rgba(74,158,255,0.45)',color:'var(--blue)',fontWeight:600},onClick:()=>setOpen(o=>!o)},'🔗 '+plan.length+' unpaid bill'+(plan.length===1?'':'s')+' match a bank payment '+(open?'▲':'▼')),
+    h('button',{className:'btn btn-ghost btn-sm',style:{border:'1px solid rgba(74,158,255,0.45)',color:'var(--blue)',fontWeight:600},onClick:()=>setOpen(o=>!o)},'🔗 '+plan.length+' unpaid invoice'+(plan.length===1?'':'s')+' match a bank payment '+(open?'▲':'▼')),
     open&&h('div',{className:'card',style:{marginTop:8,padding:12}},
-      h('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:8}},'Same amount as the balance, paid on or after the bill date. Ticked = the bank line also names the vendor. Tick the right ones and press Record.'),
+      h('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:8}},'Same amount as the balance, paid on or after the invoice date. Ticked = the bank line also names the vendor. Tick the right ones and press Record.'),
       h('div',{style:{maxHeight:320,overflowY:'auto'}},h('table',{style:{width:'100%',borderCollapse:'collapse',fontSize:12.5}},
         h('tbody',null,plan.map(o=>h('tr',{key:o.i.id,style:{borderBottom:'1px solid var(--border)'}},
           h('td',{style:{padding:'5px'}},h('input',{type:'checkbox',checked:sel.has(o.i.id),onChange:()=>setPick(p=>{const n=new Set(p);n.has(o.i.id)?n.delete(o.i.id):n.add(o.i.id);return n;})})),

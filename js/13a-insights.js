@@ -297,7 +297,7 @@ function OwnerInsights({accessibleSalons,user}){
   return h('div',{className:'fade-in',key:tick},
     h('div',{className:'page-title'},'💡 Owner Insights'),
     typeof OutletCompareCard==='function'&&h(OutletCompareCard,{accessibleSalons:salons}),
-    h('div',{className:'page-sub'},'Today at a glance, where the month is heading, bills due and how the team is doing — '+today.getDate()+' '+INS_MONTHS[tm]+' '+ty),
+    h('div',{className:'page-sub'},'Today at a glance, where the month is heading, invoices due and how the team is doing — '+today.getDate()+' '+INS_MONTHS[tm]+' '+ty),
     h('div',{style:{display:'flex',gap:10,marginBottom:16,flexWrap:'wrap',alignItems:'center'}},
       h('select',{className:'form-control',style:{width:'auto'},value:sel,onChange:e=>setSel(e.target.value)},
         h('option',{value:'all'},'All outlets'),salons.map(s=>h('option',{key:s.id,value:s.id},s.name)))),
@@ -327,7 +327,7 @@ function OwnerInsights({accessibleSalons,user}){
       h('div',{style:{fontSize:11.5,color:'var(--text3)',marginTop:8}},'Sales from Daily Sales & Exp. Costs = last month\'s P&L (direct cost + operating expenses + depreciation/interest). Estimates, not promises — they improve as more days are entered.')),
 
     shown.some(s=>can(Number(s.id),'vendors'))&&h('div',{className:'card',style:{marginBottom:20}},
-      h('div',{className:'card-title'},'💸 Bills due in the next 7 days'+(dues.length?' — '+insInr(dueTotal):'')),
+      h('div',{className:'card-title'},'💸 Invoices due in the next 7 days'+(dues.length?' — '+insInr(dueTotal):'')),
       dues.length===0?h('div',{style:{fontSize:12.5,color:'var(--text3)'}},'Nothing due this week. 🎉'):
       h(React.Fragment,null,
         overdueTotal>0&&h('div',{style:{fontSize:12.5,color:'var(--red)',marginBottom:8}},'⚠ '+insInr(overdueTotal)+' already overdue'),
@@ -361,7 +361,7 @@ function OwnerInsights({accessibleSalons,user}){
 
     shown.length>0&&h('div',{className:'card',style:{marginBottom:20}},
       h('div',{className:'card-title'},'📦 Month-end pack — '+INS_MONTHS[ym.m]+' '+ym.y),
-      h('div',{style:{fontSize:12.5,color:'var(--text2)',marginBottom:10}},'One PDF per outlet: summary, P&L, salary, staff scorecard and vendor bills outstanding (only the parts your login can see).'),
+      h('div',{style:{fontSize:12.5,color:'var(--text2)',marginBottom:10}},'One PDF per outlet: summary, P&L, salary, staff scorecard and vendor invoices outstanding (only the parts your login can see).'),
       h('div',{style:{display:'flex',gap:8,flexWrap:'wrap'}},
         shown.map(s=>h('button',{key:s.id,className:'btn btn-ghost btn-sm'+(busy?' btn-loading':''),disabled:busy,onClick:()=>savePack(s)},'⬇ '+short(s))),
         CLOUD_SYNC_ENABLED&&shown.filter(s=>can(Number(s.id),'daily-sales')).map(s=>h(EmailPackButton,{key:'e'+s.id,salon:s,ym,buildRows:()=>insMonthPackRows(s,ym.y,ym.m,today,sheet=>can(Number(s.id),sheet))}))))

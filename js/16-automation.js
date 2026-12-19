@@ -224,7 +224,7 @@ const CLOSE_CHECKLIST=[
     {id:'d-deposits',text:'Cash Packet, Cash Handover and Bank Deposit entered the day they happened',tab:'daily-sales'},
     {id:'d-att',text:'Attendance marked every day for every employee',tab:'attendance'},
     {id:'d-adv',text:'Cash advances, commissions, tips and overtime entered',tab:'daily-sales'},
-    {id:'d-bills',text:'Vendor bills booked in the week received',tab:'vendors'},
+    {id:'d-bills',text:'Vendor invoices booked in the week received',tab:'vendors'},
     {id:'d-alerts',text:'Bell alerts for the month cleared'}]},
   {phase:'2 · Sales and collection close',items:[
     {id:'s-cradle',text:'CRADLE collection report imported for the full month',auto:'cradle',tab:'collection-sheet'},
@@ -243,13 +243,13 @@ const CLOSE_CHECKLIST=[
     {id:'b-cash',text:'Month-end cash counted = book Closing Cash Balance (or explained)',tab:'daily-sales'},
     {id:'b-charges',text:'Bank charges and interest booked',tab:'bank-statement'}]},
   {phase:'4 · Payables and expenses',items:[
-    {id:'p-bills',text:'All vendor bills of the month booked with GST split',tab:'vendors'},
-    {id:'p-approve',text:'Bills above the approval limit approved',tab:'vendors'},
+    {id:'p-bills',text:'All vendor invoices of the month booked with GST split',tab:'vendors'},
+    {id:'p-approve',text:'Invoices above the approval limit approved',tab:'vendors'},
     {id:'p-recurring',text:'Rent and fixed costs billed or estimated, not both',tab:'recurring-expenses'},
-    {id:'p-variable',text:'Electricity / water and other variable bills booked',tab:'recurring-expenses'},
+    {id:'p-variable',text:'Electricity / water and other variable invoices booked',tab:'recurring-expenses'},
     {id:'p-stock',text:'Purchases booked and stock counted (restaurants: closing value in Food Cost)',tab:'inventory'},
     {id:'p-payments',text:'Vendor payments recorded with mode and reference; no duplicates',tab:'vendors'},
-    {id:'p-tds',text:'TDS deducted on rent, professional and contract bills',tab:'vendors'},
+    {id:'p-tds',text:'TDS deducted on rent, professional and contract invoices',tab:'vendors'},
     {id:'p-assets',text:'New fixed assets added to the Fixed Asset Register',tab:'fixed-assets'}]},
   {phase:'5 · Payroll close',items:[
     {id:'y-att',text:'Attendance marked Month Final',auto:'att-final',tab:'attendance'},

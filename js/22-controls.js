@@ -27,14 +27,14 @@ function logLateEdit(sid,iso,rowName,before,after){
 function logPaidBillChange(sid,oldInv,newInv){
   const paid=(Number(oldInv.amount)||0)>0&&(oldInv.payments||[]).reduce((t,p)=>t+(Number(p.paidAmount)||0),0)>=(Number(oldInv.amount)||0)-0.5;
   if(!paid)return;
-  const lab='Bill '+(oldInv.invoiceNo||oldInv.id);
+  const lab='Invoice '+(oldInv.invoiceNo||oldInv.id);
   try{
-    if(!newInv)logAuditEvent(sid,{entity:'Vendor bill',entityId:String(oldInv.id),action:'Deleted paid bill',summary:lab+' ('+c4Money(oldInv.amount)+', fully paid) deleted'});
+    if(!newInv)logAuditEvent(sid,{entity:'Vendor bill',entityId:String(oldInv.id),action:'Deleted paid invoice',summary:lab+' ('+c4Money(oldInv.amount)+', fully paid) deleted'});
     else if(JSON.stringify(oldInv)!==JSON.stringify(newInv)){
       const ch=[];['amount','invoiceNo','invoiceDate','vendorId','taxable','cgst','sgst','igst'].forEach(k=>{if(String(oldInv[k]??'')!==String(newInv[k]??''))ch.push(k+' '+(oldInv[k]??'')+' → '+(newInv[k]??''));});
       const po=(oldInv.payments||[]).reduce((t,p)=>t+(Number(p.paidAmount)||0),0),pn=(newInv.payments||[]).reduce((t,p)=>t+(Number(p.paidAmount)||0),0);
       if(po!==pn)ch.push('payments '+c4Money(po)+' → '+c4Money(pn));
-      if(ch.length)logAuditEvent(sid,{entity:'Vendor bill',entityId:String(oldInv.id),action:'Edited paid bill',summary:lab+': '+ch.join('; ')});
+      if(ch.length)logAuditEvent(sid,{entity:'Vendor bill',entityId:String(oldInv.id),action:'Edited paid invoice',summary:lab+': '+ch.join('; ')});
     }
   }catch(e){}
 }
@@ -242,7 +242,7 @@ function Gstr2bCheck({sid,cal}){
   const tbl=(cols,rows)=>h('div',{className:'table-wrap'},h('table',null,h('thead',null,h('tr',null,cols.map((c,i)=>h('th',{key:i},c)))),h('tbody',null,rows)));
   return h('div',{className:'card',style:{marginTop:16,maxWidth:900}},
     h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}},
-      h('div',{className:'card-title',style:{margin:0}},'Input credit check — vendor bills vs GSTR-2B'),
+      h('div',{className:'card-title',style:{margin:0}},'Input credit check — vendor invoices vs GSTR-2B'),
       h('label',{className:'btn btn-ghost btn-sm',style:{cursor:'pointer'}},'⬆ Upload GSTR-2B (JSON or Excel)',h('input',{type:'file',accept:'.json,.xlsx,.xls',style:{display:'none'},onChange:onFile}))),
     !res?h('div',{style:{fontSize:12.5,color:'var(--text3)',marginTop:8}},'Download GSTR-2B for '+C4_M[cal.month]+' '+cal.year+' from the GST portal (Returns → GSTR-2B → Download) and upload it here.'):
     h('div',{style:{marginTop:10}},
@@ -253,6 +253,6 @@ function Gstr2bCheck({sid,cal}){
         tbl(['Vendor','GSTIN','Bill no.','Tax'],res.missing2b.map((b,i)=>h('tr',{key:i},h('td',null,b.vendor),h('td',null,b.gstin||h('span',{style:{color:'var(--orange)'}},'no GSTIN in Vendor Master')),h('td',null,b.i.invoiceNo),h('td',{style:{textAlign:'right'}},c4Money(b.tax)))))),
       res.taxDiff.length>0&&h('div',{style:{marginBottom:10}},h('div',{style:{fontWeight:600,fontSize:12.5,marginBottom:4}},'Tax amount differs'),
         tbl(['Vendor','Bill no.','Tax in books','Tax in 2B'],res.taxDiff.map((x,i)=>h('tr',{key:i},h('td',null,x.b.vendor),h('td',null,x.b.i.invoiceNo),h('td',{style:{textAlign:'right'}},c4Money(x.b.tax)),h('td',{style:{textAlign:'right'}},c4Money(x.r.tax)))))),
-      res.notInBooks.length>0&&h('div',null,h('div',{style:{fontWeight:600,fontSize:12.5,marginBottom:4}},'In GSTR-2B but no bill in Vendors — book the bill to claim the credit'),
+      res.notInBooks.length>0&&h('div',null,h('div',{style:{fontWeight:600,fontSize:12.5,marginBottom:4}},'In GSTR-2B but no invoice in Vendors — book the invoice to claim the credit'),
         tbl(['Supplier','GSTIN','Invoice no.','Date','Tax'],res.notInBooks.map((r,i)=>h('tr',{key:i},h('td',null,r.name),h('td',null,r.gstin),h('td',null,r.invNo),h('td',null,r.date),h('td',{style:{textAlign:'right'}},c4Money(r.tax))))))));
 }

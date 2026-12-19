@@ -2,7 +2,7 @@
 // Collection Reco workbook (Collection Reco → ⬇ Collection Reco Excel) — the day-wise reco of the
 // Cradlee collection report against the counter cash (Daily Sales & Exp) and the bank's Card / UPI
 // settlement credits, the Bank Charges reco, and the two source sheets it is built from. Every reco
-// figure is a SUMIF / SUMIFS on the Collection Sheet and Bank Statement tabs, so changing a source
+// figure is a SUMIF / SUMIFS on the Cradlee Sales and Bank Statement tabs, so changing a source
 // row recalculates the reco.
 // ═══════════════════════════════════════════════════════════════════════════════════════════
 const CX_REASONS={prevMonth:'Previous Month Collection',creditSale:'Credit Sale',shortCollection:'Short Collection',excessCollection:'Excess Collection'};
@@ -37,12 +37,12 @@ async function buildCollectionRecoWorkbook(sid,salon,year,month){
   const K=makeXlKit(wb,outlet+' — Collection reco '+lbl);const R2=n=>Math.round((Number(n)||0)*100)/100;const N2='#,##0.00;[Red]-#,##0.00;"–"';
   const D=collectionRecoDataFor(sid,year,month);
   if(!D.coll.length&&!D.bk.length)throw new Error('No Collection Reco or Bank Statement rows for '+lbl+'.');
-  const wsS=K.sheet('Summary'),wsR=K.sheet('Collection Reco','FF2E7D32'),wsB=K.sheet('Bank Charges Reco','FFC62828'),wsC=K.sheet('Collection Sheet','FF6A1B9A'),wsK=K.sheet('Bank Statement','FF00838F');
-  // ── Collection Sheet (Cradlee rows) ──
+  const wsS=K.sheet('Summary'),wsR=K.sheet('Collection Reco','FF2E7D32'),wsB=K.sheet('Bank Charges Reco','FFC62828'),wsC=K.sheet('Cradlee Sales','FF6A1B9A'),wsK=K.sheet('Bank Statement','FF00838F');
+  // ── Cradlee Sales (Cradlee rows) ──
   const C={};
   {const ws=wsC,COLS=11;
     const extras=[['wallet','F'],['district','G'],['luzo','H'],['online','I']].filter(([k])=>D.inc[k]!==false);
-    K.banner(ws,'Collection Sheet — Cradlee collection report · '+lbl,'Rows imported in Collection Reco for the month. “Card for reco” = Card'+(extras.length?' + '+extras.map(([k])=>k[0].toUpperCase()+k.slice(1)).join(' + '):'')+' (the channels set to settle with card in Collection Sheet).',COLS);
+    K.banner(ws,'Cradlee Sales — Cradlee collection report · '+lbl,'Rows imported in Collection Reco for the month. “Card for reco” = Card'+(extras.length?' + '+extras.map(([k])=>k[0].toUpperCase()+k.slice(1)).join(' + '):'')+' (the channels set to settle with card in Collection Reco).',COLS);
     K.head(ws,4,['Center name','Invoice date','Cash ₹','Card ₹','UPI ₹','Wallet ₹','District ₹','Luzo ₹','Online ₹','Total ₹','Card for reco ₹'],3);
     let r=5;C.st=r;
     D.coll.forEach(x=>{K.put(ws,r,1,x.centerName||'');K.put(ws,r,2,x.invoiceDate||'');
@@ -60,7 +60,7 @@ async function buildCollectionRecoWorkbook(sid,salon,year,month){
     let r=5;B.st=r;
     D.bk.forEach(x=>{K.put(ws,r,1,x.transactionDate||'');K.put(ws,r,2,x.valueDate||'');K.put(ws,r,3,x.description||'');K.put(ws,r,4,x.refNo||'');
       K.put(ws,r,5,R2(x.debit),N2);K.put(ws,r,6,R2(x.credit),N2);K.put(ws,r,7,R2(x.closingBalance),N2);K.put(ws,r,8,x.nature||'');K.put(ws,r,9,x.cradleeDate||'');
-      K.put(ws,r,10,x.linkedInvoice?'Linked to bill':(x.vendorName||''));K.style(ws,r,COLS);ws.getCell(r,3).alignment={wrapText:true,vertical:'top'};
+      K.put(ws,r,10,x.linkedInvoice?'Linked to invoice':(x.vendorName||''));K.style(ws,r,COLS);ws.getCell(r,3).alignment={wrapText:true,vertical:'top'};
       if(x.nature==='Card Settlement'||x.nature==='UPI Settlement')ws.getCell(r,8).font={bold:true,color:{argb:'FF2E7D32'},size:10};r++;});
     if(r===B.st){K.put(ws,r,1,'No bank lines for the month');K.style(ws,r,COLS);r++;}
     B.end=r-1;K.put(ws,r,1,'Total');K.put(ws,r,5,{f:'SUM(E'+B.st+':E'+B.end+')',r:0},N2);K.put(ws,r,6,{f:'SUM(F'+B.st+':F'+B.end+')',r:0},N2);K.style(ws,r,COLS,'grand');B.tot=r;
@@ -70,9 +70,9 @@ async function buildCollectionRecoWorkbook(sid,salon,year,month){
     ws.columns=[{width:12},{width:12},{width:44},{width:16},{width:13},{width:13},{width:15},{width:16},{width:13},{width:18}];K.setup(ws,true,4);}
   // ── Collection Reco (day-wise) ──
   const RR={};
-  {const ws=wsR,COLS=15;const cs="'Collection Sheet'!",bs="'Bank Statement'!";
+  {const ws=wsR,COLS=15;const cs="'Cradlee Sales'!",bs="'Bank Statement'!";
     const cr=c=>cs+'$'+c+'$'+C.st+':$'+c+'$'+C.end,br=c=>bs+'$'+c+'$'+B.st+':$'+c+'$'+B.end;
-    K.banner(ws,'Collection Reco — '+outlet+' · '+lbl,'Cash: counter report (Daily Sales & Exp Cash Sale) − Cradlee. Card / UPI: bank settlement credits (by Date as per Cradlee) − Cradlee. Blue cells are entries; every other figure is a formula on the Collection Sheet and Bank Statement tabs.',COLS);
+    K.banner(ws,'Collection Reco — '+outlet+' · '+lbl,'Cash: counter report (Daily Sales & Exp Cash Sale) − Cradlee. Card / UPI: bank settlement credits (by Date as per Cradlee) − Cradlee. Blue cells are entries; every other figure is a formula on the Cradlee Sales and Bank Statement tabs.',COLS);
     const top=ws.getRow(4);[[2,4,'CASH'],[5,7,'CARD (incl. wallet / online channels)'],[8,10,'UPI'],[11,11,''],[12,15,'EXPLAINED DIFFERENCES']].forEach(([a,b,t])=>{if(b>a)ws.mergeCells(4,a,4,b);const c=ws.getCell(4,a);c.value=t;c.font={bold:true,size:9,color:{argb:K.C.navy}};c.alignment={horizontal:'center'};for(let i=a;i<=b;i++)ws.getCell(4,i).fill=K.fill(K.C.band);});
     K.head(ws,5,['Date','As per Cradlee ₹','As per counter ₹','Difference ₹','As per Cradlee ₹','As per bank ₹','Difference ₹','As per Cradlee ₹','As per bank ₹','Difference ₹','Consolidated difference ₹','Tip to employee ₹','Reason for difference','Reason amount ₹','Detail'],2);
     let r=6;RR.st=r;const blue={color:{argb:'FF1F5FBF'}};
@@ -94,7 +94,7 @@ async function buildCollectionRecoWorkbook(sid,salon,year,month){
     RR.end=r-1;K.put(ws,r,1,'Total');[2,3,4,5,6,7,8,9,10,11,12,14].forEach(c=>{const L=String.fromCharCode(64+c);K.put(ws,r,c,{f:'SUM('+L+RR.st+':'+L+RR.end+')',r:0},c===4||c===7||c===10||c===11?K.CH_GOOD:N2);});K.style(ws,r,COLS,'grand');RR.tot=r;
     const thr=(()=>{try{const v=Number(cachedLocalGet(outletKey('salonos_cs_diff_threshold',sid)));return isNaN(v)?2:v;}catch(e){return 2;}})();
     if(RR.end>=RR.st)ws.addConditionalFormatting({ref:'K'+RR.st+':K'+RR.end,rules:[{type:'expression',priority:1,formulae:['ABS(K'+RR.st+')>(E'+RR.st+'+H'+RR.st+')*'+(thr/100)],style:{fill:{type:'pattern',pattern:'solid',bgColor:{argb:'FFFDE2E2'}},font:{color:{argb:'FFC0392B'},bold:true}}}]});
-    r+=2;K.note(ws,r,'Red consolidated difference = more than '+thr+'% of that day’s card + UPI (the outlet’s limit in Collection Sheet). Positive = more received than the report shows; negative = less.',COLS);
+    r+=2;K.note(ws,r,'Red consolidated difference = more than '+thr+'% of that day’s card + UPI (the outlet’s limit in Collection Reco). Positive = more received than the report shows; negative = less.',COLS);
     ws.columns=[{width:12},{width:13},{width:13},{width:12},{width:13},{width:13},{width:12},{width:13},{width:13},{width:12},{width:14},{width:12},{width:22},{width:12},{width:26}];K.setup(ws,true,5);
     ws.views=[{state:'frozen',xSplit:1,ySplit:5,showGridLines:false}];}
   // ── Bank Charges Reco ──
@@ -118,7 +118,7 @@ async function buildCollectionRecoWorkbook(sid,salon,year,month){
   {const W=wsS,COLS2=8,rc="'Collection Reco'!",bc="'Bank Charges Reco'!";
     const tot=k=>D.coll.reduce((s,x)=>s+(Number(x[k])||0),0);
     K.banner(W,'Collection reco — '+outlet+' · '+lbl,D.days.length+' days · '+D.coll.length+' Cradlee rows · '+D.bk.length+' bank lines. Figures link to the working sheets.',COLS2);
-    K.cards(W,4,[{label:'SALES AS PER CRADLEE',f:"'Collection Sheet'!J"+C.tot,r:tot('cash')+tot('card')+tot('upi')+tot('wallet')+tot('district')+tot('luzo')+tot('online')},
+    K.cards(W,4,[{label:'SALES AS PER CRADLEE',f:"'Cradlee Sales'!J"+C.tot,r:tot('cash')+tot('card')+tot('upi')+tot('wallet')+tot('district')+tot('luzo')+tot('online')},
       {label:'CARD + UPI SETTLED BY BANK',f:rc+'F'+RR.tot+'+'+rc+'I'+RR.tot,r:0},
       {label:'CONSOLIDATED DIFFERENCE',f:rc+'K'+RR.tot,r:0},
       {label:'NET BANK CHARGES',f:bc+'C'+BC.net,r:0,sub:{f:'TEXT('+bc+'C14,"0.00%")&" of card + UPI"',r:''}}]);
@@ -126,7 +126,7 @@ async function buildCollectionRecoWorkbook(sid,salon,year,month){
     [['Cash','B','C','D'],['Card','E','F','G'],['UPI','H','I','J']].forEach(([l,a,b,c])=>{W.mergeCells(rr,1,rr,2);K.put(W,rr,1,l);K.put(W,rr,3,{f:rc+a+RR.tot,r:0},K.NUM);K.put(W,rr,4,{f:rc+b+RR.tot,r:0},K.NUM);K.put(W,rr,5,{f:rc+c+RR.tot,r:0},K.CH_GOOD);K.style(W,rr,COLS2);rr++;});
     W.mergeCells(rr,1,rr,2);K.put(W,rr,1,'Total');K.put(W,rr,3,{f:'SUM(C'+(rr-3)+':C'+(rr-1)+')',r:0},K.NUM);K.put(W,rr,4,{f:'SUM(D'+(rr-3)+':D'+(rr-1)+')',r:0},K.NUM);K.put(W,rr,5,{f:'SUM(E'+(rr-3)+':E'+(rr-1)+')',r:0},K.CH_GOOD);K.style(W,rr,COLS2,'grand');rr+=2;
     K.band(W,rr,'What is in this file (click to open)',COLS2);rr++;
-    [['Collection Reco','Day-wise Cash / Card / UPI against counter and bank, with reasons'],['Bank Charges Reco','Consolidated difference less explained reasons = bank charges'],['Collection Sheet','Cradlee collection rows for the month'],['Bank Statement','Bank lines with Nature and Date as per Cradlee']]
+    [['Collection Reco','Day-wise Cash / Card / UPI against counter and bank, with reasons'],['Bank Charges Reco','Consolidated difference less explained reasons = bank charges'],['Cradlee Sales','Cradlee collection rows for the month'],['Bank Statement','Bank lines with Nature and Date as per Cradlee']]
       .forEach(([nm,t])=>{W.mergeCells(rr,1,rr,2);W.mergeCells(rr,3,rr,COLS2);K.link(W,rr,1,nm,"'"+nm+"'!A1");K.put(W,rr,3,t);K.style(W,rr,COLS2);W.getCell(rr,1).font={color:{argb:K.C.link},underline:true,size:10};rr++;});
     W.columns=[{width:14},{width:10},{width:16},{width:18},{width:16},{width:12},{width:14},{width:12}];K.setup(W,false,0);}
   return{wb,filename:'Collection_Reco_'+rptFile(outlet)+'_'+year+'-'+String(month+1).padStart(2,'0')+'.xlsx'};
@@ -143,7 +143,7 @@ function CollectionRecoExcelButton({salon,onNavTab}){
     open&&h('div',{className:'modal-overlay',onClick:()=>setOpen(false)},h('div',{className:'modal',style:{width:420},onClick:e=>e.stopPropagation()},
       h('div',{className:'modal-title'},'Collection Reco — Excel'),
       h('div',{className:'form-group'},h('label',null,'Month'),h('input',{type:'month',className:'form-control',value:m,onChange:e=>setM(e.target.value)})),
-      h('div',{className:'help-note'},'Five sheets: Summary, Collection Reco (day-wise), Bank Charges Reco, Collection Sheet and Bank Statement — the reco figures are formulas on the two data sheets.'),
+      h('div',{className:'help-note'},'Five sheets: Summary, Collection Reco (day-wise), Bank Charges Reco, Cradlee Sales and Bank Statement — the reco figures are formulas on the two data sheets.'),
       h('div',{className:'modal-actions'},h('button',{className:'btn btn-ghost',onClick:()=>setOpen(false)},'Cancel'),h('button',{className:'btn btn-primary',disabled:busy,onClick:go},busy?'Building…':'⬇ Download')))),
     blocked&&h(UnmappedCreditsPopup,{sid:salon.id,year:blocked.y,month:blocked.m,monthLabel:blocked.label,onClose:()=>setBlocked(null),onNavTab:onNavTab?(t=>{setOpen(false);onNavTab(t);}):null}));
 }
@@ -184,15 +184,15 @@ const BANK_CREDIT_NATURES=new Set(['Collection','Cash Deposit','Card Settlement'
 // Returns '' when done, else the reason it was not linked.
 function linkBankLineToBills(sid,row,vendor,allocations,onMap){
   const al=(allocations||[]).filter(a=>Number(a.amount)>0);
-  if(!al.length)return'Enter an amount for at least one bill.';
+  if(!al.length)return'Enter an amount for at least one invoice.';
   const bal=inv=>(Number(inv.amount)||0)-(inv.payments||[]).reduce((t,x)=>t+(Number(x.paidAmount)||0),0);
   const tot=al.reduce((t,a)=>t+Number(a.amount),0),deb=Number(row.debit)||0;
   if(tot>deb+1)return'₹'+Math.round(tot).toLocaleString('en-IN')+' is more than this bank debit (₹'+deb.toLocaleString('en-IN')+').';
   const fresh=loadVendorInvoices(sid)||[];
   const over=fresh.find(inv=>{const a=al.find(x=>x.id===inv.id);return a&&Number(a.amount)+(Number(a.tds)||0)>bal(inv)+1;});
-  if(over)return'Bill '+(over.invoiceNo||over.id)+' would get more than its balance (₹'+Math.round(bal(over)).toLocaleString('en-IN')+').';
+  if(over)return'Invoice '+(over.invoiceNo||over.id)+' would get more than its balance (₹'+Math.round(bal(over)).toLocaleString('en-IN')+').';
   const blocked=fresh.filter(inv=>al.some(a=>a.id===inv.id)&&invoiceNeedsApproval(inv,sid));
-  if(blocked.length)return'Not approved yet: '+blocked.map(i=>i.invoiceNo||i.id).join(', ')+' — a Super Admin has to approve these bills first.';
+  if(blocked.length)return'Not approved yet: '+blocked.map(i=>i.invoiceNo||i.id).join(', ')+' — a Super Admin has to approve these invoices first.';
   const linkId='bank-'+row.id,paidDate=toISO(row.transactionDate);
   for(const inv of fresh){const a=al.find(x=>x.id===inv.id);
     if(a&&!confirmNoDuplicatePayment(inv,{...inv,payments:[...(inv.payments||[]),{id:'__new',paidAmount:Number(a.amount),paidDate,mode:'Bank Transfer'}]}))return'Cancelled.';}
@@ -205,7 +205,7 @@ function linkBankLineToBills(sid,row,vendor,allocations,onMap){
   saveVendorInvoices(updated,sid);
   const patch={linkedInvoice:keys.join(','),nature:'Vendor Payment',vendorOverride:vendor.name};
   if(onMap)onMap(row.id,patch);else saveBankLineMapping(sid,row.id,patch);
-  try{logAuditEvent(sid,{entity:'Bank Statement',entityId:String(row.id),action:'Linked to bills',summary:'₹'+Math.round(tot).toLocaleString('en-IN')+' of '+(row.transactionDate||'')+' linked to '+vendor.name+' — '+al.length+' bill(s)'});}catch(e){}
+  try{logAuditEvent(sid,{entity:'Bank Statement',entityId:String(row.id),action:'Linked to invoices',summary:'₹'+Math.round(tot).toLocaleString('en-IN')+' of '+(row.transactionDate||'')+' linked to '+vendor.name+' — '+al.length+' invoice(s)'});}catch(e){}
   try{if(typeof learnPayeeTokens==='function')learnPayeeTokens(sid,'vendor',vendor.id,row.description);}catch(e){}
   return'';
 }
@@ -215,9 +215,9 @@ function linkBankLineToBills(sid,row,vendor,allocations,onMap){
 const BANK_BILL_CATEGORIES=['Purchase of Cosmetic','Housekeeping','Equipment','Utilities','Rent','DG Rent','Drycleaning Expenses','Professional Fee','Staff Room Rent','Royalty','Electricity Expenses','Water Expenses','Uniform Expenses','Telephone & Internet Expenses','Maintenance Expenses','Marketing','Other'];
 function createBillForBankLine(sid,vendor,row,form){
   const no=String(form.invoiceNo||'').trim(),amt=Math.round((Number(form.amount)||0)*100)/100;
-  if(!no)return{error:'Enter the bill number.'};
-  if(!(amt>0))return{error:'Enter the bill amount.'};
-  if(!form.category)return{error:'Choose the category (it decides the P&L line).'};
+  if(!no)return{error:'Enter the invoice number.'};
+  if(!(amt>0))return{error:'Enter the invoice amount.'};
+  if(!form.category)return{error:'Choose the ledger (it decides the P&L line).'};
   const dmy=form.invoiceDate?form.invoiceDate.split('-').reverse().join('/'):row.transactionDate;
   if(!canBookInvoiceInMonth(invoiceBookMonthOf({invoiceDate:dmy})))return{error:invoiceMonthBlockMessage()};
   const fresh=loadVendorInvoices(sid)||[];
@@ -229,7 +229,7 @@ function createBillForBankLine(sid,vendor,row,form){
   const inv={id:nextPrefixedId(fresh,'VI-',4),vendorId:vendor.id,invoiceNo:no,invoiceDate:dmy,bookingDate:dmy,dueDate:'',amount:amt,docNature:'Tax Invoice',
     desc:'Added from Bank Statement',attachment:null,taxable:r?taxable:'',igst:r&&inter?tax:'',cgst:r&&!inter?R2(tax/2):'',sgst:r&&!inter?R2(tax-R2(tax/2)):'',roundOff:'',freight:'',linkedPI:'',category:form.category,assetLines:[],payments:[]};
   saveVendorInvoices([...fresh,inv],sid);
-  try{logAuditEvent(sid,{entity:'Vendor bill',entityId:inv.id,action:'Added',summary:'Bill '+no+' of '+vendor.name+' for ₹'+amt.toLocaleString('en-IN')+' added from a bank debit of '+(row.transactionDate||'')});}catch(e){}
+  try{logAuditEvent(sid,{entity:'Vendor bill',entityId:inv.id,action:'Added',summary:'Invoice '+no+' of '+vendor.name+' for ₹'+amt.toLocaleString('en-IN')+' added from a bank debit of '+(row.transactionDate||'')});}catch(e){}
   return{inv};
 }
 // Settles salary / incentive of one or more employees from a bank debit — the same as Bank
@@ -305,13 +305,13 @@ function planBulkBillLinks(sid,lines,split){
     const ov=x.vendorOverride;const v=ov&&ov!=='__none__'?vendors.find(z=>z.name===ov):(ov==='__none__'?null:findVendorMatch(x.description,vendors));
     if(!v)return{x,reason:'No vendor — choose one for this line first'};
     const open=inv.filter(i=>String(i.vendorId)===String(v.id)&&left[i.id]>0.5).sort((a,b)=>dateOf(a).localeCompare(dateOf(b)));
-    if(!open.length)return{x,vendor:v,reason:'No unpaid bills of '+v.name};
+    if(!open.length)return{x,vendor:v,reason:'No unpaid invoices of '+v.name};
     const exact=open.filter(i=>Math.abs(left[i.id]-x.debit)<=1);
     if(exact.length===1){const lb=left[exact[0].id];left[exact[0].id]=0;return{x,vendor:v,allocations:[{id:exact[0].id,invoiceNo:exact[0].invoiceNo||exact[0].id,amount:Math.round(Math.min(x.debit,lb)*100)/100}]};}
-    if(exact.length>1&&!split)return{x,vendor:v,reason:exact.length+' bills of the same amount — link this one by hand'};
-    if(!split)return{x,vendor:v,reason:'No bill of exactly '+'₹'+Math.round(x.debit).toLocaleString('en-IN')+' (tick “split across oldest bills” to allow)'};
+    if(exact.length>1&&!split)return{x,vendor:v,reason:exact.length+' invoices of the same amount — link this one by hand'};
+    if(!split)return{x,vendor:v,reason:'No invoice of exactly '+'₹'+Math.round(x.debit).toLocaleString('en-IN')+' (tick “split across oldest invoices” to allow)'};
     const tot=open.reduce((t,i)=>t+left[i.id],0);
-    if(tot+1<x.debit)return{x,vendor:v,reason:'Unpaid bills total only ₹'+Math.round(tot).toLocaleString('en-IN')+' — add the missing bill (+ New bill) first'};
+    if(tot+1<x.debit)return{x,vendor:v,reason:'Unpaid invoices total only ₹'+Math.round(tot).toLocaleString('en-IN')+' — add the missing invoice (+ New invoice) first'};
     let rem=x.debit;const al=[];
     open.forEach(i=>{if(rem<=0.005)return;const a=Math.round(Math.min(left[i.id],rem)*100)/100;if(a>0){al.push({id:i.id,invoiceNo:i.invoiceNo||i.id,amount:a});left[i.id]=Math.round((left[i.id]-a)*100)/100;rem=Math.round((rem-a)*100)/100;}});
     return{x,vendor:v,allocations:al};});

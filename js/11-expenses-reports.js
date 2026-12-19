@@ -121,10 +121,10 @@ function RecurringExpensesSheet({salon}={}){
   };
   const deleteBill=(it,inv)=>{
     const paid=(inv.payments||[]).filter(p=>p.mode!=='TDS');
-    if(paid.length){alert('Bill '+(inv.invoiceNo||'')+' has '+paid.length+' payment'+(paid.length===1?'':'s')+' recorded against it in Vendor Sheet — remove those first, then delete the bill.');return;}
-    if(!window.confirm('Delete bill '+(inv.invoiceNo||'')+' ('+rupee(inv.amount)+')? It is removed from Vendor Sheet too, and the months it covered go back to estimates.'))return;
+    if(paid.length){alert('Invoice '+(inv.invoiceNo||'')+' has '+paid.length+' payment'+(paid.length===1?'':'s')+' recorded against it in Vendor Sheet — remove those first, then delete the invoice.');return;}
+    if(!window.confirm('Delete invoice '+(inv.invoiceNo||'')+' ('+rupee(inv.amount)+')? It is removed from Vendor Sheet too, and the months it covered go back to estimates.'))return;
     setVendorInvoices(prev=>prev.filter(i=>i.id!==inv.id));
-    toast('Bill '+(inv.invoiceNo||'')+' deleted','success');
+    toast('Invoice '+(inv.invoiceNo||'')+' deleted','success');
     // The register reads saved bills — reopen it once the change is saved so it shows the current state.
     if(registerItem){const keep=registerItem;setRegisterItem(null);setTimeout(()=>setRegisterItem(keep),80);}
   };
@@ -135,14 +135,14 @@ function RecurringExpensesSheet({salon}={}){
   };
   const saveBill=()=>{
     const it=billItem,f=billForm;
-    if(!f.billNo.trim()){toast('Enter the bill number','error');return;}
-    if(!f.billDate){toast('Enter the bill date','error');return;}
+    if(!f.billNo.trim()){toast('Enter the invoice number','error');return;}
+    if(!f.billDate){toast('Enter the invoice date','error');return;}
     {const ym=invoiceBookMonthOf({bookingDate:f.bookingDate,invoiceDate:f.billDate});
      if(!f.editId&&!canBookInvoiceInMonth(ym)){toast(invoiceMonthBlockMessage(),'error');return;}
-     const p=ym.split('-').map(Number);if(ym&&isVendorMonthLockedFor(salonId,p[0],p[1]-1)){toast('That month is locked — the bill can’t be booked in it.','error');return;}}
-    if(!(Number(f.amount)>0)){toast('Enter the bill amount','error');return;}
-    if(!f.periodFrom||!f.periodTo||f.periodTo<f.periodFrom){toast('Choose the months this bill covers','error');return;}
-    if(outletSettings(salonId).attachmentRequired&&!f.attachment){toast('This outlet requires the bill copy to be attached','error');return;}
+     const p=ym.split('-').map(Number);if(ym&&isVendorMonthLockedFor(salonId,p[0],p[1]-1)){toast('That month is locked — the invoice can’t be booked in it.','error');return;}}
+    if(!(Number(f.amount)>0)){toast('Enter the invoice amount','error');return;}
+    if(!f.periodFrom||!f.periodTo||f.periodTo<f.periodFrom){toast('Choose the months this invoice covers','error');return;}
+    if(outletSettings(salonId).attachmentRequired&&!f.attachment){toast('This outlet requires the invoice copy to be attached','error');return;}
     const{vendors:vlist,created}=ensureVendorForPayee(vendors,it.payee,it.expenseName,it.gstin);
     if(created)setVendors(vlist);
     const payee=String(it.payee||'').trim().toLowerCase();
@@ -158,14 +158,14 @@ function RecurringExpensesSheet({salon}={}){
     const inv={id,vendorId:vendor.id,invoiceNo:f.billNo.trim(),docNature:'Tax Invoice',invoiceDate:dmy,bookingDate:bookDmy,dueDate:'',
       taxable,igst:'',cgst:gst?gst/2:'',sgst:gst?gst/2:'',roundOff:'',amount:taxable+gst,
       tdsAmt,tdsSection:it.tdsApplicable?it.tdsSection:'',tdsRate:it.tdsApplicable?it.tdsRate:'',
-      category:vendorCategoryForExpenseType(it.expenseName),desc:displayName(it)+' bill for '+periodText,attachment:f.attachment,linkedPI:'',
+      category:vendorCategoryForExpenseType(it.expenseName),desc:displayName(it)+' invoice for '+periodText,attachment:f.attachment,linkedPI:'',
       recurringId:it.id,periodFrom:f.periodFrom,periodTo:f.periodTo,enteredAt:old&&old.enteredAt?old.enteredAt:new Date().toISOString(),
       splitFirst:Number(f.splitFirst)>0&&Number(f.splitFirst)<taxable+gst?Number(f.splitFirst):'',
       payments:[...(old?(old.payments||[]).filter(p=>p.mode!=='TDS'):[]),...(tdsAmt>0?[{id:'TDS-'+id,paidAmount:tdsAmt,paidDate:f.billDate,mode:'TDS',ref:'',note:'TDS deducted at source ('+(it.tdsSection||'—')+' @ '+(Number(it.tdsRate)||0)+'%)'}]:[])]};
     if(old)setVendorInvoices(prev=>prev.map(i=>i.id===old.id?{...old,...inv}:i));
     else setVendorInvoices(prev=>[...prev,inv]);
     setItems(prev=>prev.map(x=>x.id===it.id?{...x,amountUpdatedOn:localTodayIso()}:x));
-    toast('Bill '+inv.invoiceNo+(old?' updated':' saved')+' — ₹'+inv.amount.toLocaleString('en-IN')+' for '+periodText+(months>1?' (₹'+Math.round(inv.amount/months).toLocaleString('en-IN')+' per month on the P&L)':'')+'. It is also in Vendor Sheet for payment.','success');
+    toast('Invoice '+inv.invoiceNo+(old?' updated':' saved')+' — ₹'+inv.amount.toLocaleString('en-IN')+' for '+periodText+(months>1?' (₹'+Math.round(inv.amount/months).toLocaleString('en-IN')+' per month on the P&L)':'')+'. It is also in Vendor Sheet for payment.','success');
     setBillItem(null);
   };
 
@@ -317,7 +317,7 @@ function RecurringExpensesSheet({salon}={}){
     setShowModal(false);
     // A Variable item's amount is only known from its bills — ask for the latest one straight away.
     if(!editId&&rec.amountType==='Variable'&&rec.status==='Active')
-      setTimeout(()=>{if(window.confirm('“'+displayName(rec)+'” is a Variable expense — its P&L comes from the actual bills.\n\nEnter its latest bill (invoice) now?'))openEnterBill(rec);},200);
+      setTimeout(()=>{if(window.confirm('“'+displayName(rec)+'” is a Variable expense — its P&L comes from the actual invoices.\n\nEnter its latest invoice now?'))openEnterBill(rec);},200);
   };
   const remove=(id)=>{
     const linkNo='REC-'+id;
@@ -385,7 +385,7 @@ function RecurringExpensesSheet({salon}={}){
     React.createElement('div',{className:'section-header'},
       React.createElement('div',null,
         React.createElement('div',{className:'page-title'},'Recurring Expenses'),
-        React.createElement('div',{className:'page-sub'},'Standing bills this outlet expects every period — Rent, Royalty, Electricity, Telephone & Internet, and the like. Payees are kept in sync with the Vendor List automatically.')
+        React.createElement('div',{className:'page-sub'},'Standing invoices this outlet expects every period — Rent, Royalty, Electricity, Telephone & Internet, and the like. Payees are kept in sync with the Vendor List automatically.')
       ),
       React.createElement('div',{style:{display:'flex',gap:8,flexWrap:'wrap'}},
         React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:syncAllToVendors},'🔄 Sync to Vendor List'),
@@ -398,10 +398,10 @@ function RecurringExpensesSheet({salon}={}){
     (()=>{
       const pend=items.map(it=>({it,miss:variableRecurringMissingPeriod(it,salonId)})).filter(x=>x.miss);
       return pend.length>0&&React.createElement('div',{style:{background:'rgba(255,159,67,0.10)',border:'1px solid rgba(255,159,67,0.4)',borderRadius:'var(--r)',padding:'10px 14px',marginBottom:14,display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',fontSize:12.5}},
-        React.createElement('b',{style:{color:'var(--orange)'}},'⚠ '+pend.length+' bill'+(pend.length===1?'':'s')+' pending — enter the invoice:'),
+        React.createElement('b',{style:{color:'var(--orange)'}},'⚠ '+pend.length+' invoice'+(pend.length===1?'':'s')+' pending — enter the invoice:'),
         pend.map(({it,miss})=>React.createElement('button',{key:it.id,className:'btn btn-ghost btn-sm',onClick:()=>openEnterBill(it,miss)},
           displayName(it)+' · '+monthLabelOfIndex(miss.first)+(miss.last>miss.first?'–'+monthLabelOfIndex(miss.last):'')+' ➕')),
-        React.createElement('span',{style:{fontSize:11.5,color:'var(--text3)'}},'Until then the P&L carries an estimate, adjusted when the bill is booked.'));
+        React.createElement('span',{style:{fontSize:11.5,color:'var(--text3)'}},'Until then the P&L carries an estimate, adjusted when the invoice is booked.'));
     })(),
     React.createElement('div',{className:'grid4',style:{marginBottom:16}},
       React.createElement('div',{className:'metric-card blue'},React.createElement('div',{className:'metric-label'},'Active Recurring Items'),React.createElement('div',{className:'metric-value'},activeItems.length)),
@@ -457,10 +457,10 @@ function RecurringExpensesSheet({salon}={}){
                         const bills=variableRecurringBills(it,salonId);const last=bills[bills.length-1];
                         const miss=variableRecurringMissingPeriod(it,salonId);
                         return React.createElement('div',{style:{fontSize:10,marginTop:2,lineHeight:1.5}},
-                          React.createElement('span',{className:'badge badge-purple',style:{fontSize:9,padding:'1px 6px'}},isVariableRecurring(it)?'Variable':'Bill split over '+(RECURRING_PERIOD_MONTHS[it.frequency]||1)+' months'),
-                          last&&React.createElement('div',{style:{color:'var(--text3)'}},'Last bill ₹'+Math.round(last.amount).toLocaleString('en-IN')+' ('+monthLabelOfIndex(last.first)+(last.months>1?'–'+monthLabelOfIndex(last.last):'')+')'),
+                          React.createElement('span',{className:'badge badge-purple',style:{fontSize:9,padding:'1px 6px'}},isVariableRecurring(it)?'Variable':'Invoice split over '+(RECURRING_PERIOD_MONTHS[it.frequency]||1)+' months'),
+                          last&&React.createElement('div',{style:{color:'var(--text3)'}},'Last invoice ₹'+Math.round(last.amount).toLocaleString('en-IN')+' ('+monthLabelOfIndex(last.first)+(last.months>1?'–'+monthLabelOfIndex(last.last):'')+')'),
                           miss&&React.createElement('button',{className:'btn btn-sm',style:{marginTop:4,fontSize:10.5,padding:'2px 8px',background:'rgba(255,159,67,0.12)',border:'1px solid rgba(255,159,67,0.45)',color:'var(--orange)',fontWeight:700},
-                            title:'Enter the invoice for this period',onClick:()=>openEnterBill(it,miss)},'⚠ Bill pending: '+monthLabelOfIndex(miss.first)+(miss.last>miss.first?'–'+monthLabelOfIndex(miss.last):'')+' — ➕ Enter bill'));
+                            title:'Enter the invoice for this period',onClick:()=>openEnterBill(it,miss)},'⚠ Invoice pending: '+monthLabelOfIndex(miss.first)+(miss.last>miss.first?'–'+monthLabelOfIndex(miss.last):'')+' — ➕ Enter invoice'));
                       })()
                     :(it.status==='Active'&&needsAmountUpdate(it)&&React.createElement('div',{style:{fontSize:10,color:'var(--orange)',fontWeight:600,marginTop:2}},'⚠ Update Amount'))
                 ),
@@ -475,8 +475,8 @@ function RecurringExpensesSheet({salon}={}){
                 React.createElement('td',null,React.createElement('div',{style:{fontSize:11}},it.startDate||'—'),it.endDate?React.createElement('div',{style:{fontSize:10,color:'var(--text3)'}},'to '+it.endDate):null),
                 React.createElement('td',{'data-xr':ri,'data-xc':5,style:{background:sel(5)}},React.createElement('span',{className:'badge '+(it.status==='Active'?'badge-green':it.status==='Expired'?'badge-red':'badge-gray')},it.status)),
                 React.createElement('td',null,React.createElement('div',{style:{display:'flex',gap:4}},
-                  isSpreadRecurring(it)&&React.createElement('button',{className:'btn btn-ghost btn-sm',title:'Month by month: previous bill, estimate, actual bill, amount already claimed, adjustment and net expense',onClick:()=>setRegisterItem(it)},'📒 Register'),
-                  isSpreadRecurring(it)&&React.createElement('button',{className:'btn btn-primary btn-sm',title:'Record this period’s actual bill — the P&L spreads it over the months it covers',onClick:()=>openEnterBill(it)},'➕ Enter bill'),
+                  isSpreadRecurring(it)&&React.createElement('button',{className:'btn btn-ghost btn-sm',title:'Month by month: previous invoice, estimate, actual invoice, amount already claimed, adjustment and net expense',onClick:()=>setRegisterItem(it)},'📒 Register'),
+                  isSpreadRecurring(it)&&React.createElement('button',{className:'btn btn-primary btn-sm',title:'Record this period’s actual invoice — the P&L spreads it over the months it covers',onClick:()=>openEnterBill(it)},'➕ Enter invoice'),
                   it.payUrl&&React.createElement('a',{className:'btn btn-ghost btn-sm',href:it.payUrl,target:'_blank',rel:'noopener noreferrer',
                     title:'Open the payment website'+(it.consumerNo?' — consumer / account no. '+it.consumerNo:''),
                     onClick:()=>{if(it.consumerNo&&navigator.clipboard)navigator.clipboard.writeText(it.consumerNo).then(()=>toast('Consumer no. '+it.consumerNo+' copied — paste it on the payment site','info'),()=>{});}},'💳 Pay online ↗'),
@@ -522,7 +522,7 @@ function RecurringExpensesSheet({salon}={}){
         React.createElement('div',{style:{background:'var(--bg3)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:'10px 14px',marginBottom:14}},
           React.createElement('label',{style:{display:'flex',gap:8,alignItems:'center',fontSize:12.5,fontWeight:600,cursor:'pointer'}},
             React.createElement('input',{type:'checkbox',checked:form.frequency==='Bi-Monthly',onChange:e=>setForm(f=>({...f,frequency:e.target.checked?'Bi-Monthly':'Monthly',firstMonthAmt:e.target.checked?f.firstMonthAmt:''}))}),
-            '⇄ Bi-monthly bill — one bill for 2 months, split between them'),
+            '⇄ Bi-monthly invoice — one invoice for 2 months, split between them'),
           form.frequency==='Bi-Monthly'&&(()=>{
             const tot=Number(form.amount)||0,first=Number(form.firstMonthAmt)||0,bad=first>0&&first>=tot;
             return React.createElement('div',{style:{marginTop:8}},
@@ -535,14 +535,14 @@ function RecurringExpensesSheet({salon}={}){
                   React.createElement('input',{className:'form-control',readOnly:true,value:tot?(first>0&&!bad?String(Math.round((tot-first)*100)/100):String(Math.round(tot/2*100)/100)):'',style:{background:'var(--bg2)'}}))),
               React.createElement('div',{style:{fontSize:11.5,marginTop:6,color:bad?'var(--red)':'var(--text2)'}},
                 bad?'The 1st-month amount must be less than the total.'
-                  :'Leave the 1st-month amount blank to split equally. Actual bills are split in the same proportion (each bill can also give its own 1st-month amount in “➕ Enter bill”).'));
+                  :'Leave the 1st-month amount blank to split equally. Actual invoices are split in the same proportion (each invoice can also give its own 1st-month amount in “➕ Enter invoice”).'));
           })()),
         /electric/i.test(String(form.expenseName||''))&&React.createElement('div',{className:'form-row cols2'},
           React.createElement('div',{className:'form-group'},React.createElement('label',null,'Payment website (link)'),
             React.createElement('input',{className:'form-control',value:form.payUrl||'',onChange:fc('payUrl'),placeholder:'e.g. https://www.bsesdelhi.com/web/brpl/quick-pay-payment'}),
             React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:3}},'Adds a “💳 Pay online” button on this item.')),
           React.createElement('div',{className:'form-group'},React.createElement('label',null,'Consumer / account no.'),
-            React.createElement('input',{className:'form-control',value:form.consumerNo||'',onChange:fc('consumerNo'),placeholder:'CA / K-number on the bill'}),
+            React.createElement('input',{className:'form-control',value:form.consumerNo||'',onChange:fc('consumerNo'),placeholder:'CA / K-number on the invoice'}),
             React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:3}},'Copied automatically when you click “💳 Pay online”.'))),
         // ── Fixed vs Variable amount — Variable is for bills whose amount is only known when the bill
         // arrives (electricity, telephone, water…). See variableRecurringMonthAmt for the P&L rule. ──
@@ -555,28 +555,28 @@ function RecurringExpensesSheet({salon}={}){
           // Utility bills that cover two months: say plainly how they will be split.
           (/electric|water|gas|telephone|internet/i.test(String(form.expenseName||''))||(RECURRING_PERIOD_MONTHS[form.frequency]||1)>1)&&React.createElement('div',{className:'help-note',style:{marginTop:10}},
             (RECURRING_PERIOD_MONTHS[form.frequency]||1)>1
-              ?'Each '+form.frequency+' bill is split equally over the months it covers'+(Number(form.amount)>0?' — e.g. '+billSplitText(Number(form.amount),{first:monthIndexOfIso(localTodayIso())-(RECURRING_PERIOD_MONTHS[form.frequency]||1)+1,last:monthIndexOfIso(localTodayIso()),months:RECURRING_PERIOD_MONTHS[form.frequency]||1}):'')+'. Enter each bill with “➕ Enter bill” → “📄 Read bill” reads the months from the bill.'
-              :'Electricity billed every 2 months? Set Frequency to Bi-Monthly and Amount to Variable — each bill’s net payable is then split equally between its two months (“📄 Read bill” reads the period from the bill).'),
+              ?'Each '+form.frequency+' invoice is split equally over the months it covers'+(Number(form.amount)>0?' — e.g. '+billSplitText(Number(form.amount),{first:monthIndexOfIso(localTodayIso())-(RECURRING_PERIOD_MONTHS[form.frequency]||1)+1,last:monthIndexOfIso(localTodayIso()),months:RECURRING_PERIOD_MONTHS[form.frequency]||1}):'')+'. Enter each bill with “➕ Enter bill” → “📄 Read bill” reads the months from the bill.'
+              :'Electricity billed every 2 months? Set Frequency to Bi-Monthly and Amount to Variable — each invoice’s net payable is then split equally between its two months (“📄 Read invoice” reads the period from the invoice).'),
           (form.amountType==='Variable'||(RECURRING_PERIOD_MONTHS[form.frequency]||1)>1)&&(()=>{
             const N=recurringMonthsOf(form),tm=recurringBillTiming(form),now=monthIndexOfIso(localTodayIso());
             const pp=recurringBillPeriodFor(form,now);
-            const opts=[['prepaid','Prepaid — bill in advance','this month and the next '+(N-1)+' month'+(N===2?'':'s')],
-              ['postpaid','Postpaid — bill at the end','this month and the previous '+(N-1)+' month'+(N===2?'':'s')],
+            const opts=[['prepaid','Prepaid — invoice in advance','this month and the next '+(N-1)+' month'+(N===2?'':'s')],
+              ['postpaid','Postpaid — invoice at the end','this month and the previous '+(N-1)+' month'+(N===2?'':'s')],
               ['arrears','Postpaid — period just ended','the '+N+' month'+(N===1?'':'s')+' before the bill (usual for electricity)']];
             return React.createElement('div',{style:{marginTop:10}},
               React.createElement('div',{style:{fontSize:12,fontWeight:700,color:'var(--text)',marginBottom:6}},'Billing:'),
               opts.map(([v,l,d])=>React.createElement('label',{key:v,style:{display:'flex',alignItems:'flex-start',gap:8,fontSize:12.5,cursor:'pointer',marginBottom:5}},
                 React.createElement('input',{type:'radio',name:'reBillTiming',style:{marginTop:3},checked:tm===v,onChange:()=>setForm(f=>({...f,billTiming:v,billFor:v==='arrears'?'previous':'current'}))}),
-                React.createElement('span',null,React.createElement('b',null,l),' — a bill covers '+d))),
+                React.createElement('span',null,React.createElement('b',null,l),' — an invoice covers '+d))),
               React.createElement('div',{style:{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',marginTop:6,fontSize:12,color:'var(--text2)'}},
-                'Months covered by each bill:',
+                'Months covered by each invoice:',
                 React.createElement('input',{type:'number',min:1,max:24,className:'form-control',style:{width:80,display:'inline-block'},placeholder:String(RECURRING_PERIOD_MONTHS[form.frequency]||1),value:form.coverMonths||'',onChange:fc('coverMonths')}),
                 React.createElement('span',{style:{color:'var(--text3)'}},'(blank = '+(RECURRING_PERIOD_MONTHS[form.frequency]||1)+' from the frequency)')),
               React.createElement('div',{className:'help-note',style:{marginTop:8}},
-                'Example: a bill dated this month ('+monthLabelOfIndex(now)+') covers '+monthLabelOfIndex(pp.first)+(pp.last>pp.first?' – '+monthLabelOfIndex(pp.last):'')+'. The dates come from each bill when you enter it — “➕ Enter bill” (Bill Date + Booking date, or “📄 Read bill”) or the Booking Date in Vendor Sheet; until a bill is entered, months only carry estimates. ',
+                'Example: an invoice dated this month ('+monthLabelOfIndex(now)+') covers '+monthLabelOfIndex(pp.first)+(pp.last>pp.first?' – '+monthLabelOfIndex(pp.last):'')+'. The dates come from each bill when you enter it — “➕ Enter bill” (Bill Date + Booking date, or “📄 Read bill”) or the Booking Date in Vendor Sheet; until a bill is entered, months only carry estimates. ',
                 tm==='prepaid'
                   ?'Its amount is split equally over those months (future months take their share as they come).'
-                  :'Months before the bill is booked carry an estimate (the monthly amount of the previous bill, or this item’s amount ÷ '+N+'); when the bill is booked, each earlier month’s actual minus the amount already claimed is adjusted in the bill’s month. Earlier months are never changed — see 📒 Register.'));
+                  :'Months before the invoice is booked carry an estimate (the monthly amount of the previous invoice, or this item’s amount ÷ '+N+'); when the invoice is booked, each earlier month’s actual minus the amount already claimed is adjusted in the invoice’s month. Earlier months are never changed — see 📒 Register.'));
           })()
         ),
 
@@ -719,7 +719,7 @@ function RecurringExpensesSheet({salon}={}){
         form.expenseName==='Electricity Expenses'&&React.createElement('div',{style:{background:'var(--bg3)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:'12px 14px',marginBottom:14}},
           React.createElement('div',{style:{fontSize:11,fontWeight:700,color:'var(--text2)',textTransform:'uppercase',letterSpacing:'0.04em',marginBottom:10}},'Electricity Details'),
           editId&&needsAmountUpdate(form)&&React.createElement('div',{className:'attention-card attention-card-sm',style:{marginBottom:10,color:'var(--orange)'}},
-            '⚠ This bill\'s amount varies every cycle — the new invoice should be out by now. Update the Taxable Amount above to the latest bill before saving.'),
+            '⚠ This invoice\'s amount varies every cycle — the new invoice should be out by now. Update the Taxable Amount above to the latest invoice before saving.'),
           React.createElement('div',{className:'form-row cols2'},
             React.createElement('div',{className:'form-group'},React.createElement('label',null,'Electricity Account No.'),
               React.createElement('input',{className:'form-control',value:form.electricityAccountNo,onChange:fc('electricityAccountNo'),placeholder:'e.g. K-12345678'})),
@@ -753,7 +753,7 @@ function RecurringExpensesSheet({salon}={}){
         form.expenseName==='Telephone & Internet Expenses'&&React.createElement('div',{style:{background:'var(--bg3)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:'12px 14px',marginBottom:14}},
           React.createElement('div',{style:{fontSize:11,fontWeight:700,color:'var(--text2)',textTransform:'uppercase',letterSpacing:'0.04em',marginBottom:10}},'Telephone & Internet Details'),
           editId&&needsAmountUpdate(form)&&React.createElement('div',{className:'attention-card attention-card-sm',style:{marginBottom:10,color:'var(--orange)'}},
-            '⚠ This bill\'s amount varies every cycle — the new invoice should be out by now. Update the Taxable Amount above to the latest bill before saving.'),
+            '⚠ This invoice\'s amount varies every cycle — the new invoice should be out by now. Update the Taxable Amount above to the latest invoice before saving.'),
           React.createElement('div',{className:'form-row cols2'},
             React.createElement('div',{className:'form-group'},React.createElement('label',null,'Telephone No.'),
               React.createElement('input',{className:'form-control',value:form.telephoneNo,onChange:fc('telephoneNo'),placeholder:'e.g. 98xxxxxxxx / 011-4xxxxxxx'})),
@@ -897,7 +897,7 @@ function RecurringExpensesSheet({salon}={}){
       const r2=v=>v==null?'—':rupee(Math.round(v*100)/100);
       const billRef=b=>b?(b.inv.invoiceNo||'bill')+' · '+rupee(Math.round(b.amount))+(b.months>1?' for '+monthLabelOfIndex(b.first)+'–'+monthLabelOfIndex(b.last):' for '+monthLabelOfIndex(b.first)):'';
       const tot=rows.reduce((a,r)=>a+r.recognized,0);
-      const hdr=['Month','Previous month bill (basis)','Estimated expense','Actual bill','Amount already claimed','Adjustment / reversal','Net expense recognised'];
+      const hdr=['Month','Previous month invoice (basis)','Estimated expense','Actual invoice','Amount already claimed','Adjustment / reversal','Net expense recognised'];
       const csvRows=rows.map(r=>[monthLabelOfIndex(r.month),r.basis?billRef(r.basis):(r.estimated!=null?'Item amount':''),r.estimated==null?'':Math.round(r.estimated*100)/100,
         r.actual==null?'':Math.round(r.actual*100)/100+' ('+r.actualBills.map(b=>(b.inv.invoiceNo||'bill')+' booked '+monthLabelOfIndex(b.bookIdx)).join(', ')+')',
         Math.round(r.claimed*100)/100,
@@ -908,12 +908,12 @@ function RecurringExpensesSheet({salon}={}){
         React.createElement('div',{className:'modal',style:{width:'min(1100px,96vw)',maxHeight:'90vh',display:'flex',flexDirection:'column'},onClick:e=>e.stopPropagation()},
           React.createElement('div',{className:'modal-title'},'Accrual register — '+displayName(it)),
           React.createElement('div',{style:{fontSize:12,color:'var(--text2)',marginTop:-10,marginBottom:10,lineHeight:1.6}},
-            it.payee+' · '+it.frequency+' · '+(isVariableRecurring(it)?'Variable':'Fixed')+'. A month without its bill is booked at an estimate from the previous bill; when the actual bill is booked, the difference (actual − amount already claimed) is adjusted in that month. Months are never restated.'),
+            it.payee+' · '+it.frequency+' · '+(isVariableRecurring(it)?'Variable':'Fixed')+'. A month without its invoice is booked at an estimate from the previous invoice; when the actual invoice is booked, the difference (actual − amount already claimed) is adjusted in that month. Months are never restated.'),
           React.createElement('div',{className:'table-wrap',style:{overflowY:'auto',flex:1,minHeight:0}},React.createElement('table',null,
             React.createElement('thead',null,React.createElement('tr',null,hdr.map(t=>React.createElement('th',{key:t,style:{position:'sticky',top:0}},t)))),
             React.createElement('tbody',null,rows.map(r=>React.createElement('tr',{key:r.month,style:r.month===now?{background:'rgba(47,95,224,0.06)'}:undefined},
               React.createElement('td',{style:{fontWeight:700,whiteSpace:'nowrap'}},monthLabelOfIndex(r.month)),
-              React.createElement('td',{style:{fontSize:12,color:'var(--text2)'}},r.estimated!=null?(r.basis?billRef(r.basis):'Item amount (no bill yet)'):'—'),
+              React.createElement('td',{style:{fontSize:12,color:'var(--text2)'}},r.estimated!=null?(r.basis?billRef(r.basis):'Item amount (no invoice yet)'):'—'),
               React.createElement('td',{style:{textAlign:'right',color:r.estimated!=null?'var(--orange)':'var(--text3)'}},r2(r.estimated),
                 r.manual&&React.createElement('div',{style:{fontSize:10,color:'var(--text3)'}},'set by hand'),
                 r.estimated!=null&&React.createElement('div',{style:{display:'flex',gap:4,justifyContent:'flex-end',marginTop:3}},
@@ -922,7 +922,7 @@ function RecurringExpensesSheet({salon}={}){
                     if(v==null)return;const n=Number(String(v).replace(/[₹,\s]/g,''));if(!(n>=0)){alert('Enter an amount (0 or more).');return;}
                     setEstimateOverride(it,r.month,n);toast('Estimate for '+monthLabelOfIndex(r.month)+' set to '+rupee(n),'success');}},'✏'),
                   React.createElement('button',{className:'btn btn-ghost btn-sm',style:{fontSize:10.5,padding:'1px 7px',color:'var(--red)'},title:'Remove this month’s estimate (no provision)',onClick:()=>{
-                    if(!window.confirm('Remove the estimate for '+monthLabelOfIndex(r.month)+'? No expense is provided for that month until the bill is booked.'))return;
+                    if(!window.confirm('Remove the estimate for '+monthLabelOfIndex(r.month)+'? No expense is provided for that month until the invoice is booked.'))return;
                     setEstimateOverride(it,r.month,0);toast('Estimate for '+monthLabelOfIndex(r.month)+' removed','success');}},'🗑'),
                   r.manual&&React.createElement('button',{className:'btn btn-ghost btn-sm',style:{fontSize:10.5,padding:'1px 7px'},title:'Back to the automatic estimate',onClick:()=>{setEstimateOverride(it,r.month,null);toast('Automatic estimate restored','success');}},'↺'))),
               React.createElement('td',{style:{textAlign:'right'}},r.actual==null?'—':React.createElement(React.Fragment,null,r2(r.actual),
@@ -935,8 +935,8 @@ function RecurringExpensesSheet({salon}={}){
               React.createElement('td',{style:{textAlign:'right',fontWeight:700}},r2(r.recognized)))),
               React.createElement('tr',{style:{fontWeight:700}},React.createElement('td',{colSpan:6},'Total recognised ('+monthLabelOfIndex(from)+' – '+monthLabelOfIndex(to)+')'),React.createElement('td',{style:{textAlign:'right'}},r2(tot)))))),
           React.createElement('div',{style:{marginTop:12}},
-            React.createElement('div',{style:{fontWeight:700,fontSize:13,marginBottom:6}},'Bills entered ('+bills.length+')'),
-            bills.length===0?React.createElement('div',{style:{fontSize:12,color:'var(--text3)'}},'No bill yet — use ➕ Enter bill.'):
+            React.createElement('div',{style:{fontWeight:700,fontSize:13,marginBottom:6}},'Invoices entered ('+bills.length+')'),
+            bills.length===0?React.createElement('div',{style:{fontSize:12,color:'var(--text3)'}},'No invoice yet — use ➕ Enter invoice.'):
             React.createElement('div',{className:'table-wrap'},React.createElement('table',null,
               React.createElement('thead',null,React.createElement('tr',null,['Bill no.','Bill date','Booked in','Covers','Amount','1st-month amount','Paid',''].map(t=>React.createElement('th',{key:t},t)))),
               React.createElement('tbody',null,bills.slice().sort((a,b)=>b.last-a.last).map(b=>{
@@ -961,7 +961,7 @@ function RecurringExpensesSheet({salon}={}){
     })(),
     billItem&&React.createElement('div',{className:'modal-overlay',onClick:()=>setBillItem(null)},
       React.createElement('div',{className:'modal',style:{width:560,maxWidth:'96vw'},onClick:e=>e.stopPropagation()},
-        React.createElement('div',{className:'modal-title'},(billForm.editId?'Edit bill — ':'Enter bill — ')+displayName(billItem)),
+        React.createElement('div',{className:'modal-title'},(billForm.editId?'Edit invoice — ':'Enter invoice — ')+displayName(billItem)),
         React.createElement('div',{style:{fontSize:11.5,color:'var(--text3)',marginBottom:14,lineHeight:1.6}},billItem.payee+' · '+billItem.frequency+' · saved as this payee’s invoice in Vendor Sheet (for payment) and spread over the months it covers on the P&L.'),
         React.createElement('div',{style:{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',background:'var(--bg3)',borderRadius:'var(--r)',padding:'8px 12px',marginBottom:12}},
           React.createElement('input',{type:'file',accept:'image/*,.pdf',id:'re-bill-read',style:{display:'none'},onChange:async e=>{
@@ -970,7 +970,7 @@ function RecurringExpensesSheet({salon}={}){
             setBillReading(true);
             try{
               const R=await aiReadBill(fl,vendors);
-              if(!R){toast('AI isn’t set up (or the file type isn’t supported) — the bill is attached; enter the details below.','info');}
+              if(!R){toast('AI isn’t set up (or the file type isn’t supported) — the invoice is attached; enter the details below.','info');}
               else{
                 const gst=(Number(R.igst)||0)+(Number(R.cgst)||0)+(Number(R.sgst)||0);
                 const elec=billItem.expenseName==='Electricity Expenses';
@@ -978,21 +978,21 @@ function RecurringExpensesSheet({salon}={}){
                 setBillForm(f=>({...f,billNo:R.invoiceNo||f.billNo,billDate:R.invoiceDate||f.billDate,...(f.bookingTouched?{}:{bookingDate:R.invoiceDate||f.billDate}),
                   amount:total?String(elec?total:Math.round((total-gst)*100)/100):f.amount,gst:elec?'':(gst?String(gst):f.gst),
                   ...(R.periodFrom&&R.periodTo?{periodFrom:R.periodFrom,periodTo:R.periodTo,periodTouched:true}:{})}));
-                toast('Bill read'+(R.periodFrom&&R.periodTo?' — covers '+R.periodFrom+' to '+R.periodTo:'')+'. Check the figures before saving.','success');
+                toast('Invoice read'+(R.periodFrom&&R.periodTo?' — covers '+R.periodFrom+' to '+R.periodTo:'')+'. Check the figures before saving.','success');
               }
-            }catch(err){toast('Could not read the bill: '+err.message,'error');}
+            }catch(err){toast('Could not read the invoice: '+err.message,'error');}
             setBillReading(false);
           }}),
-          React.createElement('label',{htmlFor:'re-bill-read',className:'btn btn-primary btn-sm',style:{cursor:'pointer'}},billReading?'Reading…':'📄 Read bill (photo / PDF)'),
-          React.createElement('span',{style:{fontSize:11.5,color:'var(--text2)'}},'Fills the bill no., date, net payable and the months it covers — a bill for 2 months is split equally, also for months still to come (advance bills).')),
+          React.createElement('label',{htmlFor:'re-bill-read',className:'btn btn-primary btn-sm',style:{cursor:'pointer'}},billReading?'Reading…':'📄 Read invoice (photo / PDF)'),
+          React.createElement('span',{style:{fontSize:11.5,color:'var(--text2)'}},'Fills the invoice no., date, net payable and the months it covers — an invoice for 2 months is split equally, also for months still to come (advance invoices).')),
         React.createElement('div',{className:'form-row cols3'},
-          React.createElement('div',{className:'form-group'},React.createElement('label',null,'Bill / Invoice No. *'),
+          React.createElement('div',{className:'form-group'},React.createElement('label',null,'Invoice No. *'),
             React.createElement('input',{className:'form-control',autoFocus:true,value:billForm.billNo,onChange:e=>setBillForm(f=>({...f,billNo:e.target.value})),placeholder:'e.g. EB-2026-0915'})),
-          React.createElement('div',{className:'form-group'},React.createElement('label',null,'Bill Date *'),
+          React.createElement('div',{className:'form-group'},React.createElement('label',null,'Invoice Date *'),
             React.createElement('input',{type:'date',className:'form-control',value:billForm.billDate,onChange:e=>{const v=e.target.value;setBillForm(f=>{const p=f.periodTouched?{}:defaultBillPeriod(billItem,v);return{...f,billDate:v,...(f.bookingTouched?{}:{bookingDate:v}),...(f.periodTouched?{}:{periodFrom:p.from,periodTo:p.to})};});}})),
           React.createElement('div',{className:'form-group'},React.createElement('label',null,'Booking date (P&L month) *'),
             React.createElement('input',{type:'date',className:'form-control',value:billForm.bookingDate||billForm.billDate,onChange:e=>{const v=e.target.value;setBillForm(f=>({...f,bookingDate:v,bookingTouched:true}));}}),
-            React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:3}},'The month this bill is booked in — earlier months it covers are adjusted here. Same as the bill date unless the bill was received later.'))
+            React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:3}},'The month this invoice is booked in — earlier months it covers are adjusted here. Same as the invoice date unless the invoice was received later.'))
         ),
         React.createElement('div',{className:'form-row cols2'},
           React.createElement('div',{className:'form-group'},React.createElement('label',null,'Covers from (month) *'),
@@ -1001,9 +1001,9 @@ function RecurringExpensesSheet({salon}={}){
             React.createElement('input',{type:'month',className:'form-control',value:billForm.periodTo,onChange:e=>setBillForm(f=>({...f,periodTo:e.target.value,periodTouched:true}))}))
         ),
         React.createElement('div',{className:'form-row cols2'},
-          React.createElement('div',{className:'form-group'},React.createElement('label',null,(billItem.expenseName==='Electricity Expenses'?'Bill Amount':'Taxable Amount')+' (₹) *'),
+          React.createElement('div',{className:'form-group'},React.createElement('label',null,(billItem.expenseName==='Electricity Expenses'?'Invoice Amount':'Taxable Amount')+' (₹) *'),
             React.createElement('input',{type:'number',className:'form-control',value:billForm.amount,onChange:e=>setBillForm(f=>({...f,amount:e.target.value})),placeholder:'0'})),
-          billItem.expenseName!=='Electricity Expenses'&&React.createElement('div',{className:'form-group'},React.createElement('label',null,'GST on the bill (₹)'),
+          billItem.expenseName!=='Electricity Expenses'&&React.createElement('div',{className:'form-group'},React.createElement('label',null,'GST on the invoice (₹)'),
             React.createElement('input',{type:'number',className:'form-control',value:billForm.gst,onChange:e=>setBillForm(f=>({...f,gst:e.target.value})),placeholder:'0'}))
         ),
         (()=>{
@@ -1019,14 +1019,14 @@ function RecurringExpensesSheet({salon}={}){
             tds>0&&React.createElement('div',null,'TDS payable ₹'+tds.toLocaleString('en-IN')+' · Payable to '+billItem.payee+' ₹'+(amt-tds).toLocaleString('en-IN')));
         })(),
         React.createElement('div',{className:'form-group'},
-          React.createElement('label',null,'Bill copy'+(outletSettings(salonId).attachmentRequired?' * (required for this outlet)':'')),
+          React.createElement('label',null,'Invoice copy'+(outletSettings(salonId).attachmentRequired?' * (required for this outlet)':'')),
           React.createElement('div',{style:{display:'flex',gap:10,alignItems:'center'}},
             React.createElement('input',{type:'file',accept:'image/*,.pdf',id:'re-bill-attach',style:{display:'none'},onChange:e=>{const fl=e.target.files[0];if(fl)readFileAsAttachment(fl,rec=>setBillForm(f=>({...f,attachment:rec})),err=>toast(err==='size'?'That file is too large (max 4MB).':'Couldn’t read that file.','error'));e.target.value='';}}),
-            React.createElement('label',{htmlFor:'re-bill-attach',className:'btn btn-ghost btn-sm',style:{cursor:'pointer'}},'📎 '+(billForm.attachment?(billForm.attachment.name||'Attached'):'Attach bill (JPG / PDF)')),
-            billForm.attachment&&React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>{if(!window.confirm('Remove the attached bill copy?'))return;setBillForm(f=>({...f,attachment:null}));}},'✕'))),
+            React.createElement('label',{htmlFor:'re-bill-attach',className:'btn btn-ghost btn-sm',style:{cursor:'pointer'}},'📎 '+(billForm.attachment?(billForm.attachment.name||'Attached'):'Attach invoice (JPG / PDF)')),
+            billForm.attachment&&React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>{if(!window.confirm('Remove the attached invoice copy?'))return;setBillForm(f=>({...f,attachment:null}));}},'✕'))),
         React.createElement('div',{className:'modal-actions'},
           React.createElement('button',{className:'btn btn-ghost',onClick:()=>setBillItem(null)},'Cancel'),
-          React.createElement('button',{className:'btn btn-primary',onClick:saveBill},billForm.editId?'Save changes':'Save bill'))
+          React.createElement('button',{className:'btn btn-primary',onClick:saveBill},billForm.editId?'Save changes':'Save invoice'))
       )
     ),
     showDelete&&(()=>{
@@ -2295,7 +2295,7 @@ function ReportsHub(){
   });
   const REPORTS=[
     {id:'revenue',icon:'💰',title:'Revenue Report',sub:'Service, Product, Membership, Gift breakdown'},
-    {id:'expense',icon:'📉',title:'Expense Report',sub:'Category-wise expense analysis'},
+    {id:'expense',icon:'📉',title:'Expense Report',sub:'Ledger-wise expense analysis'},
     {id:'pl',icon:'📊',title:'P&L Summary',sub:'Net profit/loss with margins'},
     {id:'salary',icon:'👥',title:'Salary Register',sub:'Employee-wise salary disbursement'},
     {id:'attendance',icon:'📅',title:'Attendance Report',sub:'Present/Absent/LOP summary'},

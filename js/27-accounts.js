@@ -45,7 +45,7 @@ async function buildGstReturnsWorkbook(sid,salon,year,month){
       if(!v.gst)ws.getCell(r,3).font={color:{argb:'FFC0392B'},size:10};r++;});
     if(!inv.length){K.put(ws,r,1,'No tax invoices booked this month');K.style(ws,r,COLS);r++;}
     K.put(ws,r,1,'Total ('+inv.length+')');['F','G','H','I','J','K'].forEach(c=>K.put(ws,r,c.charCodeAt(0)-64,{f:'SUM('+c+st+':'+c+(r-1)+')',r:0},'#,##0.00'));K.style(ws,r,COLS,'grand');
-    IT.row=r;r+=2;K.note(ws,r,'Red GSTIN = vendor has no GSTIN in Vendors; such a bill does not give input credit. A bill not shown in your GSTR-2B should be held back until the vendor files it.',COLS);
+    IT.row=r;r+=2;K.note(ws,r,'Red GSTIN = vendor has no GSTIN in Vendors; such an invoice does not give input credit. An invoice not shown in your GSTR-2B should be held back until the vendor files it.',COLS);
     ws.columns=[{width:12},{width:26},{width:18},{width:14},{width:20},{width:13},{width:11},{width:11},{width:11},{width:12},{width:14}];K.setup(ws,true,4);}
   // ── GSTR-3B ──
   const B={};
@@ -170,7 +170,7 @@ async function buildAnnualSalaryStatementsPdf(sid,salon,fy){
 async function buildVendorConfirmationPdf(salon,vendor,L,from,to){
   const dmy=s=>s?s.slice(8,10)+'/'+s.slice(5,7)+'/'+s.slice(0,4):'—';const R=n=>Math.round(Number(n)||0);
   const bal=n=>'₹'+Math.abs(R(n)).toLocaleString('en-IN')+(n>0.5?' payable to you (Cr)':n<-0.5?' advance with you (Dr)':' — nil');
-  const rows=[['Date','Type','Reference','Paid ₹ (Dr)','Bill ₹ (Cr)','Balance ₹'],['','Opening balance','','','',R(L.opening)],
+  const rows=[['Date','Type','Reference','Paid ₹ (Dr)','Invoice ₹ (Cr)','Balance ₹'],['','Opening balance','','','',R(L.opening)],
     ...L.rows.map(r=>[dmy(r.date),r.type,r.ref,r.debit?R(r.debit):'',r.credit?R(r.credit):'',R(r.balance)]),
     ['','Total for the period','',R(L.debit),R(L.credit),''],['','Closing balance as on '+dmy(to),'','','',R(L.closing)],[],
     ['Balance confirmation'],['As per our books the balance in your account as on '+dmy(to)+' is '+bal(L.closing)+'.'],
@@ -247,7 +247,7 @@ function TallyBalanceCheck({salonId,conn,live,vendorLedgerNameFor,bankLedger}){
   const exp=async()=>{try{await afDownloadXlsx('Tally check',[['Kind','SalonOS name','Tally ledger','SalonOS balance (Cr +)','Tally balance (Cr +)','Difference','Status'],...rows.map(r=>[r.kind,r.label,r.tallyName||r.ledger,Math.round(r.ours),r.theirs==null?'':Math.round(r.theirs),r.diff==null?'':Math.round(r.diff),r.diff==null?'Not in Tally':Math.abs(r.diff)<=1?'Matches':'Differs'])],'Tally_Balance_Check_'+to+'.xlsx');}catch(e){toast(e.message||String(e),'error');}};
   return h('div',{className:'card'},
     h('div',{className:'card-title'},'⚖ Balance check — SalonOS against Tally'),
-    h('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:10,lineHeight:1.6}},'Compares each vendor’s balance (bills − payments) and the bank balance in SalonOS with the same ledger in Tally, as on a date. Read Tally live through the connector, or upload Tally’s Trial Balance exported to Excel.'),
+    h('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:10,lineHeight:1.6}},'Compares each vendor’s balance (invoices − payments) and the bank balance in SalonOS with the same ledger in Tally, as on a date. Read Tally live through the connector, or upload Tally’s Trial Balance exported to Excel.'),
     h('div',{style:{display:'flex',gap:8,flexWrap:'wrap',alignItems:'flex-end',marginBottom:12}},
       h('div',{className:'form-group',style:{marginBottom:0}},h('label',null,'As on'),h('input',{type:'date',className:'form-control',value:to,onChange:e=>{setTo(e.target.value);setTally(null);}})),
       h('button',{className:'btn btn-primary btn-sm',disabled:!live||busy,title:live?'':'Start the SalonOS Tally Connector and open Tally first',onClick:readLive},busy?'Reading…':'Read balances from Tally'),

@@ -122,7 +122,7 @@ function DseTodayPanel({salonId,iso,data,sales,closingOf,isToday}){
   const steps=[[st.sales.done,'Sales entered',st.sales.done?DSS_M(st.sales.amount):'not entered yet'],
     [st.expenses.entered,'Expenses entered',st.expenses.entered?DSS_M(st.expenses.amount):'none yet — leave blank only if nothing was spent'],
     [st.attendance.done,'Attendance marked',st.attendance.total?st.attendance.marked+' of '+st.attendance.total+' staff'+(st.attendance.missing.length?' · left: '+st.attendance.missing.slice(0,4).join(', ')+(st.attendance.missing.length>4?'…':''):''):'no active staff working today'],
-    [st.invoices.count>0,'Vendor bills entered today',st.invoices.count?st.invoices.count+' bill'+(st.invoices.count===1?'':'s')+' · '+DSS_M(st.invoices.amount):'none — fine if no bill came today']];
+    [st.invoices.count>0,'Vendor invoices entered today',st.invoices.count?st.invoices.count+' invoice'+(st.invoices.count===1?'':'s')+' · '+DSS_M(st.invoices.amount):'none — fine if no bill came today']];
   const eod=(dseEodLog(salonId)[iso]||[]).slice(-1)[0];
   const Card=(label,val,sub,color)=>h('div',{className:'metric-card '+color,style:{minWidth:0}},h('div',{className:'metric-label'},label),h('div',{className:'metric-value'},val),h('div',{style:{fontSize:11.5,marginTop:4}},sub));
   return h('div',{style:{marginBottom:16}},
@@ -148,8 +148,8 @@ function EodLogoutModal({user,salons,onLogout,onCancel,onGo}){
     const items=[{k:'att',label:'Attendance',done:st.attendance.done||st.attendance.total===0,detail:st.attendance.total?st.attendance.marked+' of '+st.attendance.total+' staff marked'+(st.attendance.missing.length?' — left: '+st.attendance.missing.slice(0,5).join(', ')+(st.attendance.missing.length>5?'…':''):''):'no staff working today',tab:'attendance'},
       {k:'dse',label:'Daily Sales & Exp.',done:st.sales.done&&(st.expenses.entered||!!c.noExp),detail:(st.sales.done?'Sales '+DSS_M(st.sales.amount):'Sales not entered')+' · '+(st.expenses.entered?'Expenses '+DSS_M(st.expenses.amount):'no expenses entered'),
         confirm:st.sales.done&&!st.expenses.entered?['noExp','Nothing was spent today']:null,tab:'daily-sales'},
-      {k:'inv',label:'Vendor Invoices',done:!!c.inv,detail:st.invoices.count?st.invoices.count+' bill'+(st.invoices.count===1?'':'s')+' entered today ('+DSS_M(st.invoices.amount)+')':'no bills entered today',
-        confirm:['inv',st.invoices.count?'Every bill received today is entered':'No vendor bill came today'],tab:'vendors'}];
+      {k:'inv',label:'Vendor Invoices',done:!!c.inv,detail:st.invoices.count?st.invoices.count+' invoice'+(st.invoices.count===1?'':'s')+' entered today ('+DSS_M(st.invoices.amount)+')':'no invoices entered today',
+        confirm:['inv',st.invoices.count?'Every invoice received today is entered':'No vendor bill came today'],tab:'vendors'}];
     return{s,items,pending:items.filter(i=>!i.done)};});
   const pending=rows.flatMap(r=>r.pending.map(i=>i.label+(rows.length>1?' ('+String(r.s.name||'').split('—')[0].trim()+')':'')));
   const finish=(left)=>{rows.forEach(r=>{const p=r.pending.map(i=>i.label);try{dseEodRecord(r.s.id,iso,{by:user.name||user.email||'',at:new Date().toISOString(),pending:p,reason:left?reason.trim():''});}catch(e){}

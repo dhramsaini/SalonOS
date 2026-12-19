@@ -128,8 +128,8 @@ if(typeof setPnlFinal==='function'){const _o=setPnlFinal;
 // ── Help & Guide topic ──
 if(typeof HELP_TOPICS!=='undefined'&&Array.isArray(HELP_TOPICS)&&!HELP_TOPICS.some(t=>t.title==='Final months can’t change'))HELP_TOPICS.push({title:'Final months can’t change',body:[
   '<b>When a month is final</b>: its Salary is approved and locked, its Incentive is approved and locked, its Daily Sales & Exp is marked Final, or its P&L is marked Final.',
-  '<b>Figures are frozen</b>: the month’s Salary Working, Incentive Working and P&L figures are saved a few seconds after it becomes final. A later change anywhere (Master Salary, incentive rules, a report import, a recurring bill) doesn’t alter them.',
-  '<b>Entries are refused</b>: bills, advances, posts into Daily Sales & Exp and salary changes dated in a final month are refused for everyone, Super Admin included.',
+  '<b>Figures are frozen</b>: the month’s Salary Working, Incentive Working and P&L figures are saved a few seconds after it becomes final. A later change anywhere (Master Salary, incentive rules, a report import, a recurring invoice) doesn’t alter them.',
+  '<b>Entries are refused</b>: invoices, advances, posts into Daily Sales & Exp and salary changes dated in a final month are refused for everyone, Super Admin included.',
   '<b>To correct a final month</b>: a Super Admin un-finalizes or unlocks it, with a reason that goes to the Audit Log. The saved figures are dropped and worked out again; finalize it again when done.',
   '<b>Switch</b>: Master Settings → 🎛 Controls → Data entry → Final months (all outlets or outlet-wise).'
 ]});

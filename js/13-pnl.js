@@ -108,7 +108,7 @@ function DepreciationSheet({salon,period}={}){
     vendorAssetLines.length>0&&React.createElement('div',{className:'card',style:{marginBottom:16}},
       React.createElement('div',{className:'card-title'},'Vendor Fixed Asset Invoices'),
       React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)',marginBottom:14,lineHeight:1.6}},
-        'Every invoice booked under Vendors with Category "Fixed Assets" shows up here — one row per asset, even when several assets share a single invoice. Assign each one a Block — the only thing this depreciation calculation needs that a purchase invoice doesn\'t already have — and it flows straight into the schedule below, using that asset\'s own cost and the invoice\'s date.'),
+        'Every invoice booked under Vendors with Ledger "Fixed Assets" shows up here — one row per asset, even when several assets share a single invoice. Assign each one a Block — the only thing this depreciation calculation needs that a purchase invoice doesn\'t already have — and it flows straight into the schedule below, using that asset\'s own cost and the invoice\'s date.'),
       React.createElement('div',{className:'table-wrap'},
         React.createElement('table',null,
           React.createElement('thead',null,React.createElement('tr',null,['Asset','Vendor','Invoice No.','Amount','Booking Date','Block'].map(hh=>React.createElement('th',{key:hh},hh)))),
@@ -555,8 +555,8 @@ function OutletPnLCore({salon,period,onNavTab}){
       {
         const ws=w2,COLS=5;
         const defs=isRestaurantOutlet(sid)?PL_DIRECT_RESTAURANT_LINES:PL_DIRECT_REAL_LINES;
-        banner(ws,'W2 — Direct cost of service · '+monthLbl,'Products consumed in giving the service: purchases entered in Daily Sales & Exp, plus vendor bills of the category booked in the month (each bill listed below with vendor, invoice date and invoice no.). Restaurants: food / bar consumption = opening stock + purchases − closing stock.',COLS);
-        head(ws,4,['Line','Basis','Daily Sales & Exp ₹','Vendor bills ₹','Amount ₹ → P&L'],3);
+        banner(ws,'W2 — Direct cost of service · '+monthLbl,'Products consumed in giving the service: purchases entered in Daily Sales & Exp, plus vendor invoices of the category booked in the month (each invoice listed below with vendor, invoice date and invoice no.). Restaurants: food / bar consumption = opening stock + purchases − closing stock.',COLS);
+        head(ws,4,['Line','Basis','Daily Sales & Exp ₹','Vendor invoices ₹','Amount ₹ → P&L'],3);
         // Lay out: summary rows, then one bill schedule per line that has vendor bills.
         const items=dirS.lines.map(l=>{const d=defs.find(x=>x.name===l.name)||{};
           const bills=(cal&&d.alsoVendorCat)?vendorInvoiceCategoryBreakupFor(sid,cal.year,cal.month,d.alsoVendorCat):[];
@@ -574,7 +574,7 @@ function OutletPnLCore({salon,period,onNavTab}){
           const row=st+i,{l,d,bills,daily}=it;
           const vend=Math.round(bills.reduce((t,b)=>t+(Number(b.amount)||0),0));
           put(ws,row,1,l.name);
-          put(ws,row,2,d.fn?'Stock consumption (Food Cost sheet)':'Daily Sales & Exp "'+(d.group||l.name)+'"'+(d.alsoVendorCat?' + vendor bills "'+d.alsoVendorCat+'" (listed below)':''));
+          put(ws,row,2,d.fn?'Stock consumption (Food Cost sheet)':'Daily Sales & Exp "'+(d.group||l.name)+'"'+(d.alsoVendorCat?' + vendor invoices "'+d.alsoVendorCat+'" (listed below)':''));
           const splits=!d.fn&&Math.abs(daily+vend-R(l.amt))<=1;
           if(splits){
             put(ws,row,3,daily,NUM);cSum+=daily;dSum+=vend;
@@ -587,11 +587,11 @@ function OutletPnLCore({salon,period,onNavTab}){
         // bill schedules
         items.forEach(it=>{
           if(!it.bills.length)return;
-          band(ws,it.band,it.l.name+' — vendor bills booked in '+monthLbl+' (Vendors sheet)',COLS);
+          band(ws,it.band,it.l.name+' — vendor invoices booked in '+monthLbl+' (Vendors sheet)',COLS);
           head(ws,it.head,['Invoice date','Vendor name','Invoice no.','Doc nature','Amount ₹'],5);
           it.bills.forEach((b,j)=>{const rr=it.bStart+j;
             put(ws,rr,1,b.invoiceDate||'—');put(ws,rr,2,b.vendorName||'—');put(ws,rr,3,b.invoiceNo||'—');put(ws,rr,4,b.docNature||'Tax Invoice');put(ws,rr,5,Math.round((Number(b.amount)||0)*100)/100,NUM);style(ws,rr,COLS);});
-          put(ws,it.bTot,1,'Total — '+it.l.name+' vendor bills ('+it.bills.length+')');ws.mergeCells(it.bTot,1,it.bTot,4);
+          put(ws,it.bTot,1,'Total — '+it.l.name+' vendor invoices ('+it.bills.length+')');ws.mergeCells(it.bTot,1,it.bTot,4);
           put(ws,it.bTot,5,{f:'SUM(E'+it.bStart+':E'+it.bEnd+')',r:Math.round(it.bills.reduce((t,b)=>t+(Number(b.amount)||0),0))},NUM);style(ws,it.bTot,COLS,'total');
         });
         ws.columns=[{width:30},{width:46},{width:22},{width:16},{width:18}];setup(ws,false,4);
@@ -634,8 +634,8 @@ function OutletPnLCore({salon,period,onNavTab}){
       // ═══ W4 Operating expenses + W4a Recurring ═══
       {
         const ws=w4,COLS=9;
-        banner(ws,'W4 — Operating expenses · '+monthLbl,'Each line = recurring accrual (W4a) + Daily Sales & Exp + vendor bills + bank-statement debits + bank charges, as the line’s rule takes them. "Other / adj." is anything the rule adds beyond these columns (e.g. a bill replacing an estimate) so the row total always equals the P&L.',COLS);
-        head(ws,4,['Line','Basis','Recurring (W4a) ₹','Daily Sales & Exp ₹','Vendor bills ₹','Bank statement ₹','Bank charges ₹','Other / adj. ₹','Total ₹ → P&L'],3);
+        banner(ws,'W4 — Operating expenses · '+monthLbl,'Each line = recurring accrual (W4a) + Daily Sales & Exp + vendor invoices + bank-statement debits + bank charges, as the line’s rule takes them. "Other / adj." is anything the rule adds beyond these columns (e.g. an invoice replacing an estimate) so the row total always equals the P&L.',COLS);
+        head(ws,4,['Line','Basis','Recurring (W4a) ₹','Daily Sales & Exp ₹','Vendor invoices ₹','Bank statement ₹','Bank charges ₹','Other / adj. ₹','Total ₹ → P&L'],3);
         let r=5;const st=r;const dailyBreak=[];const colSum=[0,0,0,0,0,0,0];
         opS.lines.forEach((l,i)=>{
           const line=PL_OPEX_LINES.find(x=>x.name===l.name)||PL_OPEX_LINES[i]||{};
@@ -645,9 +645,9 @@ function OutletPnLCore({salon,period,onNavTab}){
           if(!R(l.amt)&&!v.some(x=>x))return; // nothing this month — left out to keep the working short
           const src=[];
           if(line.credit)src.push('Penalties recovered (reduces cost)');
-          else if(line.vendorWinsOverRecurring)src.push('Vendor bill if booked, else recurring estimate');
+          else if(line.vendorWinsOverRecurring)src.push('Vendor invoice if booked, else recurring estimate');
           else if(line.noDaily)src.push('Recurring accrual');
-          else src.push('Daily Sales & Exp'+(line.alsoVendorCat?' + vendor bills':''));
+          else src.push('Daily Sales & Exp'+(line.alsoVendorCat?' + vendor invoices':''));
           if(line.alsoNature)src.push('bank: '+line.alsoNature);
           if(line.alsoNetBankCharges)src.push('Collection Reco bank charges');
           put(ws,r,1,l.name);put(ws,r,2,src.join('; '));v.forEach((x,j)=>put(ws,r,3+j,x,NUM));put(ws,r,8,other,NUM);
@@ -769,14 +769,14 @@ function OutletPnLCore({salon,period,onNavTab}){
       {
         const ws=sheet('Cash Flow','FF00838F'),COLS=5;
         const cfv=cashFlowFor(sid,cal?cal.year:null,cal?cal.month:null,cur);
-        banner(ws,'Cash flow — '+outletName+' · '+monthLbl,'Indirect method: profit before tax (from the P&L Statement) + depreciation (no cash goes out) + expenses accrued but not yet paid + vendor bills booked but not yet paid. Investing / financing and opening cash as entered in P&L → Cash Flow.',COLS);
+        banner(ws,'Cash flow — '+outletName+' · '+monthLbl,'Indirect method: profit before tax (from the P&L Statement) + depreciation (no cash goes out) + expenses accrued but not yet paid + vendor invoices booked but not yet paid. Investing / financing and opening cash as entered in P&L → Cash Flow.',COLS);
         head(ws,4,['Particulars','Accrued / booked ₹','Paid ₹','Basis','Amount ₹'],2);
         let r=5;const pl=c=>"'P&L Statement'!"+c;
         band(ws,r,'A. Cash from operations',COLS);r++;const st=r;
         put(ws,r,1,'Profit before tax');put(ws,r,4,'P&L Statement');put(ws,r,5,{f:pl('C'+P.pbt),r:R(cfv.pbt)},NUM);style(ws,r,COLS);r++;
         put(ws,r,1,'Add: depreciation (non-cash)');put(ws,r,4,'W5 Depreciation');put(ws,r,5,{f:pl('C'+P.dep),r:R(cfv.depAmt)},NUM);style(ws,r,COLS);r++;
         cfv.opexAdj.filter(x=>R(x.accrued)||R(x.paid)).forEach(x=>{put(ws,r,1,'Add: '+x.name+' accrued, not yet paid');put(ws,r,2,R(x.accrued),NUM);put(ws,r,3,R(x.paid),NUM);put(ws,r,4,'Recurring accrual − paid in Daily Sales');put(ws,r,5,{f:'B'+r+'-C'+r,r:R(x.accrued)-R(x.paid)},NUM);style(ws,r,COLS);r++;});
-        if(R(cfv.cosmeticBooked)||R(cfv.cosmeticPaid)){put(ws,r,1,'Add: product bills booked, not yet paid');put(ws,r,2,R(cfv.cosmeticBooked),NUM);put(ws,r,3,R(cfv.cosmeticPaid),NUM);put(ws,r,4,'Vendor bills − vendor payments');put(ws,r,5,{f:'B'+r+'-C'+r,r:R(cfv.cosmeticGap)},NUM);style(ws,r,COLS);r++;}
+        if(R(cfv.cosmeticBooked)||R(cfv.cosmeticPaid)){put(ws,r,1,'Add: product invoices booked, not yet paid');put(ws,r,2,R(cfv.cosmeticBooked),NUM);put(ws,r,3,R(cfv.cosmeticPaid),NUM);put(ws,r,4,'Vendor invoices − vendor payments');put(ws,r,5,{f:'B'+r+'-C'+r,r:R(cfv.cosmeticGap)},NUM);style(ws,r,COLS);r++;}
         put(ws,r,1,'Net cash from operations');put(ws,r,5,{f:'SUM(E'+st+':E'+(r-1)+')',r:R(cfv.operatingCF)},NUM);style(ws,r,COLS,'total');const opR=r;r+=2;
         band(ws,r,'B. Investing and financing',COLS);r++;
         put(ws,r,1,'Investing (equipment, deposits)');put(ws,r,4,'As entered');put(ws,r,5,R(cfv.investing),NUM);style(ws,r,COLS);const invR=r;r++;
@@ -916,7 +916,7 @@ function OutletPnLCore({salon,period,onNavTab}){
         const parts=[];
         if(d.recurringTotal>0)parts.push('Recurring Expenses (Active): ₹'+Math.round(d.recurringTotal).toLocaleString('en-IN'));
         if(d.dailyAmt>0)parts.push('Daily Sales & Exp: ₹'+Math.round(d.dailyAmt).toLocaleString('en-IN')+(d.dailyExcluded?' (excluded — already in Recurring)':''));
-        if(d.dailyBillCash>0)parts.push('Cash paid on vendor bills from Daily Sales & Exp: ₹'+Math.round(d.dailyBillCash).toLocaleString('en-IN')+' (counted once, through the bill)');
+        if(d.dailyBillCash>0)parts.push('Cash paid on vendor invoices from Daily Sales & Exp: ₹'+Math.round(d.dailyBillCash).toLocaleString('en-IN')+' (counted once, through the invoice)');
         if(d.bankAmt>0)parts.push('Bank Statement: ₹'+Math.round(d.bankAmt).toLocaleString('en-IN'));
         const lineTotal=d.recurringTotal+(d.dailyExcluded?0:d.dailyAmt)+d.bankAmt;
         out+='<p style="font-size:12px;margin:6px 0 2px"><b>'+d.lineName+'</b> = '+parts.join(' + ')+' = <b>₹'+Math.round(lineTotal).toLocaleString('en-IN')+'</b></p>';
@@ -1276,7 +1276,7 @@ function OutletPnLCore({salon,period,onNavTab}){
                 h('tbody',null,detail.recurring.map(it=>{
                   const vr=isSpreadRecurring(it)?(detail.variableRows||[]).find(r=>r.it.id===it.id):null;
                   return h('tr',{key:it.id,style:it.status!=='Active'?{opacity:0.5}:undefined},
-                    h('td',null,it.payee,isSpreadRecurring(it)&&h('div',{style:{fontSize:10,color:'var(--text3)'}},isVariableRecurring(it)?'Variable bill':'Bill split over its months')),
+                    h('td',null,it.payee,isSpreadRecurring(it)&&h('div',{style:{fontSize:10,color:'var(--text3)'}},isVariableRecurring(it)?'Variable invoice':'Invoice split over its months')),
                     h('td',null,it.frequency),
                     h('td',{style:{textAlign:'right'}},rupee(Number(it.amount))),
                     vr
@@ -1284,7 +1284,7 @@ function OutletPnLCore({salon,period,onNavTab}){
                           h('div',{style:{fontSize:10,fontWeight:400,color:vr.actual?'var(--green)':'var(--orange)'}},vr.actual
                             ?'actual: '+vr.covering.map(b=>(b.inv.invoiceNo||'bill')+' ₹'+Math.round(b.amount).toLocaleString('en-IN')+' ÷ '+b.months+' month'+(b.months===1?'':'s')).join(', ')
                               +((vr.trueUps||[]).length?' · adjustment for '+vr.trueUps.map(u=>monthLabelOfIndex(u.month)+' (actual '+rupee(Math.round(u.share))+' − already claimed '+rupee(Math.round(u.provision))+' = '+rupee(Math.round(u.diff))+')').join(', '):'')
-                            :'estimate'+(vr.basis?' from previous bill '+(vr.basis.inv.invoiceNo||'')+' ('+monthLabelOfIndex(vr.basis.last)+')':' from the item amount')+' — reversed when the actual bill is booked'
+                            :'estimate'+(vr.basis?' from previous invoice '+(vr.basis.inv.invoiceNo||'')+' ('+monthLabelOfIndex(vr.basis.last)+')':' from the item amount')+' — reversed when the actual invoice is booked'
                               +((vr.trueUps||[]).length?' · adjustment for '+vr.trueUps.map(u=>monthLabelOfIndex(u.month)+' '+rupee(Math.round(u.diff))).join(', '):'')))
                       :h('td',{style:{textAlign:'right',fontWeight:it.status==='Active'?700:400}},'₹'+Math.round(recurringExpenseMonthlyAmt(it)).toLocaleString('en-IN')),
                     h('td',null,h('span',{className:'badge '+(it.status==='Active'?'badge-green':it.status==='Expired'?'badge-red':'badge-gray')},it.status))
@@ -1295,7 +1295,7 @@ function OutletPnLCore({salon,period,onNavTab}){
             h('div',{style:{display:'flex',justifyContent:'flex-end',fontSize:12,fontWeight:700,color:detail.vendorWins?'var(--text3)':'var(--accent2)',marginTop:6}},
               (detail.vendorWins?'Estimate — not counted this month, real invoice used instead: ₹':'Subtotal (Active only): ₹')+Math.round(detail.recurringTotalRaw).toLocaleString('en-IN')),
             detail.variableAmt>0&&h('div',{style:{display:'flex',justifyContent:'flex-end',fontSize:12,fontWeight:700,color:'var(--accent2)',marginTop:2}},
-              'Variable bills this month (counted): ₹'+Math.round(detail.variableAmt).toLocaleString('en-IN'))
+              'Variable invoices this month (counted): ₹'+Math.round(detail.variableAmt).toLocaleString('en-IN'))
           ),
           detail.recurring.length===0&&h('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:18,padding:'10px 12px',background:'var(--bg3)',borderRadius:'var(--r)'}},
             'No standing commitment set up for this line in Recurring Expenses yet. Add one there to have it show up here automatically.'),
@@ -1327,7 +1327,7 @@ function OutletPnLCore({salon,period,onNavTab}){
                   h('td',{style:{whiteSpace:'nowrap'}},b.vendorName),h('td',{style:{whiteSpace:'nowrap',fontSize:11.5}},b.invoiceNo),h('td',{style:{whiteSpace:'nowrap'}},b.invoiceDate||'—'),h('td',{style:{whiteSpace:'nowrap'}},b.bookingDate||'—'),
                   h('td',{style:{maxWidth:240,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'},title:b.desc||''},b.desc||'—'),
                   h('td',{style:{textAlign:'right',whiteSpace:'nowrap',fontWeight:600}},'₹'+Math.round(b.amount).toLocaleString('en-IN'))))))),
-            detail.dailyBillCash>0&&h('div',{style:{fontSize:11,color:'var(--text3)',marginBottom:6}},'₹'+Math.round(detail.dailyBillCash).toLocaleString('en-IN')+' paid in cash on these bills through Daily Sales & Exp is left out of the Daily figure above — counted once, through the bill.'),
+            detail.dailyBillCash>0&&h('div',{style:{fontSize:11,color:'var(--text3)',marginBottom:6}},'₹'+Math.round(detail.dailyBillCash).toLocaleString('en-IN')+' paid in cash on these invoices through Daily Sales & Exp is left out of the Daily figure above — counted once, through the invoice.'),
             detail.recoAmt!==0&&h('div',{style:{display:'flex',justifyContent:'space-between',fontSize:12.5,color:'var(--text2)',marginBottom:4}},
               h('span',null,'From Collection Reco (Net Bank Charges)'),
               h('span',{style:{color:detail.recoAmt<0?'var(--green)':'var(--text)'}},(detail.recoAmt>=0?'₹':'−₹')+Math.round(Math.abs(detail.recoAmt)).toLocaleString('en-IN')))
@@ -1351,7 +1351,7 @@ function OutletPnLCore({salon,period,onNavTab}){
           h('div',{style:{fontSize:11,color:'var(--text3)',marginBottom:16}},
             PL_MONTHS[mi]+' '+(mi<9?fy.slice(0,4):'20'+fy.slice(5))+' · '+(salon?salon.name:'Outlet')+' · every Vendor Sheet invoice categorised "'+costBreakup+'" and booked in this month'),
           !rows.length
-            ?h('div',{style:{fontSize:12,color:'var(--text3)',padding:'16px 12px',background:'var(--bg3)',borderRadius:'var(--r)',marginBottom:16}},'No invoices booked against this category in this month yet.')
+            ?h('div',{style:{fontSize:12,color:'var(--text3)',padding:'16px 12px',background:'var(--bg3)',borderRadius:'var(--r)',marginBottom:16}},'No invoices booked against this ledger in this month yet.')
             :h('div',{className:'table-wrap',style:{marginBottom:16}},
                 h('table',null,
                   h('thead',null,h('tr',null,['Vendor Name','Invoice No','Invoice Date','Doc Nature','Amount'].map(hh=>h('th',{key:hh,style:hh==='Amount'?{textAlign:'right'}:undefined},hh)))),
@@ -3040,7 +3040,7 @@ async function aiReadBill(file,vendors){
   const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]||'');r.onerror=()=>rej(new Error('Could not read the file'));r.readAsDataURL(file);});
   const supa=await getSupabaseClient();
   const{data,error}=await supa.functions.invoke('ai',{body:{action:'read_bill',file:b64,mediaType,categories:AI_BILL_CATEGORIES}});
-  if(error){let msg=error.message||'AI could not read the bill';try{const b=error.context&&await error.context.json();if(b&&b.error)msg=b.error;}catch(e){}throw new Error(msg);}
+  if(error){let msg=error.message||'AI could not read the invoice';try{const b=error.context&&await error.context.json();if(b&&b.error)msg=b.error;}catch(e){}throw new Error(msg);}
   if(!data||data.notConfigured)return null;
   if(data.error)throw new Error(data.error);
   return aiBillToIntake(data,vendors);

@@ -190,10 +190,10 @@ function rcBuild(sid,ym){
           for(const r of rates){const c=open.filter(i=>Math.abs(Math.round(left[i.id]*(1-r/100))-amt)<=1);if(c.length===1){hit={i:c[0],r};break;}}
           if(hit)plan={how:'tds',rate:hit.r,allocations:[{id:hit.i.id,invoiceNo:hit.i.invoiceNo||hit.i.id,amount:amt,tds:Math.round((left[hit.i.id]-amt)*100)/100}]};}
         if(plan&&plan.allocations){const sure=plan.how==='exact'||plan.how==='combo'||plan.how==='tds';const sc=sure?Math.min(0.98,0.6+vp.score*0.4)-(plan.how==='tds'?0.03:0):0.66;
-          alts.push({score:sc,conf:sc>=0.9?'high':'mid',label:(plan.allocations.length>1?'Pays '+plan.allocations.length+' bills of ':'Pays bill '+plan.allocations[0].invoiceNo+' · ')+v.name,
-            why:plan.allocations.map(a=>a.invoiceNo+' '+M(a.amount)+(a.tds?' + TDS '+M(a.tds):'')).join(' + '),reasons:[...vp.reasons,plan.how==='exact'?'= open bill':plan.how==='combo'?'= '+plan.allocations.length+' open bills':plan.how==='tds'?'= bill less '+plan.rate+'% TDS':'oldest bills first (part)'],
+          alts.push({score:sc,conf:sc>=0.9?'high':'mid',label:(plan.allocations.length>1?'Pays '+plan.allocations.length+' bills of ':'Pays invoice '+plan.allocations[0].invoiceNo+' · ')+v.name,
+            why:plan.allocations.map(a=>a.invoiceNo+' '+M(a.amount)+(a.tds?' + TDS '+M(a.tds):'')).join(' + '),reasons:[...vp.reasons,plan.how==='exact'?'= open invoice':plan.how==='combo'?'= '+plan.allocations.length+' open bills':plan.how==='tds'?'= invoice less '+plan.rate+'% TDS':'oldest bills first (part)'],
             apply:{type:'link',plan:{vendor:v,allocations:plan.allocations}}});}
-        else alts.push({score:Math.min(0.8,0.4+vp.score*0.4),conf:'mid',label:'Vendor Payment · '+v.name+(plan&&plan.how==='short'?' (bills only '+M(plan.total)+')':' (no open bill)'),why:plan&&plan.how==='short'?'Add the missing bill on Vendor Sheet, then link':'No unpaid bill of '+v.name+' — mapped as a payment to them',
+        else alts.push({score:Math.min(0.8,0.4+vp.score*0.4),conf:'mid',label:'Vendor Payment · '+v.name+(plan&&plan.how==='short'?' (invoices only '+M(plan.total)+')':' (no open invoice)'),why:plan&&plan.how==='short'?'Add the missing invoice on Vendor Sheet, then link':'No unpaid invoice of '+v.name+' — mapped as a payment to them',
           reasons:vp.reasons,apply:{type:'patch',patch:{nature:'Vendor Payment',vendorOverride:v.name}}});}
     }
     // 3b · statutory challans in the Due Date register (PF / ESIC / PT / TDS) of the same amount
@@ -314,8 +314,8 @@ function rcCreditAlts(sid,it,bs,rows,ctx){
       :{score:0.78,conf:'mid',label:'Cash Deposit',why:'No Bank Deposit of this amount in Daily Sales & Exp in the 3 days before — check the cash register',reasons:['cash deposit narration','not in Daily Sales'],apply:{type:'patch',patch:{nature:'Cash Deposit'}}});}
   // #21 · a client paying their unpaid bills (name or mobile number in the narration)
   if(!x.nature){const c=rcClientDue(sid,d,x.credit);
-    if(c)alts.push({score:c.exact?0.88:0.7,conf:'mid',label:'Customer payment · '+c.name,why:c.exact?'Equals '+(c.bills.length>1?c.bills.length+' unpaid bills':'unpaid bill')+' '+c.bills.map(b=>b.no).join(', ')+' — record the receipt in Billing':'Client has '+M(c.total)+' unpaid ('+c.bills.length+' bill'+(c.bills.length===1?'':'s')+')',
-      reasons:[c.by,'unpaid bills'],apply:{type:'patch',patch:{nature:'Collection',mapNote:'Client '+c.name+': bills '+c.bills.map(b=>b.no).join(', ')}}});}
+    if(c)alts.push({score:c.exact?0.88:0.7,conf:'mid',label:'Customer payment · '+c.name,why:c.exact?'Equals '+(c.bills.length>1?c.bills.length+' unpaid bills':'unpaid invoice')+' '+c.bills.map(b=>b.no).join(', ')+' — record the receipt in Billing':'Client has '+M(c.total)+' unpaid ('+c.bills.length+' invoice'+(c.bills.length===1?'':'s')+')',
+      reasons:[c.by,'unpaid bills'],apply:{type:'patch',patch:{nature:'Collection',mapNote:'Client '+c.name+': invoices '+c.bills.map(b=>b.no).join(', ')}}});}
   // the same payer mapped the same way in other months (loans from a director, rent deposits …)
   if(!x.nature){const pn=rcPayeeName(d);if(pn){const by={};rows.forEach(r=>{if(r&&r.id!==x.id&&Number(r.credit)>0&&r.nature&&rcPayeeName(r.description)===pn)(by[r.nature]=by[r.nature]||new Set()).add(rcMonthKey(r.transactionDate));});
     const top=Object.entries(by).sort((a,b)=>b[1].size-a[1].size)[0];
@@ -499,7 +499,7 @@ function BankReconcileSheet({salon,period,onNavTab}){
     if(r.vendorOverride&&!String(r.vendorOverride).startsWith('EMP:'))return r.vendorOverride;if(r.cradleeDate)return'Sale day '+r.cradleeDate;return'';};
   return h('div',{className:'fade-in',onKeyDown:onKey,tabIndex:-1,style:{outline:'none'}},
     h('div',{className:'section-header'},
-      h('div',null,h('div',{className:'page-title'},'Bank Reconcile'),h('div',{className:'page-sub'},'Each bank line with its best match — bills, salary, incentive, challans, transfers, Bank Payment files, recurring payees. OK applies it the same way Bank Statement does (and can be undone).')),
+      h('div',null,h('div',{className:'page-title'},'Bank Reconcile'),h('div',{className:'page-sub'},'Each bank line with its best match — invoices, salary, incentive, challans, transfers, Bank Payment files, recurring payees. OK applies it the same way Bank Statement does (and can be undone).')),
       h('div',{style:{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}},
         !phone&&typeof RcReviewTable==='function'&&h('div',{className:'pz-views',style:{margin:0}},h('span',null,'View:'),
           h('button',{type:'button',className:'btn btn-sm '+(view!=='review'?'btn-primary':'btn-ghost'),title:'Bank statement and mapping side by side',onClick:()=>pickView('classic')},'Classic'),
@@ -587,7 +587,7 @@ function BankReconcileSheet({salon,period,onNavTab}){
             h('th',null,'Date'),h('th',null,'Narration'),h('th',null,'Ref no.'),h('th',{className:'num'},'Debit'),h('th',{className:'num'},'Credit'),h('th',{className:'num'},'Balance'),
             h('th',{className:'rc-map'},'Mapped to'),h('th',null,'Match'),h('th',null,''))),
         h('tbody',null,shown.map((it,i)=>{const x=it.x;const s=it.s;const p=pill(it.bucket);const isSel=cur===it;const isOpen=open===x.id;const cr=x.side==='Credit';const row=it.row||{};
-          const status=it.task==='bill'?'Vendor Payment · no bill linked':it.task==='pay'?x.nature+' · no employee linked':x.problem||'';
+          const status=it.task==='bill'?'Vendor Payment · no invoice linked':it.task==='pay'?x.nature+' · no employee linked':x.problem||'';
           return h(React.Fragment,{key:x.id},
             h('tr',{'data-rc-sel':isSel?'1':'0',onClick:()=>setSel(i),className:isSel?'rc-sel':''},
               h('td',{style:{boxShadow:'inset 4px 0 0 '+EDGE[it.bucket]}},h('input',{type:'checkbox',checked:checked.has(x.id),onClick:e=>e.stopPropagation(),onChange:()=>toggleCheck(x.id)})),

@@ -61,6 +61,6 @@ function BankUndoBar({sid,rows,setRows,onMessage}){
 if(typeof HELP_TOPICS!=='undefined'&&Array.isArray(HELP_TOPICS)&&!HELP_TOPICS.some(t=>t.title==='Undo a deleted bank line'))HELP_TOPICS.push({title:'Undo a deleted bank line',body:[
   '<b>Undo</b>: Bank Statement → “↩ Undo last delete” puts back the lines removed last (Delete Selected, Clear Data or Upload fresh statement).',
   '<b>Older deletions</b>: “🗂 Deleted lines” lists every deletion of the last 90 days with who and when — Restore puts that deletion back.',
-  '<b>Links</b>: a restored line keeps its links to bills, salary and advances. A line already in the statement again (re-imported) is skipped.',
+  '<b>Links</b>: a restored line keeps its links to invoices, salary and advances. A line already in the statement again (re-imported) is skipped.',
   '<b>Switch</b>: Master Settings → Controls → Bank mapping → Undo deleted bank lines.'
 ]});

@@ -89,7 +89,7 @@ function bankMappingExceptions(sid,year,month,rows){
   if(controlOn('bankGstinCheck',sid)){const inv=loadVendorInvoices(sid)||[];
     inM.filter(r=>r.linkedInvoice).forEach(r=>{String(r.linkedInvoice).split(',').filter(Boolean).forEach(k=>{const [vid,no]=k.split('|');const i=inv.find(z=>String(z.vendorId)===vid&&String(z.invoiceNo)===no);if(!i)return;
       const gst=(Number(i.cgst)||0)+(Number(i.sgst)||0)+(Number(i.igst)||0);if(!(gst>0))return;const v=vendors.find(z=>String(z.id)===vid);const g=String(v&&v.gst||'').trim();
-      if(!g||(typeof isValidGSTINFormat==='function'&&!isValidGSTINFormat(g)))add(r,'GSTIN missing','Bill '+no+' of '+(v?v.name:'the vendor')+' has GST '+R(gst)+', but the vendor’s GSTIN is '+(g?'not valid ('+g+')':'missing')+' — input credit is at risk.');});});}
+      if(!g||(typeof isValidGSTINFormat==='function'&&!isValidGSTINFormat(g)))add(r,'GSTIN missing','Invoice '+no+' of '+(v?v.name:'the vendor')+' has GST '+R(gst)+', but the vendor’s GSTIN is '+(g?'not valid ('+g+')':'missing')+' — input credit is at risk.');});});}
   return out.sort((a,b)=>String(toISO(a.date)).localeCompare(String(toISO(b.date))));
 }
 

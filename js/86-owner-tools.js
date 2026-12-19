@@ -80,21 +80,21 @@ function BulkAttach({sid,invoices,setInvoices}){
   const save=()=>{const go=(items||[]).filter(x=>x.pick);if(!go.length)return;setBusy('Attaching…');let done=0,fail=[];const recs={};
     go.forEach(x=>readFileAsAttachment(x.f,rec=>{recs[x.pick]=rec;done++;fin();},err=>{fail.push(x.f.name+(err==='size'?' (over 4MB)':''));done++;fin();}));
     function fin(){if(done<go.length)return;setInvoices(prev=>prev.map(i=>recs[i.id]?{...i,attachment:recs[i.id]}:i));
-      try{logAuditEvent(sid,{entity:'Vendor Invoice',entityId:'bulk-attach',action:'Bills attached',summary:Object.keys(recs).length+' bill copy(ies) attached'});}catch(e){}
-      setBusy('');setItems(null);window.alert(Object.keys(recs).length+' bill copy(ies) attached.'+(fail.length?'\n\nNot attached: '+fail.join(', ')+'. Attach a smaller copy (max 4MB).':''));}};
+      try{logAuditEvent(sid,{entity:'Vendor Invoice',entityId:'bulk-attach',action:'Invoices attached',summary:Object.keys(recs).length+' invoice copy(ies) attached'});}catch(e){}
+      setBusy('');setItems(null);window.alert(Object.keys(recs).length+' invoice copy(ies) attached.'+(fail.length?'\n\nNot attached: '+fail.join(', ')+'. Attach a smaller copy (max 4MB).':''));}};
   if(!need.length)return null;
   return h(React.Fragment,null,
-    h('label',{className:'btn btn-ghost btn-sm',style:{cursor:'pointer'},title:'Pick many bill photos / PDFs — each is read and matched to its bill'},'📎 Attach bills in bulk ('+need.length+' without copy)',
+    h('label',{className:'btn btn-ghost btn-sm',style:{cursor:'pointer'},title:'Pick many invoice photos / PDFs — each is read and matched to its invoice'},'📎 Attach invoices in bulk ('+need.length+' without copy)',
       h('input',{type:'file',multiple:true,accept:'image/*,.pdf',style:{display:'none'},onChange:e=>{const fs=[...(e.target.files||[])];e.target.value='';if(fs.length)read(fs);}})),
     (items||busy)&&h('div',{className:'modal-overlay',onClick:()=>!busy&&setItems(null)},h('div',{className:'modal',style:{width:760,maxWidth:'96vw'},onClick:e=>e.stopPropagation()},
-      h('div',{className:'modal-title'},'📎 Attach bill copies'),
+      h('div',{className:'modal-title'},'📎 Attach invoice copies'),
       busy?h('div',{style:{padding:20,fontSize:13}},'⏳ '+busy):h('div',null,
         h('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:8}},'Each file was read in your browser and matched by invoice number, vendor + amount, or file name. Check each match and change it if needed.'),
         h('div',{style:{maxHeight:'55vh',overflowY:'auto'}},h('table',{style:{width:'100%',borderCollapse:'collapse',fontSize:12.5}},h('tbody',null,items.map((x,k)=>h('tr',{key:k,style:{borderBottom:'1px solid var(--border)'}},
           h('td',{style:{padding:6,maxWidth:200,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'},title:x.f.name},'📄 '+x.f.name,h('div',{style:{fontSize:11,color:'var(--text3)'}},[x.read.invoiceNo&&'No. '+x.read.invoiceNo,x.read.amount&&otR(x.read.amount)].filter(Boolean).join(' · ')||'could not read details')),
           h('td',{style:{padding:6}},h('select',{className:'form-control',style:{fontSize:12,padding:'4px 6px'},value:x.pick,onChange:e=>{const v=e.target.value;setItems(a=>a.map((y,j)=>j===k?{...y,pick:v}:y));}},
             h('option',{value:''},'— don’t attach —'),need.map(i=>h('option',{key:i.id,value:i.id},vName(i.vendorId)+' · '+i.invoiceNo+' · '+otR(i.amount)+' · '+(i.invoiceDate||''))))),
-          h('td',{style:{padding:6,fontSize:11,color:x.how?'var(--green)':'var(--orange)'}},x.how?'matched by '+x.how:'pick the bill'))))))),
+          h('td',{style:{padding:6,fontSize:11,color:x.how?'var(--green)':'var(--orange)'}},x.how?'matched by '+x.how:'pick the invoice'))))))),
       !busy&&h('div',{className:'modal-actions'},h('button',{className:'btn btn-ghost',onClick:()=>setItems(null)},'Cancel'),h('button',{className:'btn btn-primary',disabled:!items.some(x=>x.pick),onClick:save},'Attach '+items.filter(x=>x.pick).length)))));
 }
 
@@ -131,7 +131,7 @@ function BillRateWatch({sid,form,invoices,editId}){
   if(past.length<2)return null;const s=past.map(i=>Number(i.amount)).sort((a,b)=>a-b);const med=s.length%2?s[(s.length-1)/2]:(s[s.length/2-1]+s[s.length/2])/2;
   const d=amt-med;const pct=Math.round(d/med*100);if(pct<10||d<500)return null;
   return h('div',{style:{background:'rgba(240,160,40,0.09)',border:'1px solid rgba(240,160,40,0.4)',borderRadius:8,padding:'7px 10px',fontSize:12.5,margin:'-4px 0 12px'}},
-    '📈 This bill ('+otR(amt)+') is '+pct+'% higher than this vendor’s usual '+otR(med)+' (last '+past.length+' bills: '+past.map(i=>otR(i.amount)).join(', ')+'). Check the rate / quantity before saving.');
+    '📈 This invoice ('+otR(amt)+') is '+pct+'% higher than this vendor’s usual '+otR(med)+' (last '+past.length+' invoices: '+past.map(i=>otR(i.amount)).join(', ')+'). Check the rate / quantity before saving.');
 }
 // #13 Same as last bill — a one-click fill of the figures
 function LastBillChip({form,setForm,invoices,editId}){
@@ -139,7 +139,7 @@ function LastBillChip({form,setForm,invoices,editId}){
   const last=(invoices||[]).filter(i=>String(i.vendorId)===String(form.vendorId)&&i.docNature!=='Performa Invoice'&&Number(i.amount)>0).sort((a,b)=>String(tallyIsoOf(b.invoiceDate)).localeCompare(String(tallyIsoOf(a.invoiceDate))))[0];
   if(!last)return null;const f=k=>Number(last[k])||0;
   return h('div',{style:{fontSize:12,margin:'-4px 0 12px',display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}},
-    h('span',{style:{color:'var(--text3)'}},'Last bill '+(last.invoiceNo||'')+' ('+(last.invoiceDate||'')+'): taxable '+otR(f('taxable'))+(f('cgst')?' + CGST '+otR(f('cgst'))+' + SGST '+otR(f('sgst')):'')+(f('igst')?' + IGST '+otR(f('igst')):'')+' = '+otR(f('amount'))),
+    h('span',{style:{color:'var(--text3)'}},'Last invoice '+(last.invoiceNo||'')+' ('+(last.invoiceDate||'')+'): taxable '+otR(f('taxable'))+(f('cgst')?' + CGST '+otR(f('cgst'))+' + SGST '+otR(f('sgst')):'')+(f('igst')?' + IGST '+otR(f('igst')):'')+' = '+otR(f('amount'))),
     h('button',{type:'button',className:'btn btn-ghost btn-sm',onClick:()=>setForm(x=>({...x,taxable:String(f('taxable')||''),cgst:String(f('cgst')||''),sgst:String(f('sgst')||''),igst:String(f('igst')||''),freight:String(f('freight')||''),roundOff:String(f('roundOff')||'')}))},'↺ Use same amounts'));
 }
 
@@ -164,14 +164,14 @@ function TdsCheck({sid}){
   const bad=P.list.filter(x=>x.noTds.length);
   return h('div',{className:'card',style:{marginBottom:14}},
     h('div',{style:{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}},h('b',null,'🧮 TDS check — this financial year'),
-      bad.length?h('span',{className:'badge badge-red'},bad.length+' vendor(s) over the limit with bills without TDS'):h('span',{className:'badge badge-green'},'✓ no gaps found')),
-    h('div',{style:{fontSize:11.5,color:'var(--text3)',margin:'4px 0 8px'}},'Section is taken from the vendor’s TDS setting, else guessed from its ledger (Rent → 194I, Professional → 194J, contract work → 194C). Limits from 1 Apr 2025: 194C ₹30,000 a bill / ₹1,00,000 a year · 194J ₹50,000 a year · 194I ₹50,000 a month · 194H ₹20,000 a year. Confirm with your tax adviser.'),
+      bad.length?h('span',{className:'badge badge-red'},bad.length+' vendor(s) over the limit with invoices without TDS'):h('span',{className:'badge badge-green'},'✓ no gaps found')),
+    h('div',{style:{fontSize:11.5,color:'var(--text3)',margin:'4px 0 8px'}},'Section is taken from the vendor’s TDS setting, else guessed from its ledger (Rent → 194I, Professional → 194J, contract work → 194C). Limits from 1 Apr 2025: 194C ₹30,000 an invoice / ₹1,00,000 a year · 194J ₹50,000 a year · 194I ₹50,000 a month · 194H ₹20,000 a year. Confirm with your tax adviser.'),
     P.list.length>0&&h('div',{style:{overflowX:'auto'}},h('table',{style:{width:'100%',borderCollapse:'collapse',fontSize:12.5}},
-      h('thead',null,h('tr',null,['Vendor','Section','Bills this year','Without TDS','TDS on vendor'].map((t,i)=>h('th',{key:i,style:{textAlign:'left',padding:'5px 6px',color:'var(--text3)',borderBottom:'1px solid var(--border)'}},t)))),
+      h('thead',null,h('tr',null,['Vendor','Section','Invoices this year','Without TDS','TDS on vendor'].map((t,i)=>h('th',{key:i,style:{textAlign:'left',padding:'5px 6px',color:'var(--text3)',borderBottom:'1px solid var(--border)'}},t)))),
       h('tbody',null,P.list.map(x=>h('tr',{key:x.v.id,style:{borderBottom:'1px solid var(--border)'}},h('td',{style:{padding:'5px 6px',fontWeight:600}},x.v.name),h('td',{style:{padding:'5px 6px'}},x.rule.label),
-        h('td',{style:{padding:'5px 6px'}},otR(x.tot)+' · '+x.n),h('td',{style:{padding:'5px 6px',color:x.noTds.length?'var(--red)':'var(--green)',fontWeight:600}},x.noTds.length?x.noTds.length+' bill(s): '+x.noTds.slice(0,3).map(i=>i.invoiceNo).join(', ')+(x.noTds.length>3?' …':''):'✓'),
-        h('td',{style:{padding:'5px 6px'}},x.setOnVendor?'✓ on':!x.noTds.length?'✓ deducted on each bill':h('span',{style:{color:'var(--orange)'}},'off — turn it on in the vendor'))))))),
-    months.length>0&&h('div',{style:{marginTop:8,fontSize:12.5}},h('b',null,'TDS deducted on bills (pay by the 7th of next month): '),months.map(m=>OT_M[Number(m.slice(5))-1].slice(0,3)+' '+otR(P.due[m])).join(' · ')));
+        h('td',{style:{padding:'5px 6px'}},otR(x.tot)+' · '+x.n),h('td',{style:{padding:'5px 6px',color:x.noTds.length?'var(--red)':'var(--green)',fontWeight:600}},x.noTds.length?x.noTds.length+' invoice(s): '+x.noTds.slice(0,3).map(i=>i.invoiceNo).join(', ')+(x.noTds.length>3?' …':''):'✓'),
+        h('td',{style:{padding:'5px 6px'}},x.setOnVendor?'✓ on':!x.noTds.length?'✓ deducted on each invoice':h('span',{style:{color:'var(--orange)'}},'off — turn it on in the vendor'))))))),
+    months.length>0&&h('div',{style:{marginTop:8,fontSize:12.5}},h('b',null,'TDS deducted on invoices (pay by the 7th of next month): '),months.map(m=>OT_M[Number(m.slice(5))-1].slice(0,3)+' '+otR(P.due[m])).join(' · ')));
 }
 
 // ═════════ #7 GSTR-2B month status (summary kept from the last upload) ═════════
@@ -195,7 +195,7 @@ function OwnerReportButton({salon,period}){
   const name=String(salon.name||'').split('—')[0].trim();
   const line=(k,v,q)=>h('tr',null,h('td',{style:{padding:'5px 8px'}},k),h('td',{style:{padding:'5px 8px',textAlign:'right',fontWeight:600}},otR(v)),h('td',{style:{padding:'5px 8px',textAlign:'right',color:'var(--text3)'}},q==null?'':otR(q)));
   const text=()=>{if(!D||D.err)return'';const P=D.P;return['*'+name+' — '+D.label+'*','Revenue: '+otR(P.revenue),'Employee cost: '+otR(D.emp),'Other expenses: '+otR(P.opex-D.emp),'EBITDA: '+(P.ebitda<0?'−':'')+otR(P.ebitda)+(P.revenue?' ('+Math.round(P.ebitda/P.revenue*100)+'%)':''),
-    D.pay?'Overdue bills: '+otR(D.pay.overdue)+' ('+D.pay.n+')':'',D.issues.length?'Check: '+D.issues.join('; '):''].filter(Boolean).join('\n');};
+    D.pay?'Overdue invoices: '+otR(D.pay.overdue)+' ('+D.pay.n+')':'',D.issues.length?'Check: '+D.issues.join('; '):''].filter(Boolean).join('\n');};
   const print=()=>{const w=window.open('','_blank');if(!w)return;const el=document.getElementById('owner-report-body');w.document.write('<html><head><title>'+name+' '+D.label+'</title><style>body{font-family:system-ui,sans-serif;padding:24px;color:#111}table{border-collapse:collapse;width:100%}td{padding:6px 8px;border-bottom:1px solid #ddd}</style></head><body>'+el.innerHTML+'</body></html>');w.document.close();w.focus();w.print();};
   return h(React.Fragment,null,
     h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setOpen(true),title:'One-page summary for the owner — print / PDF or WhatsApp'},'📄 Owner report'),
@@ -207,7 +207,7 @@ function OwnerReportButton({salon,period}){
           h('tr',null,h('td',null),h('td',{style:{textAlign:'right',fontSize:11,color:'var(--text3)',padding:'0 8px'}},'This month'),h('td',{style:{textAlign:'right',fontSize:11,color:'var(--text3)',padding:'0 8px'}},'Last month')),
           line('Revenue',D.P.revenue,D.Q&&D.Q.revenue),line('Direct cost',D.P.direct,D.Q&&D.Q.direct),line('Employee cost',D.emp,D.qEmp),line('Other expenses',D.P.opex-D.emp,D.Q&&D.qEmp!=null?D.Q.opex-D.qEmp:null),
           h('tr',{style:{background:'var(--bg3)'}},h('td',{style:{padding:'6px 8px',fontWeight:700}},'EBITDA'),h('td',{style:{padding:'6px 8px',textAlign:'right',fontWeight:700,color:D.P.ebitda<0?'var(--red)':'var(--green)'}},(D.P.ebitda<0?'−':'')+otR(D.P.ebitda)+(D.P.revenue?' ('+Math.round(D.P.ebitda/D.P.revenue*100)+'%)':'')),h('td',{style:{padding:'6px 8px',textAlign:'right',color:'var(--text3)'}},D.Q?(D.Q.ebitda<0?'−':'')+otR(D.Q.ebitda):'')))),
-        h('div',{style:{marginTop:10,fontSize:12.5}},D.cash!=null&&h('div',null,'🏦 Bank balance (latest statement): '+otR(D.cash)),D.pay&&h('div',null,'💳 Overdue vendor bills: '+otR(D.pay.overdue)+' ('+D.pay.n+')'+(D.pay.msme?' · '+D.pay.msme+' MSME past 45 days':''))),
+        h('div',{style:{marginTop:10,fontSize:12.5}},D.cash!=null&&h('div',null,'🏦 Bank balance (latest statement): '+otR(D.cash)),D.pay&&h('div',null,'💳 Overdue vendor invoices: '+otR(D.pay.overdue)+' ('+D.pay.n+')'+(D.pay.msme?' · '+D.pay.msme+' MSME past 45 days':''))),
         D.issues.length>0&&h('div',{style:{marginTop:10,fontSize:12.5}},h('b',null,'Top things to check'),D.issues.map((x,i)=>h('div',{key:i},(i+1)+'. '+x)))),
       h('div',{className:'modal-actions'},h('button',{className:'btn btn-ghost',onClick:()=>setOpen(false)},'Close'),
         D&&!D.err&&h('a',{className:'btn btn-ghost',href:'https://wa.me/?text='+encodeURIComponent(text()),target:'_blank',rel:'noopener noreferrer'},'WhatsApp'),
@@ -242,21 +242,21 @@ function CashOutlookCard({salon,onNavTab}){
     h('div',{style:{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}},h('b',null,'📆 Cash in the next 30 days'),
       end<0?h('span',{className:'badge badge-red'},'shortfall of '+otR(end)):h('span',{className:'badge badge-green'},'enough cash'),
       onNavTab&&h('button',{className:'btn btn-ghost btn-sm',style:{marginLeft:'auto'},onClick:()=>onNavTab('bank-statement')},'Details →')),
-    h('div',{style:{fontSize:12.5,marginTop:6,color:'var(--text2)'}},'Bank now '+otR(bal)+(F.bal.iso?' (statement of '+String(F.bal.iso).split('-').reverse().join('/')+')':'')+' + expected collections '+otR(inn)+' − bills, salary, rent & dues '+otR(out)+' = '+(end<0?'−':'')+otR(end)+' in 30 days.'+(end<0?' Arrange funds or move some payments.':'')));
+    h('div',{style:{fontSize:12.5,marginTop:6,color:'var(--text2)'}},'Bank now '+otR(bal)+(F.bal.iso?' (statement of '+String(F.bal.iso).split('-').reverse().join('/')+')':'')+' + expected collections '+otR(inn)+' − invoices, salary, rent & dues '+otR(out)+' = '+(end<0?'−':'')+otR(end)+' in 30 days.'+(end<0?' Arrange funds or move some payments.':'')));
 }
 
 // ═════════ #11 Bill change history ═════════
 const INV_HIST_FIELDS={invoiceNo:'Invoice No',invoiceDate:'Invoice date',bookingDate:'Booking date',amount:'Amount',taxable:'Taxable',igst:'IGST',cgst:'CGST',sgst:'SGST',category:'Ledger',ledgerGroup:'Ledger group',vendorId:'Vendor',docNature:'Doc nature',dueDate:'Due date',desc:'Description'};
 function invChangeList(a,b){if(!a||!b)return[];const out=[];Object.keys(INV_HIST_FIELDS).forEach(k=>{const x=a[k]==null?'':String(a[k]),y=b[k]==null?'':String(b[k]);if(x!==y&&!(Number(x)===Number(y)&&x!==''&&y!==''))out.push(INV_HIST_FIELDS[k]+': '+(x||'—')+' → '+(y||'—'));});
-  const pa=(a.payments||[]).length,pb=(b.payments||[]).length;if(pa!==pb)out.push('Payments: '+pa+' → '+pb);if(!!a.attachment!==!!b.attachment)out.push(b.attachment?'Bill copy attached':'Bill copy removed');return out;}
+  const pa=(a.payments||[]).length,pb=(b.payments||[]).length;if(pa!==pb)out.push('Payments: '+pa+' → '+pb);if(!!a.attachment!==!!b.attachment)out.push(b.attachment?'Invoice copy attached':'Invoice copy removed');return out;}
 function invHistoryLog(sid,inv,changes){if(!changes.length)return;try{logAuditEvent(sid,{entity:'Bill change',entityId:String(inv.id),action:'Changed',summary:(inv.invoiceNo||'')+': '+changes.join(' · ')});}catch(e){}}
 function BillHistoryButton({sid,inv,startOpen,onClose}){
   const vnm=((loadVendors(sid)||[]).find(v=>v.id===inv.vendorId)||{}).name||'';
   const h=React.createElement;const [open,setOpen0]=useState(!!startOpen);const setOpen=v=>{setOpen0(v);if(!v&&onClose)onClose();};
   const L=open?loadAuditLog(sid).filter(e=>(e.entity==='Bill change'&&String(e.entityId)===String(inv.id))||(e.entity==='Vendor Invoice'&&(String(e.entityId)===String(inv.id)||(e.entityId===inv.invoiceNo&&vnm&&String(e.summary||'').indexOf(vnm)===0)))):[];
-  return h(React.Fragment,null,!startOpen&&h('button',{type:'button',className:'btn btn-ghost btn-sm',style:{padding:'2px 6px',fontSize:12},title:'Who changed what on this bill',onClick:()=>setOpen(true)},'🕘'),
+  return h(React.Fragment,null,!startOpen&&h('button',{type:'button',className:'btn btn-ghost btn-sm',style:{padding:'2px 6px',fontSize:12},title:'Who changed what on this invoice',onClick:()=>setOpen(true)},'🕘'),
     open&&h('div',{className:'modal-overlay',onClick:()=>setOpen(false)},h('div',{className:'modal',style:{width:560},onClick:e=>e.stopPropagation()},
-      h('div',{className:'modal-title'},'🕘 History — bill '+(inv.invoiceNo||'')),
+      h('div',{className:'modal-title'},'🕘 History — invoice '+(inv.invoiceNo||'')),
       L.length?h('div',{style:{maxHeight:'60vh',overflowY:'auto'}},L.map((e,i)=>h('div',{key:i,style:{padding:'7px 0',borderBottom:'1px solid var(--border)',fontSize:12.5}},
         h('div',{style:{color:'var(--text3)',fontSize:11.5}},new Date(e.ts).toLocaleString('en-GB')+' · '+(e.user||'')+(e.role?' ('+e.role+')':'')+' · '+e.action),h('div',null,e.summary)))):h('div',{style:{fontSize:12.5,color:'var(--text3)'}},'No changes recorded yet. Changes made from now on are listed here with the old and new value.'),
       h('div',{className:'modal-actions'},h('button',{className:'btn btn-ghost',onClick:()=>setOpen(false)},'Close')))));

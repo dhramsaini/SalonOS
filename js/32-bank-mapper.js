@@ -239,7 +239,7 @@ function bankSuggestionsFor(sid,list,rows){
       const kind=x.nature==='UPI Settlement'?'upi':'card';const bd=cradleeDateByAmount(sid,x,kind,{totals:cTot,claimed});
       if(bd){claimed[kind+'|'+bd.dmy]=1;P('mid','Cradlee date '+bd.dmy,{cradleeDate:bd.dmy},kind.toUpperCase()+' sales of '+bd.dmy+' were '+m(bd.tot)+' — this credit is that less '+(bd.fee*100).toFixed(2)+'% charges');return;}
       if(prev)P('low','Cradlee date '+prev,{cradleeDate:prev},'Day before the bank date');return;}
-    if(x.problem==='No vendor'){if(lpBy[x.id]){const p=lpBy[x.id];out[x.id]={conf:'high',label:'Link '+p.allocations.map(a=>a.invoiceNo).join(', '),why:'Bill of '+p.vendor.name+' with exactly this balance',apply:{type:'link',plan:p}};return;}
+    if(x.problem==='No vendor'){if(lpBy[x.id]){const p=lpBy[x.id];out[x.id]={conf:'high',label:'Link '+p.allocations.map(a=>a.invoiceNo).join(', '),why:'Invoice of '+p.vendor.name+' with exactly this balance',apply:{type:'link',plan:p}};return;}
       const v=findVendorMatch(d,vendors);if(v)P('mid','Vendor '+v.name,{vendorOverride:v.name},'Vendor named in the narration');else{const tv=payeeByToken('vendor',d,vendors);if(tv)P('mid','Vendor '+tv.name,{vendorOverride:tv.name},'Paid to '+tv.name+'’s account before');}return;}
     if(!x.nature){const ot=bankOwnTransferFor(sid,x);if(ot){out[x.id]={conf:ot.pair?'high':'mid',label:'Transfer — own account ('+ot.who+')'+(ot.pair?' ⇄ '+ot.pair.name:''),why:'The narration names your own company / account'+(ot.pair?'; the matching '+(cr?'debit':'credit')+' is in '+ot.pair.name+' on '+ot.pair.date+' and is mapped too':''),apply:{type:'patch',patch:{nature:'Transfer'},pair:ot.pair}};return;}}
     if(controlOn('fdLines',sid)&&!x.nature){if(cr&&/\b(int|interest)\b.*\b(fd|f\.d|fixed dep|term dep)|\b(fd|term dep(osit)?)\b.*\b(int|interest)\b/.test(lo)){P('mid','Interest (FD)',{nature:'Interest'},'Interest on a fixed deposit');return;}
@@ -256,10 +256,10 @@ function bankSuggestionsFor(sid,list,rows){
     if(cr&&setOk(x)&&/card|pos|settl|mid[- ]?\d|cms/.test(lo)&&!/upi/.test(lo)){const bd=cradleeDateByAmount(sid,x,'card',{totals:cTot,claimed});if(bd){claimed['card|'+bd.dmy]=1;P('mid','Card Settlement · '+bd.dmy,{nature:'Card Settlement',cradleeDate:bd.dmy},'Card sales of '+bd.dmy+' were '+m(bd.tot)+' — this credit is that less '+(bd.fee*100).toFixed(2)+'% charges');return;}}
     if(!cr&&lpBy[x.id]){const p=lpBy[x.id];const how=p.how||'exact';
       out[x.id]={conf:how==='partial'?'mid':'high',label:'Vendor Payment → '+p.vendor.name+' · '+p.allocations.map(a=>a.invoiceNo+(a.tds?' + TDS '+m(a.tds):'')).join(', ')+(how==='partial'?' (part)':''),
-        why:how==='exact'?'Unpaid bill of '+p.vendor.name+' with exactly this amount':how==='billno'?'Bill number '+p.allocations[0].invoiceNo+' is in the narration':how==='billno+tds'?'Bill number in the narration; the difference is the vendor’s TDS':how==='tds'?'Bill balance less the vendor’s TDS rate equals this payment':'Bill number in the narration — part payment',apply:{type:'link',plan:p}};return;}
+        why:how==='exact'?'Unpaid invoice of '+p.vendor.name+' with exactly this amount':how==='billno'?'Invoice number '+p.allocations[0].invoiceNo+' is in the narration':how==='billno+tds'?'Invoice number in the narration; the difference is the vendor’s TDS':how==='tds'?'Invoice balance less the vendor’s TDS rate equals this payment':'Invoice number in the narration — part payment',apply:{type:'link',plan:p}};return;}
     if(!cr&&ppBy[x.id]){const p=ppBy[x.id];out[x.id]={conf:'high',label:p.what+' → '+p.emp.name+' ('+RPT_MONTHS[p.month].slice(0,3)+')',why:'Employee named in the narration; amount equals what is due',apply:{type:'pay',plan:p}};return;}
     if(!cr&&comboBy[x.id]){const p=comboBy[x.id];out[x.id]={conf:'mid',label:'Vendor Payment → '+p.vendor.name+' · '+p.allocations.map(a=>a.invoiceNo+(p.how==='pair'?' (part '+m(a.amount)+')':'')).join(' + '),
-      why:p.how==='combo'?'Together these '+p.allocations.length+' unpaid bills of '+p.vendor.name+' equal this payment':'With the '+m(p.partner.debit)+' payment of '+p.partner.date+', this clears bill '+p.allocations[0].invoiceNo,apply:{type:'link',plan:p}};return;}
+      why:p.how==='combo'?'Together these '+p.allocations.length+' unpaid invoices of '+p.vendor.name+' equal this payment':'With the '+m(p.partner.debit)+' payment of '+p.partner.date+', this clears invoice '+p.allocations[0].invoiceNo,apply:{type:'link',plan:p}};return;}
     const ln=typeof bankLearnedNatureFor==='function'?bankLearnedNatureFor(learned,{description:d,credit:x.credit}):null;
     if(ln&&!(/^(Card|UPI) Settlement$/.test(ln)&&!setOk(x))&&(cr?BANK_CREDIT_NATURES.has(ln):!/Settlement$|^Collection$|^Interest$/.test(ln))){const p={nature:ln};if(ln==='Card Settlement'||ln==='UPI Settlement')p.cradleeDate=setdt||prev;
       P('mid',ln+(p.cradleeDate?' · '+p.cradleeDate:''),p,'Lines with this narration were mapped as '+ln+' before');return;}
@@ -381,17 +381,17 @@ function UnmappedLinesPopup({sid,getList,getRows,title,intro,onClose,onNavTab,on
   const startLink=x=>{closePanels();const v=vendorOfLine(x);if(!v){setLinkErr('');setLinkFor({x,v:null});return;}
     const bills=openBillsOf(v);const a={};allocateOldestFirst(bills.map(b=>({id:b.id,balance:billBal(b)})),x.debit).forEach(r=>{if(r.alloc>0)a[r.id]=String(r.alloc);});
     setAlloc(a);setLinkErr('');setNb(bills.length?null:{invoiceNo:'',invoiceDate:toISO(x.date)||'',amount:String(x.debit),category:v.cat||defaultVendorCategoryFor(sid),gstRate:'0'});setLinkFor({x,v});};
-  const doLink=()=>{const {x,v}=linkFor;if(!bankConflictOk(sid,x)||!dupOk(x)||!mapApprovalOk(sid,x,'Link bills of '+v.name))return;const row=rowNow(x.id)||{id:x.id,debit:x.debit,transactionDate:x.date};
+  const doLink=()=>{const {x,v}=linkFor;if(!bankConflictOk(sid,x)||!dupOk(x)||!mapApprovalOk(sid,x,'Link invoices of '+v.name))return;const row=rowNow(x.id)||{id:x.id,debit:x.debit,transactionDate:x.date};
     const err=linkBankLineToBills(sid,row,v,Object.keys(alloc).map(id=>({id,amount:Number(alloc[id])||0})),onMap);if(err){setLinkErr(err);return;}
-    journalBankMapping(sid,row,'Linked to bills of '+v.name);closePanels();say('Linked to bills of '+v.name+'.');refresh(true);};
+    journalBankMapping(sid,row,'Linked to invoices of '+v.name);closePanels();say('Linked to invoices of '+v.name+'.');refresh(true);};
   const createAndLink=()=>{const {x,v}=linkFor;const amt=Number(nb.amount)||0;const others=Object.values(alloc).reduce((t,a)=>t+(Number(a)||0),0);
-    if(others+amt>x.debit+1){setLinkErr('Existing bills '+m(others)+' + new bill '+m(amt)+' is more than the bank debit '+m(x.debit)+'.');return;}
-    if(!bankConflictOk(sid,x)||!dupOk(x)||!mapApprovalOk(sid,x,'New bill and link'))return;
+    if(others+amt>x.debit+1){setLinkErr('Existing invoices '+m(others)+' + new invoice '+m(amt)+' is more than the bank debit '+m(x.debit)+'.');return;}
+    if(!bankConflictOk(sid,x)||!dupOk(x)||!mapApprovalOk(sid,x,'New invoice and link'))return;
     const row=rowNow(x.id)||{id:x.id,debit:x.debit,transactionDate:x.date};
     const res=createBillForBankLine(sid,v,row,nb);if(res.error){setLinkErr(res.error);return;}
     const err=linkBankLineToBills(sid,row,v,[...Object.keys(alloc).map(id=>({id,amount:Number(alloc[id])||0})),{id:res.inv.id,amount:amt}],onMap);
-    if(err){setLinkErr('Bill '+res.inv.invoiceNo+' was added, but not linked: '+err);refresh(true);return;}
-    journalBankMapping(sid,row,'New bill '+res.inv.invoiceNo+' and linked',{createdInvoices:[res.inv.id]});closePanels();say('Bill '+res.inv.invoiceNo+' added and linked.');refresh(true);};
+    if(err){setLinkErr('Invoice '+res.inv.invoiceNo+' was added, but not linked: '+err);refresh(true);return;}
+    journalBankMapping(sid,row,'New invoice '+res.inv.invoiceNo+' and linked',{createdInvoices:[res.inv.id]});closePanels();say('Invoice '+res.inv.invoiceNo+' added and linked.');refresh(true);};
   const empLinesFor=(x,year,month)=>{
     const emps=(getEmployeesForMonth(year,month,sid)||[]).filter(e=>e&&e.status!=='Inactive');const hit=findEmployeeSmart(x.description,emps);const rn=getRows?getRows():bankRowsFor(sid);
     const lines=emps.map(e=>{const di={};DAILY_INCENTIVE_CATEGORIES_ALL.forEach(c=>{const os=Math.max(0,employeeDailyIncentiveCategoryOutstandingFor(sid,e.id,year,month,c)-dailyIncentiveSettledOnBank(sid,e.id,year,month,c,x.id,rn));if(os>0.5)di[c]={os:Math.round(os*100)/100,sel:false,amt:''};});
@@ -463,7 +463,7 @@ function UnmappedLinesPopup({sid,getList,getRows,title,intro,onClose,onNavTab,on
   const runPlans=(items,fn,label)=>{const rn=getRows?getRows():bankRowsFor(sid);let ok=0;const fails=[];
     items.forEach(p=>{if(mapApprovalNeeded(sid,p.x)){fails.push((p.x.date||'')+': needs approval');return;}const row=rn.find(r=>r.id===p.x.id)||{id:p.x.id,debit:p.x.debit,transactionDate:p.x.date};const err=fn(p,row);if(err)fails.push((p.x.date||'')+': '+err);else ok++;});
     setTicked(new Set());say(ok+' '+label+(fails.length?' · not done: '+fails.join('; '):'')+'.',fails.length?'warn':'ok');};
-  const runPlan=()=>{runPlans(linkPlan.filter(p=>p.allocations),(p,row)=>{const err=linkBankLineToBills(sid,row,p.vendor,p.allocations.map(a=>({id:a.id,amount:a.amount})),onMap);if(!err)journalBankMapping(sid,row,'Linked to '+p.allocations.map(a=>a.invoiceNo).join(', '));return err;},'payment(s) linked to bills');setLinkPlan(null);refresh(true);};
+  const runPlan=()=>{runPlans(linkPlan.filter(p=>p.allocations),(p,row)=>{const err=linkBankLineToBills(sid,row,p.vendor,p.allocations.map(a=>({id:a.id,amount:a.amount})),onMap);if(!err)journalBankMapping(sid,row,'Linked to '+p.allocations.map(a=>a.invoiceNo).join(', '));return err;},'payment(s) linked to invoices');setLinkPlan(null);refresh(true);};
   const runPayPlan=()=>{runPlans(payPlan.filter(p=>p.what),(p,row)=>{const err=settleBankLineToEmployees(sid,row,p.year,p.month,[{employeeId:p.emp.id,employeeName:p.emp.name,salaryAmt:p.salaryAmt,incentiveAmt:p.incentiveAmt,dailyIncentiveByCat:p.dailyIncentiveByCat}],onMap);if(!err)journalBankMapping(sid,row,p.what+': '+p.emp.name);return err;},'payment(s) settled to employees');setPayPlan(null);refresh();};
   const runAdvPlan=()=>{runPlans(advPlan.filter(p=>p.line&&(!p.over||advOver)),(p,row)=>{const snap=JSON.parse(JSON.stringify(loadAdvances(sid)||[]));const err=recordBankLineAdvances(sid,row,[p.line],onMap,{limitReviewed:true});if(!err)journalBankMapping(sid,row,'Advance: '+p.emp.name,{advBefore:snap});return err;},'advance(s) recorded');setAdvPlan(null);refresh();};
 
@@ -476,7 +476,7 @@ function UnmappedLinesPopup({sid,getList,getRows,title,intro,onClose,onNavTab,on
   const sendTally=async()=>{
     if(!notInTally.length){say('Every line mapped here is already in Tally.');return;}
     const map2=loadTallyLedgerMap(sid);if(!map2.bankLedger){say('Enter the Bank ledger name on Tally Export first (Ledgers tab).','warn');return;}
-    if(!window.confirm('Send '+notInTally.length+' mapped bank line'+(notInTally.length===1?'':'s')+' (and the bills linked to them) to Tally now?\n\nTally and the SalonOS Tally Connector must be running on this computer. Missing ledgers are created first.'))return;
+    if(!window.confirm('Send '+notInTally.length+' mapped bank line'+(notInTally.length===1?'':'s')+' (and the invoices linked to them) to Tally now?\n\nTally and the SalonOS Tally Connector must be running on this computer. Missing ledgers are created first.'))return;
     setTallyBusy(true);
     try{const res=await sendBankLinesToTally(sid,notInTally.map(e=>e.rowId));
       say('Tally: '+res.sent+' voucher'+(res.sent===1?'':'s')+' sent'+(res.ledgersCreated?', '+res.ledgersCreated+' ledger(s) created':'')+(res.failed.length?' · '+res.failed.length+' rejected — see Tally Export → History':'')+'.',res.failed.length?'warn':'ok');}
@@ -494,7 +494,7 @@ function UnmappedLinesPopup({sid,getList,getRows,title,intro,onClose,onNavTab,on
     'mapped from',h('input',{type:'date',className:'form-control',style:{width:140,padding:'3px 6px',fontSize:12},value:jFrom,onChange:e=>setJFrom(e.target.value)}),
     'to',h('input',{type:'date',className:'form-control',style:{width:140,padding:'3px 6px',fontSize:12},value:jTo,onChange:e=>setJTo(e.target.value)}),
     h('button',{className:'btn btn-ghost btn-sm',style:{color:'var(--red)'},disabled:!jSel.length,onClick:undoRange},'↶ Undo '+jSel.length+(jSel.length===1?' mapping':' mappings')));
-  const undoAll=()=>{if(!window.confirm('Undo all '+J.length+' mapping'+(J.length===1?'':'s')+'? Bill payments, salary “Paid” and advances made by them are reversed too.'))return;let n=0,kept=0;J.forEach(e=>{if(!bankLockOk(sid,rowNow(e.rowId),'undo mappings')){kept++;return;}undoBankMapping(sid,e,rowNow(e.rowId),onMap);n++;});say(n+' mapping(s) undone'+(kept?' · '+kept+' kept (month Final, locked)':'')+'.',kept?'warn':'ok');refresh(true);};
+  const undoAll=()=>{if(!window.confirm('Undo all '+J.length+' mapping'+(J.length===1?'':'s')+'? Invoice payments, salary “Paid” and advances made by them are reversed too.'))return;let n=0,kept=0;J.forEach(e=>{if(!bankLockOk(sid,rowNow(e.rowId),'undo mappings')){kept++;return;}undoBankMapping(sid,e,rowNow(e.rowId),onMap);n++;});say(n+' mapping(s) undone'+(kept?' · '+kept+' kept (month Final, locked)':'')+'.',kept?'warn':'ok');refresh(true);};
 
   // ── keyboard ──
   const curX=shown[Math.min(cur,shown.length-1)];
@@ -537,7 +537,7 @@ function UnmappedLinesPopup({sid,getList,getRows,title,intro,onClose,onNavTab,on
       h('button',{className:'btn btn-primary btn-sm',style:{padding:'2px 9px',fontSize:11},title:'Accept (Enter)',onClick:()=>accept(x,s)},'✓ Accept'));};
   const actionBtns=x=>x.side!=='Debit'?h('div',{style:{display:'flex',gap:4}},h('button',{className:'btn btn-ghost btn-sm',style:{padding:'2px 7px',fontSize:11},title:'Split across natures',onClick:()=>startSplit(x)},'✂ Split')):h('div',{style:{display:'flex',gap:4,flexWrap:'wrap'}},
     h('button',{className:'btn btn-ghost btn-sm',style:{padding:'2px 7px',fontSize:11},title:'Split across natures',onClick:()=>startSplit(x)},'✂ Split'),
-    (!x.nature||x.nature==='Vendor Payment')&&h('button',{className:'btn btn-ghost btn-sm',style:{padding:'2px 7px',fontSize:11},title:'Link bill (L)',onClick:()=>startLink(x)},'🔗 Bill'),
+    (!x.nature||x.nature==='Vendor Payment')&&h('button',{className:'btn btn-ghost btn-sm',style:{padding:'2px 7px',fontSize:11},title:'Link invoice (L)',onClick:()=>startLink(x)},'🔗 Invoice'),
     (!x.nature||['Salary','Incentive','Daily Incentive'].includes(x.nature))&&h('button',{className:'btn btn-ghost btn-sm',style:{padding:'2px 7px',fontSize:11},title:'Pay employees (P)',onClick:()=>startPay(x)},'👤 Pay'),
     (!x.nature||x.nature==='Advance Salary')&&h('button',{className:'btn btn-ghost btn-sm',style:{padding:'2px 7px',fontSize:11},title:'Advance (A)',onClick:()=>startAdv(x)},'💵 Adv'));
   const mapCtl=x=>h('div',{style:{display:'flex',flexDirection:'column',gap:4}},
@@ -585,14 +585,14 @@ function UnmappedLinesPopup({sid,getList,getRows,title,intro,onClose,onNavTab,on
   const fd=v=>toISO(v)?dmyOf(toISO(v)):(v||'');
   const billPreview=b=>{const att=b.attachment&&typeof b.attachment==='object'?b.attachment:null;const img=att&&/^data:image\//.test(att.dataUrl||'');const gst=(Number(b.cgst)||0)+(Number(b.sgst)||0)+(Number(b.igst)||0);
     return h('div',{style:{marginTop:8,padding:10,border:'1px solid var(--border2)',borderRadius:8,background:'var(--bg3)',fontSize:12}},
-      h('div',{style:{display:'flex',justifyContent:'space-between',gap:8,alignItems:'center'}},h('b',null,'👁 Bill '+(b.invoiceNo||'—')+(b.docNature?' · '+b.docNature:'')),h('button',{className:'btn btn-ghost btn-sm',style:{padding:'0 6px'},onClick:()=>setPv(null)},'✕')),
+      h('div',{style:{display:'flex',justifyContent:'space-between',gap:8,alignItems:'center'}},h('b',null,'👁 Invoice '+(b.invoiceNo||'—')+(b.docNature?' · '+b.docNature:'')),h('button',{className:'btn btn-ghost btn-sm',style:{padding:'0 6px'},onClick:()=>setPv(null)},'✕')),
       h('div',{style:{display:'grid',gridTemplateColumns:'auto 1fr',gap:'2px 12px',marginTop:4}},
         ...[['Bill date',fd(b.invoiceDate)],['Due date',fd(b.dueDate)],['Category',b.category],['Amount',m(b.amount)],['Taxable',m(b.taxable)],['GST',m(gst)],['Paid so far',m((Number(b.amount)||0)-billBal(b))],['Balance',m(billBal(b))],['Note',b.desc]].filter(([,v])=>v)
           .flatMap(([k,v])=>[h('span',{key:k+'k',style:{color:'var(--text3)'}},k),h('span',{key:k+'v'},v)])),
       (b.payments||[]).length>0&&h('div',{style:{marginTop:6,color:'var(--text3)'}},'Payments: '+b.payments.map(q=>fd(q.paidDate)+' '+m(q.paidAmount)+(q.mode?' ('+q.mode+')':'')).join(' · ')),
-      att&&att.dataUrl?(img?h('img',{src:att.dataUrl,alt:'Bill attachment',title:'Click to download',style:{display:'block',marginTop:8,maxWidth:'100%',maxHeight:240,borderRadius:6,border:'1px solid var(--border)',cursor:'zoom-in'},onClick:()=>downloadAttachment(att,b.invoiceNo||'bill')})
+      att&&att.dataUrl?(img?h('img',{src:att.dataUrl,alt:'Invoice attachment',title:'Click to download',style:{display:'block',marginTop:8,maxWidth:'100%',maxHeight:240,borderRadius:6,border:'1px solid var(--border)',cursor:'zoom-in'},onClick:()=>downloadAttachment(att,b.invoiceNo||'bill')})
         :h('button',{className:'btn btn-ghost btn-sm',style:{marginTop:8},onClick:()=>downloadAttachment(att,b.invoiceNo||'bill')},'📎 Open attachment'+(att.name?' — '+att.name:'')))
-      :h('div',{style:{marginTop:6,color:'var(--text3)'}},'No attachment on this bill.'));};
+      :h('div',{style:{marginTop:6,color:'var(--text3)'}},'No attachment on this invoice.'));};
   // 📋 paste from Excel
   const pasteOk=pastePlan?pastePlan.filter(z=>z.status==='ok'):[];
   const runPaste=()=>{let ok=0,appr=0;
@@ -624,7 +624,7 @@ function UnmappedLinesPopup({sid,getList,getRows,title,intro,onClose,onNavTab,on
       const amt=Number(r.debit)||Number(r.credit)||0;
       return h('div',null,h('div',{style:{fontSize:15,fontWeight:700,marginBottom:2}},'🕘 History of this line'),
         h('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:6}},(r.transactionDate||'')+' · '+m(amt)+' · '+(r.description||'')),
-        h('div',{style:{fontSize:12.5,marginBottom:10}},'Now: ',h('b',null,r.nature||'not mapped'),r.vendorOverride&&r.vendorOverride!=='__none__'?' · '+r.vendorOverride:'',r.linkedInvoice?' · bills '+String(r.linkedInvoice).split(',').map(k=>k.split('|').pop()).join(', '):'',r.cradleeDate&&Number(r.credit)>0?' · Cradlee '+r.cradleeDate:'',r.mapNote?' · “'+r.mapNote+'”':''),
+        h('div',{style:{fontSize:12.5,marginBottom:10}},'Now: ',h('b',null,r.nature||'not mapped'),r.vendorOverride&&r.vendorOverride!=='__none__'?' · '+r.vendorOverride:'',r.linkedInvoice?' · invoices '+String(r.linkedInvoice).split(',').map(k=>k.split('|').pop()).join(', '):'',r.cradleeDate&&Number(r.credit)>0?' · Cradlee '+r.cradleeDate:'',r.mapNote?' · “'+r.mapNote+'”':''),
         !ev.length?h('div',{style:{fontSize:12,color:'var(--text3)'}},'No changes recorded for this line yet (mapping done before the journal existed, or on import).')
         :h('div',null,ev.map((e2,i)=>h('div',{key:i,style:{display:'flex',gap:8,padding:'6px 0',borderTop:i?'1px solid var(--border)':'none',fontSize:12}},
           h('span',{style:{color:'var(--text3)',whiteSpace:'nowrap',minWidth:96}},e2.t?new Date(e2.t).toLocaleString('en-GB',DMY_DT):'—'),
@@ -647,21 +647,21 @@ function UnmappedLinesPopup({sid,getList,getRows,title,intro,onClose,onNavTab,on
         h('div',{style:{display:'flex',gap:8,marginTop:10}},h('button',{className:'btn btn-primary btn-sm',onClick:saveSplit},'Save split')));}
     if(linkFor){const lp=linkFor,x=lp.x;const bills=lp.v?openBillsOf(lp.v):[];const tot=Object.values(alloc).reduce((t,v)=>t+(Number(v)||0),0);
       return h('div',null,
-        h('div',{style:{fontSize:15,fontWeight:700,marginBottom:2}},'🔗 Link vendor bill'),
+        h('div',{style:{fontSize:15,fontWeight:700,marginBottom:2}},'🔗 Link vendor invoice'),
         h('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:10}},x.date+' · '+m(x.debit)+' · '+x.description),
-        !lp.v?h('div',{style:{fontSize:12.5}},'Choose the vendor first: set Nature to Vendor Payment and pick the vendor on the line, then 🔗 Bill again.')
+        !lp.v?h('div',{style:{fontSize:12.5}},'Choose the vendor first: set Nature to Vendor Payment and pick the vendor on the line, then 🔗 Invoice again.')
         :h(React.Fragment,null,
           h('div',{style:{fontSize:12.5,fontWeight:600,marginBottom:6}},lp.v.name+' — allocated '+(m(tot)||'₹0')+(Math.abs(tot-x.debit)>0.5?' · left '+m(Math.max(0,x.debit-tot)):' ✓')),
-          !bills.length?h('div',{style:{fontSize:12,color:'var(--text3)'}},'No unpaid bills for this vendor — enter the bill below.')
+          !bills.length?h('div',{style:{fontSize:12,color:'var(--text3)'}},'No unpaid invoices for this vendor — enter the invoice below.')
           :h('table',{style:{width:'100%',fontSize:12}},h('thead',null,h('tr',null,['','Bill','Date','Balance','Pay'].map((t,i)=>h('th',{key:i,style:{textAlign:i>=3?'right':'left',fontSize:10.5,color:'var(--text3)'}},t)))),
             h('tbody',null,bills.map(b=>{const on=alloc[b.id]!=null;return h('tr',{key:b.id,onMouseEnter:()=>setPv(b.id),style:{background:pv===b.id?'rgba(47,95,224,0.06)':undefined}},
               h('td',null,h('input',{type:'checkbox',checked:on,onChange:e=>setAlloc(a=>{const n={...a};if(e.target.checked){const used=Object.values(n).reduce((t,v)=>t+(Number(v)||0),0);n[b.id]=String(Math.max(0,Math.min(billBal(b),Math.round((x.debit-used)*100)/100)));}else delete n[b.id];return n;})})),
-              h('td',null,h('span',{title:'Hover or tap to preview the bill',style:{cursor:'pointer',borderBottom:'1px dotted var(--text3)'},onClick:()=>setPv(pv===b.id?null:b.id)},b.invoiceNo||'—'),(b.payments||[]).length>0&&h('div',{style:{fontSize:10.5,color:'var(--text3)'}},'paid '+m((Number(b.amount)||0)-billBal(b))+' of '+m(b.amount)+' · '+(b.payments||[]).length+' payment'+((b.payments||[]).length===1?'':'s'))),
+              h('td',null,h('span',{title:'Hover or tap to preview the invoice',style:{cursor:'pointer',borderBottom:'1px dotted var(--text3)'},onClick:()=>setPv(pv===b.id?null:b.id)},b.invoiceNo||'—'),(b.payments||[]).length>0&&h('div',{style:{fontSize:10.5,color:'var(--text3)'}},'paid '+m((Number(b.amount)||0)-billBal(b))+' of '+m(b.amount)+' · '+(b.payments||[]).length+' payment'+((b.payments||[]).length===1?'':'s'))),
               h('td',null,toISO(b.invoiceDate)?dmyOf(toISO(b.invoiceDate)):(b.invoiceDate||'—')),h('td',{style:C.amt},m(billBal(b))),
               h('td',{style:{textAlign:'right'}},h('input',{type:'number',className:'form-control',disabled:!on,value:on?alloc[b.id]:'',onChange:e=>setAlloc(a=>({...a,[b.id]:e.target.value})),style:{width:96,padding:'3px 6px',fontSize:12,textAlign:'right',display:'inline-block'}})));}))),
           (()=>{const pb=bills.find(b=>b.id===pv);return pb?billPreview(pb):null;})(),
           nb&&h('div',{style:{marginTop:10,padding:10,border:'1px dashed var(--border2)',borderRadius:8}},
-            h('div',{style:{fontSize:12.5,fontWeight:600,marginBottom:6}},'New bill — added paid by this debit'),
+            h('div',{style:{fontSize:12.5,fontWeight:600,marginBottom:6}},'New invoice — added paid by this debit'),
             h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8}},
               h('label',{style:{fontSize:11,color:'var(--text3)'}},'Bill no.',h('input',{className:'form-control',style:{padding:'4px 6px',fontSize:12},value:nb.invoiceNo,onChange:e=>setNb({...nb,invoiceNo:e.target.value})})),
               h('label',{style:{fontSize:11,color:'var(--text3)'}},'Bill date',h('input',{type:'date',className:'form-control',style:{padding:'4px 6px',fontSize:12},value:nb.invoiceDate,onChange:e=>setNb({...nb,invoiceDate:e.target.value})})),
@@ -674,7 +674,7 @@ function UnmappedLinesPopup({sid,getList,getRows,title,intro,onClose,onNavTab,on
           linkErr&&h('div',{style:{color:'var(--red)',fontSize:12,marginTop:6}},linkErr),
           h('div',{style:{display:'flex',gap:8,marginTop:10,flexWrap:'wrap'}},
             bills.length>0&&!nb&&h('button',{className:'btn btn-primary btn-sm',onClick:doLink},'Link '+(m(tot)||'')),
-            !nb&&h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setNb({invoiceNo:'',invoiceDate:toISO(x.date)||'',amount:String(Math.max(0,Math.round((x.debit-tot)*100)/100)||x.debit),category:lp.v.cat||defaultVendorCategoryFor(sid),gstRate:'0'})},'+ New bill'))));}
+            !nb&&h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setNb({invoiceNo:'',invoiceDate:toISO(x.date)||'',amount:String(Math.max(0,Math.round((x.debit-tot)*100)/100)||x.debit),category:lp.v.cat||defaultVendorCategoryFor(sid),gstRate:'0'})},'+ New invoice'))));}
     if(payFor){const pp=payFor,x=pp.x;const tot=pp.lines.reduce((t,l)=>t+(l.sal?Number(l.salAmt)||0:0)+(l.inc?Number(l.incAmt)||0:0)+Object.values(l.di||{}).reduce((u,d)=>u+(d.sel?Number(d.amt)||0:0),0),0);
       const months=[0,1,2,3].map(k=>{const d=new Date(new Date().getFullYear(),new Date().getMonth()-k,1);return{y:d.getFullYear(),m:d.getMonth()};});
       const num=(v,dis,on)=>h('input',{type:'number',className:'form-control',disabled:dis,value:v,onChange:e=>on(e.target.value),style:{width:92,padding:'3px 6px',fontSize:12,textAlign:'right',display:'inline-block'}});
@@ -738,11 +738,11 @@ function UnmappedLinesPopup({sid,getList,getRows,title,intro,onClose,onNavTab,on
     h('div',{style:{fontSize:11,color:'var(--text3)'}},'An account number is offered once it is seen in two or more payments to the same vendor.'));
   const vpp=payees?vendorPaymentPattern(sid,12):[];
   const patternSection=payees&&h('div',null,h('div',{style:{fontSize:13,fontWeight:700,margin:'2px 0 6px'}},'⏱ How fast vendors are paid — last 12 months'),
-    !vpp.length?h('div',{style:{fontSize:12,color:'var(--text3)'}},'No vendor bill payments in the last 12 months.')
-    :miniTable(['Vendor','Payments','Paid ₹','Avg days after bill','Late','On time','Early (7+ days)'],vpp.map((e,i)=>h('tr',{key:e.name,style:{background:i%2?'var(--bg2)':undefined}},h('td',{style:C.td},e.name),h('td',{style:{...C.td,textAlign:'right'}},e.payments),
+    !vpp.length?h('div',{style:{fontSize:12,color:'var(--text3)'}},'No vendor invoice payments in the last 12 months.')
+    :miniTable(['Vendor','Payments','Paid ₹','Avg days after invoice','Late','On time','Early (7+ days)'],vpp.map((e,i)=>h('tr',{key:e.name,style:{background:i%2?'var(--bg2)':undefined}},h('td',{style:C.td},e.name),h('td',{style:{...C.td,textAlign:'right'}},e.payments),
       h('td',{style:{...C.td,...C.amt}},m(e.amount)),h('td',{style:{...C.td,textAlign:'right',fontWeight:600}},e.avgDays+' d'),h('td',{style:{...C.td,textAlign:'right',color:e.late?'var(--red)':'var(--text3)'}},e.late||'–'),
       h('td',{style:{...C.td,textAlign:'right'}},e.onTime||'–'),h('td',{style:{...C.td,textAlign:'right',color:e.early?'#2f5fe0':'var(--text3)'}},e.early||'–'))),1),
-    h('div',{style:{fontSize:11,color:'var(--text3)'}},'Weighted by amount. Late / on time / early use the bill’s due date; TDS deductions are left out.'));
+    h('div',{style:{fontSize:11,color:'var(--text3)'}},'Weighted by amount. Late / on time / early use the invoice’s due date; TDS deductions are left out.'));
   const pullOk=pullPlan?pullPlan.plan.filter(z=>z.status==='ok'):[];
   const pullTally=async()=>{const cfg=loadTallyConnectorCfg();const map2=loadTallyLedgerMap(sid);if(!map2.bankLedger){say('Enter the Bank ledger name on Tally Export first (Ledgers tab).','warn');return;}
     setPullBusy(true);try{const y=monthCtx.year,mo=monthCtx.month;const pad=n=>String(n).padStart(2,'0');
@@ -769,7 +769,7 @@ function UnmappedLinesPopup({sid,getList,getRows,title,intro,onClose,onNavTab,on
   const payeesPanel=payees&&h('div',null,
     h('div',{style:{fontSize:13,fontWeight:700,margin:'2px 0 6px'}},'🏢 Vendor-wise bank payments — '+monthLbl),
     !payees.vendors.length?h('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:12}},'No vendor payments this month.')
-    :miniTable(['Vendor','Lines','Bills linked','Paid ₹'],[...payees.vendors.map((v,i)=>h('tr',{key:v.name,style:{background:i%2?'var(--bg2)':undefined}},h('td',{style:C.td},v.name),h('td',{style:{...C.td,textAlign:'right'}},v.lines),h('td',{style:{...C.td,fontSize:11.5,color:'var(--text3)',textAlign:'right'}},v.bills.join(', ')||'—'),h('td',{style:{...C.td,...C.amt}},m(v.amount)))),
+    :miniTable(['Vendor','Lines','Invoices linked','Paid ₹'],[...payees.vendors.map((v,i)=>h('tr',{key:v.name,style:{background:i%2?'var(--bg2)':undefined}},h('td',{style:C.td},v.name),h('td',{style:{...C.td,textAlign:'right'}},v.lines),h('td',{style:{...C.td,fontSize:11.5,color:'var(--text3)',textAlign:'right'}},v.bills.join(', ')||'—'),h('td',{style:{...C.td,...C.amt}},m(v.amount)))),
       h('tr',{key:'t'},h('td',{style:{...C.td,fontWeight:700}},'Total'),h('td',{style:{...C.td,textAlign:'right',fontWeight:700}},payees.vendors.reduce((t,v)=>t+v.lines,0)),h('td',{style:C.td}),h('td',{style:{...C.td,...C.amt}},m(payees.vendors.reduce((t,v)=>t+v.amount,0))))],1),
     h('div',{style:{fontSize:13,fontWeight:700,margin:'2px 0 6px'}},'👥 Employee-wise bank payments — '+monthLbl),
     !payees.employees.length?h('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:12}},'No salary, incentive or advance paid from the bank this month.')
@@ -783,7 +783,7 @@ function UnmappedLinesPopup({sid,getList,getRows,title,intro,onClose,onNavTab,on
     patternSection,offersSection);
   const mapText=r=>{const t=[];const sp=bankRowSplits(r);if(sp)t.push('Split: '+sp.map(z=>z.nature+' '+m(z.amount)).join(' + '));else if(r.nature)t.push(r.nature);
     const v=bankLineVendorName(r,allVendors);if(v&&(r.nature==='Vendor Payment'||r.linkedInvoice))t.push(v);
-    if(r.linkedInvoice)t.push('bill '+String(r.linkedInvoice).split(',').map(k=>k.split('|').pop()).filter(Boolean).join(', '));
+    if(r.linkedInvoice)t.push('invoice '+String(r.linkedInvoice).split(',').map(k=>k.split('|').pop()).filter(Boolean).join(', '));
     if(Array.isArray(r.linkedEmployeePay)&&r.linkedEmployeePay.length)t.push(r.linkedEmployeePay.map(e=>e.employeeName).join(', '));
     if(Array.isArray(r.linkedAdvance)&&r.linkedAdvance.length)t.push('advance — '+r.linkedAdvance.map(e=>e.employeeName).join(', '));
     if(Number(r.credit)>0&&r.cradleeDate)t.push('Cradlee '+r.cradleeDate);if(r.mapNote)t.push('“'+r.mapNote+'”');return t.join(' · ');};
@@ -1064,12 +1064,12 @@ function UnmappedLinesPopup({sid,getList,getRows,title,intro,onClose,onNavTab,on
             (bulk.nature==='Card Settlement'||bulk.nature==='UPI Settlement')&&bulk.dateMode==='pick'&&h('input',{type:'date',className:'form-control',style:{width:140,padding:'4px 6px',fontSize:12},value:bulk.date,onChange:e=>setBulk({...bulk,date:e.target.value})}),
             h('button',{className:'btn btn-primary btn-sm',onClick:applyBulk},'Apply'),
             tickedDr.length>0&&h('span',{style:{width:1,height:20,background:'var(--border2)',margin:'0 4px'}}),
-            tickedDr.length>0&&h('button',{className:'btn btn-ghost btn-sm',onClick:()=>makePlan(splitOld)},'🔗 Link bills ('+tickedDr.length+')'),
+            tickedDr.length>0&&h('button',{className:'btn btn-ghost btn-sm',onClick:()=>makePlan(splitOld)},'🔗 Link invoices ('+tickedDr.length+')'),
             tickedDr.length>0&&h('button',{className:'btn btn-ghost btn-sm',onClick:()=>makePayPlan(payYM)},'👤 Pay ('+tickedDr.length+')'),
             tickedDr.length>0&&h('button',{className:'btn btn-ghost btn-sm',onClick:()=>makeAdvPlan(advDeduct)},'💵 Advances ('+tickedDr.length+')'),
             h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setTicked(new Set())},'Clear')),
-          linkPlan&&(()=>{const go=linkPlan.filter(p=>p.allocations);return planBox('Link bills — '+go.length+' ready'+(linkPlan.length-go.length?', '+(linkPlan.length-go.length)+' skipped':''),
-            h('label',{style:{fontSize:12,display:'flex',gap:6,alignItems:'center'}},h('input',{type:'checkbox',checked:splitOld,onChange:e=>{setSplitOld(e.target.checked);makePlan(e.target.checked);}}),'Split across oldest bills when no single bill matches'),
+          linkPlan&&(()=>{const go=linkPlan.filter(p=>p.allocations);return planBox('Link invoices — '+go.length+' ready'+(linkPlan.length-go.length?', '+(linkPlan.length-go.length)+' skipped':''),
+            h('label',{style:{fontSize:12,display:'flex',gap:6,alignItems:'center'}},h('input',{type:'checkbox',checked:splitOld,onChange:e=>{setSplitOld(e.target.checked);makePlan(e.target.checked);}}),'Split across oldest invoices when no single invoice matches'),
             ['Date','Payment','Vendor','Linked to'],linkPlan.map(p=>h('tr',{key:p.x.id},h('td',null,p.x.date),h('td',{style:C.amt},m(p.x.debit)),h('td',null,p.vendor?p.vendor.name:'—'),planCell(!!p.allocations,p.allocations?p.allocations.map(a=>a.invoiceNo+' '+m(a.amount)).join(' + '):p.reason))),
             go.length>0&&h('button',{className:'btn btn-primary btn-sm',onClick:runPlan},'Link '+go.length),()=>setLinkPlan(null));})(),
           payPlan&&(()=>{const go=payPlan.filter(p=>p.what);const months=[0,1,2,3].map(k=>{const d=new Date(new Date().getFullYear(),new Date().getMonth()-k,1);return d.getFullYear()+'-'+d.getMonth();});

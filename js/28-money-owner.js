@@ -41,7 +41,7 @@ function PayablesAgeingPanel({salon}){
   const th=(t,i)=>h('th',{key:i,style:i?{textAlign:'right'}:null},t);const td=(v,st)=>h('td',{style:{textAlign:'right',...(st||{})}},v);
   return h('div',null,
     h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'flex-end',gap:10,flexWrap:'wrap',marginBottom:12}},
-      h('div',null,h('div',{style:{fontWeight:700,fontSize:15}},'Payables ageing'),h('div',{style:{fontSize:12,color:'var(--text3)'}},'Unpaid vendor bills by age from the invoice date, overdue by due date, and what falls due in the next 7 days.')),
+      h('div',null,h('div',{style:{fontWeight:700,fontSize:15}},'Payables ageing'),h('div',{style:{fontSize:12,color:'var(--text3)'}},'Unpaid vendor invoices by age from the invoice date, overdue by due date, and what falls due in the next 7 days.')),
       h('div',{style:{display:'flex',gap:8,alignItems:'flex-end'}},h('div',{className:'form-group',style:{marginBottom:0}},h('label',null,'As on'),h('input',{type:'date',className:'form-control',value:asOn,onChange:e=>setAsOn(e.target.value||moIso(new Date()))})),
         h('button',{className:'btn btn-ghost btn-sm',onClick:exp},'⬇ Excel'))),
     h('div',{className:'grid4',style:{marginBottom:12}},card('Total payable',A.total,'blue'),card('Overdue',A.overdue,'red'),card('Over 60 days',A.tot[2]+A.tot[3],'amber'),card('Due in next 7 days',A.payWeek.filter(x=>x.due>=A.asOn).reduce((s,x)=>s+x.bal,0),'teal')),
@@ -84,7 +84,7 @@ function BankRecoBoard({accessibleSalons,onOpenOutletTab}){
   const lastMonthEnd=moIso(new Date(new Date().getFullYear(),new Date().getMonth(),0));
   return h('div',null,
     h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:8,marginBottom:12}},
-      h('div',null,h('div',{className:'page-title'},'Bank reconciliation status'),h('div',{className:'page-sub'},'Bank lines explained (linked to a bill or given a Nature) for the month, lines still open after 7 days, and how recent the last statement is')),
+      h('div',null,h('div',{className:'page-title'},'Bank reconciliation status'),h('div',{className:'page-sub'},'Bank lines explained (linked to an invoice or given a Nature) for the month, lines still open after 7 days, and how recent the last statement is')),
       afMonthPicker(cal,setCal)),
     h('div',{className:'card',style:{padding:0}},h('div',{className:'table-wrap'},h('table',null,
       h('thead',null,h('tr',null,['Outlet','Bank lines','Explained','% done','Open this month','Open over 7 days (any month)','Last statement date',''].map((t,i)=>h('th',{key:i,style:i&&i<7?{textAlign:'right'}:null},t)))),
@@ -173,7 +173,7 @@ function BankMappingAgeingBoard({accessibleSalons,onOpenOutletTab,cal}){
           h('tr',{style:{fontWeight:700}},h('td',null,'Money out'),cf.tout.map((v,i)=>h('td',{key:i,style:{textAlign:'right'}},money(v)))),
           h('tr',{style:{fontWeight:700}},h('td',null,'Net'),cf.net.map((v,i)=>h('td',{key:i,style:{textAlign:'right',color:v>=0?'var(--green)':'var(--red)'}},money(v)))))))),
     h('div',{className:'page-title',style:{fontSize:18,marginTop:18}},'Bank balance forecast — next 30 days'),
-    h('div',{className:'page-sub',style:{marginBottom:8}},'From the last closing balance in the statement: average daily settlements in, regular payments (rent, salary, EMIs …) and unpaid bills by due date out. A guide, not a promise.'),
+    h('div',{className:'page-sub',style:{marginBottom:8}},'From the last closing balance in the statement: average daily settlements in, regular payments (rent, salary, EMIs …) and unpaid invoices by due date out. A guide, not a promise.'),
     h('div',{className:'card',style:{padding:0}},h('div',{className:'table-wrap'},h('table',null,
       h('thead',null,h('tr',null,['Outlet','Balance (as of)','In per day','Payments due','Lowest point','30 days on',''].map((t,i)=>h('th',{key:i,style:i&&i<6?{textAlign:'right'}:null},t)))),
       h('tbody',null,fc.map(({s,f,warn})=>h('tr',{key:s.id},h('td',{style:{fontWeight:600}},rptShort(s)),

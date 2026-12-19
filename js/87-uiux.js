@@ -65,9 +65,9 @@ function OutletChecksStrip({salon,onNavTab}){
   const od=S.due?S.due.overdue:[];const odAmt=od.reduce((t,r)=>t+r.bal,0);const miss=S.pew?S.pew.missing.filter(x=>!x.ok).length:0;
   const items=[
     S.cash!=null&&{key:'cash',tone:S.cash<0?'red':'green',label:S.cash<0?'Cash short '+uxR(S.cash)+' in 30 days':'Cash OK for 30 days',open:()=>h(CashOutlookCard,{salon,onNavTab})},
-    S.due&&{key:'due',tone:od.length?'red':'green',label:od.length?od.length+' bills overdue · '+uxL(odAmt):'No overdue bills',open:()=>h(DuePaymentsCard,{salon,onNavTab})},
+    S.due&&{key:'due',tone:od.length?'red':'green',label:od.length?od.length+' invoices overdue · '+uxL(odAmt):'No overdue invoices',open:()=>h(DuePaymentsCard,{salon,onNavTab})},
     S.cbHas&&{key:'cb',tone:S.cbNeg?'amber':'green',label:S.cbNeg?S.cbNeg+' cash book days':'Cash book OK',open:()=>h(CashBookCheck,{sid})},
-    S.noCopy>0&&{key:'copy',tone:'amber',label:S.noCopy+' bills without copy',title:'Last 3 months — attach them in bulk on Vendors → Invoices',onClick:()=>onNavTab&&onNavTab('vendors')},
+    S.noCopy>0&&{key:'copy',tone:'amber',label:S.noCopy+' invoices without copy',title:'Last 3 months — attach them in bulk on Vendors → Invoices',onClick:()=>onNavTab&&onNavTab('vendors')},
     {key:'tally',tone:S.notSent?'amber':'green',label:S.notSent?S.notSent+' not sent to '+(typeof accSoftOf==='function'?accSoftOf(sid):'Tally'):'All sent to Tally',title:'Last 3 months',onClick:()=>onNavTab&&onNavTab('tally-export')},
     {key:'tds',tone:S.tdsBad?'red':'green',label:S.tdsBad?S.tdsBad+' TDS gaps':'TDS',open:()=>h(TdsCheck,{sid})},
     S.pew&&{key:'exp',tone:miss?'amber':'green',label:miss?miss+' expenses missing ('+UX_M[S.pm.m].slice(0,3)+')':'Expenses complete',title:'Expense check for '+UX_M[S.pm.m]+' — open the P&L to see it',onClick:()=>onNavTab&&onNavTab('outlet-pnl')}];
@@ -107,7 +107,7 @@ function uxOutletMonth(s,y,m){
   const started=rev>0||[1,2,3].some(k=>{const d=new Date(y,m-k,1);return gsum(d.getFullYear(),d.getMonth())>0;});
   if(!started)return{s,name:String(s.name).split('—')[0].replace(/^Cut & Style\s+/,'').trim(),notStarted:true};
   if(!rev)issues.push({tone:'amber',t:'No sales entered',d:'No sales entered for '+UX_M[m],tab:'daily-sales'});
-  const due=uxTry(()=>duePlan(s.id),null);const od=due?due.overdue:[];if(od.length)issues.push({tone:'amber',t:od.length+' overdue bills',d:od.length+' bills overdue — '+uxR(od.reduce((t,r)=>t+r.bal,0)),tab:'vendor-checks'});
+  const due=uxTry(()=>duePlan(s.id),null);const od=due?due.overdue:[];if(od.length)issues.push({tone:'amber',t:od.length+' overdue invoices',d:od.length+' invoices overdue — '+uxR(od.reduce((t,r)=>t+r.bal,0)),tab:'vendor-checks'});
   const pew=rev?uxTry(()=>pewAnalyse(s.id,y,m),null):null;const miss=pew?pew.missing.filter(x=>!x.ok):[];if(miss.length)issues.push({tone:'amber',t:miss[0].name+' missing',d:miss.map(x=>x.name).slice(0,3).join(', ')+' not booked for '+UX_M[m],tab:'outlet-pnl'});
   return{s,name:String(s.name).split('—')[0].replace(/^Cut & Style\s+/,'').trim(),rev,emp,ebitda:P?Number(P.ebitda)||0:0,final:uxTry(()=>isPnlFinal(s.id,fy,mi),false),issues};
 }

@@ -4346,7 +4346,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
      if(tot>deb+1){faError('₹'+Math.round(tot).toLocaleString('en-IN')+' is more than this bank debit (₹'+deb.toLocaleString('en-IN')+') — reduce the amounts.');return;}
      const over=loadVendorInvoices(salonId).find(inv=>{const a=allocations.find(x=>x.id===inv.id);return a&&a.amount>invBalance(inv)+1;});
      if(over){faError('Invoice '+(over.invoiceNo||over.id)+' would get more than its balance (₹'+Math.round(invBalance(over)).toLocaleString('en-IN')+').');return;}}
-    {const blocked=loadVendorInvoices(salonId).filter(inv=>allocations.some(a=>a.id===inv.id)&&invoiceNeedsApproval(inv,salonId));if(blocked.length){faError('Not approved yet: '+blocked.map(i=>i.invoiceNo||i.id).join(', ')+' — a Super Admin has to approve '+(blocked.length===1?'this bill':'these bills')+' in Vendors before payment.');return;}}
+    {const blocked=loadVendorInvoices(salonId).filter(inv=>allocations.some(a=>a.id===inv.id)&&invoiceNeedsApproval(inv,salonId));if(blocked.length){faError('Not approved yet: '+blocked.map(i=>i.invoiceNo||i.id).join(', ')+' — a Super Admin has to approve '+(blocked.length===1?'this invoice':'these invoices')+' in Vendors before payment.');return;}}
     const linkId='bank-'+linkRow.id;
     const freshInvoices=loadVendorInvoices(salonId);
     for(const inv of freshInvoices){const alloc=allocations.find(a=>a.id===inv.id);
@@ -4376,7 +4376,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
     if(bankEditGuard(salonId,row,'unlink','')===null)return;
     noteBankBigChange(salonId,row,'Unlinked');
     if(!bankLockOk(salonId,row,'unlink a mapped line'))return;
-    if(!lineApprovalOk(row,'Unlink vendor bill'))return;
+    if(!lineApprovalOk(row,'Unlink vendor invoice'))return;
     if(!confirm('Unlink this transaction? The matching payment record on that invoice will also be removed.'))return;
     const linkId='bank-'+row.id;
     const freshInvoices=loadVendorInvoices(salonId);
@@ -4984,13 +4984,13 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
                 const openInv=vendorInvoices.filter(inv=>inv.vendorId===vendor.id&&invBalance(inv)>0);
                 if(r.vendorAdvance&&!r.linkedInvoice){
                   body=React.createElement('div',{style:{display:'flex',gap:4,alignItems:'center',flexWrap:'wrap'}},
-                    React.createElement('span',{className:'bsm-badge bsm-check',title:'Paid in advance to '+vendor.name+' on '+(r.transactionDate||'')+' — no expense until it is adjusted against the bill'},'Advance '+money(r.vendorAdvance.amount)),
-                    openInv.length?React.createElement('button',{className:'btn btn-ghost btn-sm',style:{fontSize:10.5},title:'Adjust this advance against '+vendor.name+'’s unpaid bills',onClick:()=>openLinkModal(r)},'Adjust vs '+openInv.length+' bill'+(openInv.length===1?'':'s')):React.createElement('span',{style:{fontSize:10.5,color:'var(--text3)'}},'awaiting bill'),
+                    React.createElement('span',{className:'bsm-badge bsm-check',title:'Paid in advance to '+vendor.name+' on '+(r.transactionDate||'')+' — no expense until it is adjusted against the invoice'},'Advance '+money(r.vendorAdvance.amount)),
+                    openInv.length?React.createElement('button',{className:'btn btn-ghost btn-sm',style:{fontSize:10.5},title:'Adjust this advance against '+vendor.name+'’s unpaid invoices',onClick:()=>openLinkModal(r)},'Adjust vs '+openInv.length+' invoice'+(openInv.length===1?'':'s')):React.createElement('span',{style:{fontSize:10.5,color:'var(--text3)'}},'awaiting invoice'),
                     React.createElement('button',{className:'btn btn-ghost btn-sm',style:{fontSize:10.5,padding:'2px 6px'},title:'Remove the advance mark',onClick:()=>undoVendorAdvance(r)},'✕'));
                 }else if(openInv.length){
                   const openTotal=openInv.reduce((s,inv)=>s+invBalance(inv),0);
                   body=React.createElement('div',{style:{display:'flex',gap:4,alignItems:'center'}},React.createElement('button',{className:'btn btn-ghost btn-sm',style:{fontSize:10.5},title:'View and link '+vendor.name+'\u2019s open invoices',onClick:()=>openLinkModal(r)},openInv.length+' open · '+money(openTotal)),
-                    React.createElement('button',{className:'btn btn-ghost btn-sm',style:{fontSize:10.5,padding:'3px 7px'},title:'Add a new bill for '+vendor.name+' for this payment',onClick:()=>openAddInvoiceModal(r,vendor)},'+ Invoice'));
+                    React.createElement('button',{className:'btn btn-ghost btn-sm',style:{fontSize:10.5,padding:'3px 7px'},title:'Add a new invoice for '+vendor.name+' for this payment',onClick:()=>openAddInvoiceModal(r,vendor)},'+ Invoice'));
                 }else{
                   body=React.createElement('div',{style:{display:'flex',gap:4,alignItems:'center'}},
                     React.createElement('button',{className:'btn btn-ghost btn-sm',style:{fontSize:10.5},title:'No outstanding invoice for '+vendor.name+' — add one for this payment',onClick:()=>openAddInvoiceModal(r,vendor)},'+ Add Invoice'),
@@ -5007,7 +5007,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
                 // build the employee list by hand instead of forcing a pick in the column above.
                 body=React.createElement('button',{className:'btn btn-ghost btn-sm',style:{fontSize:10.5},title:'No single employee matched — add each employee this payment covers',onClick:()=>openEmployeePayModal(r,null)},'👥 Split Between Employees');
               }else{
-                body=Number(r.debit)>0?React.createElement('button',{className:'btn btn-ghost btn-sm',style:{fontSize:10.5},title:'Not in the vendor list? Add the vendor (and its bill) for this payment',onClick:()=>openAddVendor(r)},'+ Add vendor'):React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)'}},'— Pick a vendor —');
+                body=Number(r.debit)>0?React.createElement('button',{className:'btn btn-ghost btn-sm',style:{fontSize:10.5},title:'Not in the vendor list? Add the vendor (and its invoice) for this payment',onClick:()=>openAddVendor(r)},'+ Add vendor'):React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)'}},'— Pick a vendor —');
               }
               return React.createElement('td',{'data-xr':ri,'data-xc':10,style:{minWidth:170,background:cellRange.isSelected(ri,10)?'rgba(47,95,224,0.12)':undefined}},body);
             })(),
@@ -5308,11 +5308,11 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
       React.createElement('div',{className:'modal',style:{maxWidth:500},onClick:e=>e.stopPropagation()},
         React.createElement('div',{className:'modal-title'},'No pending invoice — '+vAdvFor.vendor.name),
         React.createElement('div',{style:{fontSize:13,lineHeight:1.55,margin:'8px 0 14px'}},
-          React.createElement('div',null,'Payment of ',React.createElement('b',null,money(Number(vAdvFor.row.debit)||0)),' on '+(vAdvFor.row.transactionDate||'')+' — '+vAdvFor.vendor.name+' has no unpaid bill to link it to.'),
-          React.createElement('div',{style:{marginTop:8,color:'var(--text2)'}},'Record it as an advance? It is kept as an advance (no expense in P&L) until the bill comes — then the O/S Invoices column offers “Adjust vs bill” to link it.')),
+          React.createElement('div',null,'Payment of ',React.createElement('b',null,money(Number(vAdvFor.row.debit)||0)),' on '+(vAdvFor.row.transactionDate||'')+' — '+vAdvFor.vendor.name+' has no unpaid invoice to link it to.'),
+          React.createElement('div',{style:{marginTop:8,color:'var(--text2)'}},'Record it as an advance? It is kept as an advance (no expense in P&L) until the invoice comes — then the O/S Invoices column offers “Adjust vs invoice” to link it.')),
         React.createElement('div',{style:{display:'flex',gap:8,justifyContent:'flex-end',flexWrap:'wrap'}},
           React.createElement('button',{className:'btn btn-ghost',onClick:()=>setVAdvFor(null)},'Later'),
-          React.createElement('button',{className:'btn btn-ghost',onClick:()=>{const a=vAdvFor;setVAdvFor(null);openAddInvoiceModal(a.row,a.vendor);}},'+ Add the bill instead'),
+          React.createElement('button',{className:'btn btn-ghost',onClick:()=>{const a=vAdvFor;setVAdvFor(null);openAddInvoiceModal(a.row,a.vendor);}},'+ Add the invoice instead'),
           React.createElement('button',{className:'btn btn-primary',onClick:recordVendorAdvance},'Record as advance')))),
     linkRow&&React.createElement('div',{className:'modal-overlay',onClick:()=>setLinkRow(null)},
       React.createElement('div',{className:'modal',style:{width:560},onClick:e=>e.stopPropagation()},
@@ -5335,7 +5335,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
           const split=allocateOldestFirst(open.map(inv=>({id:inv.id,balance:invBalance(inv)})),Number(linkRow.debit)||0).filter(a=>a.alloc>0);
           setLinkSelected(new Set(split.map(a=>a.id)));setLinkAllocations(Object.fromEntries(split.map(a=>[a.id,String(a.alloc)])));
         }},'⚡ Auto-split oldest first'),
-        linkVendorId&&React.createElement('div',{style:{fontSize:11,color:'var(--text3)',marginBottom:8}},'Tick one or more invoices this payment settles — split a single debit across several bills by adjusting each amount below.'),
+        linkVendorId&&React.createElement('div',{style:{fontSize:11,color:'var(--text3)',marginBottom:8}},'Tick one or more invoices this payment settles — split a single debit across several invoices by adjusting each amount below.'),
         React.createElement('div',{style:{maxHeight:280,overflowY:'auto'}},
           !linkVendorId?null:(()=>{
             const dk=inv=>{const q=parseInvoiceDateFlexible(inv.invoiceDate);return q?q.y*10000+q.m*100+q.d:0;};
@@ -5697,7 +5697,7 @@ function ComplianceRegister({accessibleSalons,onOpenOutletTab}){
       h('label',{style:{fontSize:12,color:'var(--text3)'}},'To'),h('input',{type:'date',className:'form-control',style:{width:'auto'},value:to,onChange:e=>setTo(e.target.value)}),
       h('input',{className:'form-control',style:{width:200},placeholder:'Search outlet, category, description…',value:q,onChange:e=>setQ(e.target.value)}),
       h('button',{type:'button',className:'btn btn-ghost btn-sm',style:{marginLeft:'auto'},onClick:exportXlsx},'⬇ Export Excel')),
-    h('div',{className:'help-note',style:{marginBottom:12}},'Every payment and compliance date of your outlets in one place — PF, ESIC, PT, TDS, salary and incentive, vendor bills, licence renewals and items added on each outlet’s Due Dates sheet. Pay and mark paid on the outlet’s Due Dates sheet (Open).'),
+    h('div',{className:'help-note',style:{marginBottom:12}},'Every payment and compliance date of your outlets in one place — PF, ESIC, PT, TDS, salary and incentive, vendor invoices, licence renewals and items added on each outlet’s Due Dates sheet. Pay and mark paid on the outlet’s Due Dates sheet (Open).'),
     h('div',{className:'card'},rows.length===0
       ?h('div',{className:'empty-state'},h('div',{className:'empty-icon'},'✅'),h('div',{className:'empty-title'},status==='Overdue'?'Nothing overdue':'Nothing here'),h('div',{className:'empty-sub'},'Change the filters to see other items.'))
       :h('div',{className:'table-wrap'},h('table',null,

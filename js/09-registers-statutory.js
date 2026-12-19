@@ -470,7 +470,7 @@ function TallyExportSheet({salon,onNavTab}={}){
   const naturesUsed=Array.from(new Set(bankRows.map(r=>r.nature).filter(n=>n&&TALLY_NATURE_LEDGERS[n]))).sort();
   const ledgerRows=[
     ...vendors.map(v=>({key:'v'+v.id,kind:'Supplier',label:v.name,value:(map.vendors&&map.vendors[v.id])||'',def:v.name,group:'Sundry Creditors',set:val=>updateMap({...map,vendors:{...(map.vendors||{}),[v.id]:val}})})),
-    ...categories.map(c=>({key:'c'+c,kind:'Expense category',label:c,value:(map.categories&&map.categories[c])||'',def:c,group:tallyGroupForCategory(c),set:val=>updateMap({...map,categories:{...(map.categories||{}),[c]:val}})})),
+    ...categories.map(c=>({key:'c'+c,kind:'Expense ledger',label:c,value:(map.categories&&map.categories[c])||'',def:c,group:tallyGroupForCategory(c),set:val=>updateMap({...map,categories:{...(map.categories||{}),[c]:val}})})),
     ...naturesUsed.map(n=>({key:'n'+n,kind:'Bank transaction type',label:n,value:(map.natures&&map.natures[n])||'',def:TALLY_NATURE_LEDGERS[n][0],group:TALLY_NATURE_LEDGERS[n][1],set:val=>updateMap({...map,natures:{...(map.natures||{}),[n]:val}})})),
   ];
   const resolved=r=>(r.value||r.def);
@@ -553,7 +553,7 @@ function TallyExportSheet({salon,onNavTab}={}){
             h('td',{style:{fontWeight:600}},r.name),h('td',{style:{fontSize:12,color:'var(--text3)'}},'System'),h('td',{style:{fontSize:12.5,color:'var(--text2)'}},r.name),
             h('td',{style:{fontSize:12,color:'var(--text2)'}},r.group),
             h('td',null,t===null?h('span',{style:{color:'var(--text3)'}},'—'):t?h('span',{className:'badge badge-green'},'✓ Yes'):h('span',{className:'badge badge-amber'},'Missing')));})))),
-      h('div',{style:{fontSize:11.5,color:'var(--text3)',marginTop:8,lineHeight:1.6}},'Bank transaction types come from the Nature set on Bank Statement (Salary, UPI Settlement, TDS…). A bank line linked to a supplier bill always goes to that supplier. Lines with neither go to “'+TALLY_SUSPENSE_LEDGER+'” to reclassify in Tally.')));
+      h('div',{style:{fontSize:11.5,color:'var(--text3)',marginTop:8,lineHeight:1.6}},'Bank transaction types come from the Nature set on Bank Statement (Salary, UPI Settlement, TDS…). A bank line linked to a supplier invoice always goes to that supplier. Lines with neither go to “'+TALLY_SUSPENSE_LEDGER+'” to reclassify in Tally.')));
 
   // History
   const historyTab=h('div',{className:'card'},
@@ -988,7 +988,7 @@ function ExpenseRegisterSheet({salon}={}){
       React.createElement('input',{className:'form-control',style:{maxWidth:260},placeholder:'Search description / person…',value:search,onChange:e=>setSearch(e.target.value)})
     ),
     React.createElement('div',{className:'card',style:{padding:0,overflow:'hidden',marginBottom:20}},
-      React.createElement('div',{style:{padding:'10px 14px',fontSize:11,fontWeight:700,color:'var(--accent2)',textTransform:'uppercase',letterSpacing:'0.05em',borderBottom:'1px solid var(--border)'}},'Category-wise Summary'),
+      React.createElement('div',{style:{padding:'10px 14px',fontSize:11,fontWeight:700,color:'var(--accent2)',textTransform:'uppercase',letterSpacing:'0.05em',borderBottom:'1px solid var(--border)'}},'Ledger-wise Summary'),
       filteredSummary.length===0
         ?React.createElement('div',{style:{textAlign:'center',padding:32,color:'var(--text3)'}},rows.length===0?'No expense entries recorded yet — they\'ll show up here as soon as one is added on Daily Sales & Exp.':'Nothing matches this filter.')
         :React.createElement('div',{style:{overflowX:'auto'}},
@@ -1692,7 +1692,7 @@ function FundPositionReport({salon}={}){
           React.createElement('span',null,o.category),React.createElement('span',null,money(o.amount))
         ))
       ),
-      othersOpen&&fp.othersBreakup.length===0&&React.createElement('div',{style:{paddingLeft:28,paddingBottom:8,fontSize:11.5,color:'var(--text3)'}},'Nothing outstanding outside the categories above.'),
+      othersOpen&&fp.othersBreakup.length===0&&React.createElement('div',{style:{paddingLeft:28,paddingBottom:8,fontSize:11.5,color:'var(--text3)'}},'Nothing outstanding outside the ledgers above.'),
       row('Total Payable',fp.totalPayable,{bold:true,pad:'12px 0',color:'var(--accent)'}),
       React.createElement('div',{style:{marginTop:10,padding:'12px 14px',borderRadius:'var(--r)',background:fp.surplus>=0?'rgba(76,175,125,0.1)':'rgba(255,107,107,0.1)',border:'1px solid '+(fp.surplus>=0?'rgba(76,175,125,0.3)':'rgba(255,107,107,0.3)')}},
         row('Surplus (Deficiency) of Funds',fp.surplus,{bold:true,noBorder:true,pad:'0',neg:fp.surplus<0,color:fp.surplus>=0?'var(--green)':'var(--red)'})
@@ -1831,7 +1831,7 @@ function FixedAssetsCore({salon,onNavTab}={}){
     React.createElement('div',{className:'section-header'},
       React.createElement('div',null,
         React.createElement('div',{className:'page-title'},'Fixed Assets'),
-        React.createElement('div',{className:'page-sub'},'Auto-populated from Vendors — every invoice booked with Category "Fixed Assets" shows up here')
+        React.createElement('div',{className:'page-sub'},'Auto-populated from Vendors — every invoice booked with Ledger "Fixed Assets" shows up here')
       ),
       React.createElement('div',{style:{display:'flex',gap:8,flexWrap:'wrap'}},
         React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:doRefresh},'⟳ Refresh'),
@@ -1862,7 +1862,7 @@ function FixedAssetsCore({salon,onNavTab}={}){
           )),
           assets.length===0
             ?React.createElement('tbody',null,React.createElement('tr',null,React.createElement('td',{colSpan:COLS.length+2,style:{textAlign:'center',padding:32,color:'var(--text3)'}},
-                'No Fixed Assets recorded yet. Book an invoice under Vendors with Category "Fixed Assets" and it will appear here automatically.',
+                'No Fixed Assets recorded yet. Book an invoice under Vendors with Ledger "Fixed Assets" and it will appear here automatically.',
                 onNavTab&&React.createElement('div',{style:{marginTop:12}},React.createElement('button',{className:'btn btn-primary btn-sm',onClick:()=>onNavTab('vendors')},'Go to Vendors →'))
               )))
             :React.createElement('tbody',null,
@@ -2211,7 +2211,7 @@ function autoAmountUpdateReminders(salonId){
     const due=lastInvoiceDate?localDateToISO(lastInvoiceDate):'';
     const id='auto-amtupdate-'+it.id;
     const ov=overrides[id]||{};
-    items.push({id,auto:true,type:'Update Amount',desc:it.expenseName+' — '+it.payee+' — bill varies each cycle, confirm the latest Taxable Amount',due,amount:Number(it.amount)||0,paid:!!ov.paid,paidAmount:ov.paidAmount||'',paidDate:ov.paidDate||'',ref:ov.ref||'',bankRowId:ov.bankRowId!=null?ov.bankRowId:null,status:dueStatusFor(due,ov.paid)});
+    items.push({id,auto:true,type:'Update Amount',desc:it.expenseName+' — '+it.payee+' — invoice varies each cycle, confirm the latest Taxable Amount',due,amount:Number(it.amount)||0,paid:!!ov.paid,paidAmount:ov.paidAmount||'',paidDate:ov.paidDate||'',ref:ov.ref||'',bankRowId:ov.bankRowId!=null?ov.bankRowId:null,status:dueStatusFor(due,ov.paid)});
   });
   return items;
 }

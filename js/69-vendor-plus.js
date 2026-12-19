@@ -22,7 +22,7 @@ function vpCrossDupOk(sid,inv,list,vendors,editId){
   const hit=(list||[]).find(x=>x&&x.id!==editId&&x.docNature!=='Performa Invoice'&&String(x.vendorId)!==String(inv.vendorId)&&vpNorm(x.invoiceNo)===k&&Math.abs((Number(x.amount)||0)-(Number(inv.amount)||0))<1);
   if(!hit)return true;
   const vn=((vendors||[]).find(v=>v.id===hit.vendorId)||{}).name||hit.vendorId;
-  return window.confirm('Invoice No. '+inv.invoiceNo+' for '+vpR(inv.amount)+' is already entered under '+vn+' (dated '+(hit.invoiceDate||'')+').\n\nIs this a different bill? OK to save it anyway, Cancel to check.');
+  return window.confirm('Invoice No. '+inv.invoiceNo+' for '+vpR(inv.amount)+' is already entered under '+vn+' (dated '+(hit.invoiceDate||'')+').\n\nIs this a different invoice? OK to save it anyway, Cancel to check.');
 }
 
 // ── #8 PAN ──
@@ -59,8 +59,8 @@ function vpTdsWatch(sid,asOfIso){
     const kind=vpTdsKindOf(sid,v,mine[0].category);if(!kind)return;const K=VP_TDS_KIND[kind];
     const untaxed=mine.filter(i=>!(Number(i.tdsAmt)>0));if(!untaxed.length)return;
     const total=mine.reduce((t,i)=>t+vpBase(i),0);let why='';
-    if(K.year&&total>K.year)why='bills this year '+vpR(total)+' — above '+vpR(K.year);
-    else if(K.single&&mine.some(i=>vpBase(i)>K.single))why='a single bill above '+vpR(K.single);
+    if(K.year&&total>K.year)why='invoices this year '+vpR(total)+' — above '+vpR(K.year);
+    else if(K.single&&mine.some(i=>vpBase(i)>K.single))why='a single invoice above '+vpR(K.single);
     else if(K.month){const bym={};mine.forEach(i=>{const m=vpBookIso(i).slice(0,7);bym[m]=(bym[m]||0)+vpBase(i);});const m=Object.keys(bym).find(k=>bym[k]>K.month);if(m)why='rent of '+vpR(bym[m])+' in a month — above '+vpR(K.month);}
     if(why)out.push({vendor:v,kind,label:K.label,why,untaxed:untaxed.length,untaxedAmt:untaxed.reduce((t,i)=>t+vpBase(i),0)});
   });
@@ -70,7 +70,7 @@ function vpTdsWatch(sid,asOfIso){
 function vpTdsLimitNote(sid,form){
   if(!vpOn('vpTdsLimit',sid)||!form||form.tdsApplicable||form.docNature==='Performa Invoice'||!form.vendorId)return null;
   const w=vpTdsWatch(sid).find(x=>String(x.vendor.id)===String(form.vendorId));
-  return w?React.createElement('div',{style:{fontSize:11.5,color:'var(--orange)',marginTop:6}},'⚠ '+w.vendor.name+': '+w.why+' ('+w.label+') — TDS is due on this vendor’s bills.'):null;
+  return w?React.createElement('div',{style:{fontSize:11.5,color:'var(--orange)',marginTop:6}},'⚠ '+w.vendor.name+': '+w.why+' ('+w.label+') — TDS is due on this vendor’s invoices.'):null;
 }
 function vpNoPanNote(sid,form,vendors){
   if(!vpOn('vpPan',sid)||!form||!form.tdsApplicable)return null;const v=(vendors||[]).find(x=>x.id===form.vendorId);if(!v||vpVendorPan(v))return null;
@@ -87,9 +87,9 @@ function vpTdsQuarterRows(sid,fyStart,q){
       return[v.name||i.vendorId,vpVendorPan(v)||'PAN NOT AVAILABLE',i.tdsSection,i.invoiceNo||'',i.invoiceDate||'',i.bookingDate||i.invoiceDate||'',Math.round(vpBase(i)*100)/100,Number(i.tdsRate)||'',Number(i.tdsAmt)||0,tp?tp.paidDate:''];});
 }
 function vpTdsSheetExport(sid,fyStart,q){
-  const rows=vpTdsQuarterRows(sid,fyStart,q);if(!rows.length){window.alert('No bills with TDS in Q'+q+' of FY '+fyStart+'-'+String(fyStart+1).slice(2)+'.');return;}
+  const rows=vpTdsQuarterRows(sid,fyStart,q);if(!rows.length){window.alert('No invoices with TDS in Q'+q+' of FY '+fyStart+'-'+String(fyStart+1).slice(2)+'.');return;}
   if(!window.XLSX){window.alert('Excel writer could not load — check the internet connection.');return;}
-  const head=['Vendor','PAN','Section / Payment code','Bill No.','Bill date','Booking date','Amount credited (before GST)','Rate %','TDS','TDS date'];
+  const head=['Vendor','PAN','Section / Payment code','Invoice No.','Bill date','Booking date','Amount credited (before GST)','Rate %','TDS','TDS date'];
   const tot=rows.reduce((t,r)=>t+r[8],0);const ws=XLSX.utils.aoa_to_sheet([head,...rows,[],['Total','','','','','','','',tot]]);
   const by={};rows.forEach(r=>{by[r[2]]=(by[r[2]]||0)+r[8];});const ws2=XLSX.utils.aoa_to_sheet([['Section / Payment code','TDS'],...Object.entries(by),['Total',tot]]);
   const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Party-wise');XLSX.utils.book_append_sheet(wb,ws2,'Section-wise');
@@ -128,7 +128,7 @@ function BillHistoryButton({sid,inv,vendors}){
     h('button',{type:'button',className:'btn btn-ghost btn-sm',style:{fontSize:11,padding:'2px 8px'},onClick:e=>{e.stopPropagation();setOpen(true);}},'🕘 History'+(list.length?' ('+list.length+')':'')),
     open&&h('div',{className:'modal-overlay',onClick:e=>{e.stopPropagation();setOpen(false);}},
       h('div',{className:'modal',style:{maxWidth:620,maxHeight:'80vh',overflowY:'auto'},onClick:e=>e.stopPropagation()},
-        h('div',{className:'modal-title'},'🕘 Changes to bill '+(inv.invoiceNo||inv.id)),
+        h('div',{className:'modal-title'},'🕘 Changes to invoice '+(inv.invoiceNo||inv.id)),
         !list.length&&h('div',{style:{fontSize:12,color:'var(--text3)'}},'No changes recorded yet — history starts from this release.'),
         list.map((x,i)=>h('div',{key:i,style:{borderTop:i?'1px solid var(--border)':'none',padding:'8px 0',fontSize:12.5}},
           h('div',null,h('b',null,x.what),' · '+new Date(x.at).toLocaleString('en-IN',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})+(x.by?' · '+x.by:'')),
@@ -146,11 +146,11 @@ function VendorPlusButtons({sid,invoices,setInvoices,vendors}){
       const inv={...b.obj};const dse=(inv.payments||[]).filter(p=>p.note==='Auto-recorded from Daily Sales & Exp');
       inv.payments=(inv.payments||[]).filter(p=>p.note!=='Auto-recorded from Daily Sales & Exp');
       setInvoices(prev=>{const has=prev.some(x=>x.id===inv.id);const id=has?nextPrefixedId(prev,'VI-',4):inv.id;return[...prev,{...inv,id}];});
-      vpHistAdd(sid,inv.id,'Restored from deleted bills',[]);
-      window.alert('Bill '+(inv.invoiceNo||'')+' restored.'+(dse.length?' Its cash payment of '+vpR(dse.reduce((t,p)=>t+Number(p.paidAmount||0),0))+' from Daily Sales & Exp was cleared there when the bill was deleted — enter it again in Daily Sales & Exp.':''));
+      vpHistAdd(sid,inv.id,'Restored from deleted invoices',[]);
+      window.alert('Invoice '+(inv.invoiceNo||'')+' restored.'+(dse.length?' Its cash payment of '+vpR(dse.reduce((t,p)=>t+Number(p.paidAmount||0),0))+' from Daily Sales & Exp was cleared there when the bill was deleted — enter it again in Daily Sales & Exp.':''));
     }else{
       const id=b.meta&&b.meta.invoiceId;const cur=invoices.find(x=>x.id===id);
-      if(!cur){window.alert('The bill this payment belonged to is not in Vendors any more — restore the bill first.');return;}
+      if(!cur){window.alert('The invoice this payment belonged to is not in Vendors any more — restore the invoice first.');return;}
       setInvoices(prev=>prev.map(x=>x.id===id?{...x,payments:[...(x.payments||[]).filter(p=>p.id!==b.obj.id),b.obj]}:x));
       vpHistAdd(sid,id,'Payment restored',[['Payment','',vpR(b.obj.paidAmount)+' on '+(b.obj.paidDate||'')]]);
     }
@@ -158,24 +158,24 @@ function VendorPlusButtons({sid,invoices,setInvoices,vendors}){
   };
   return h(React.Fragment,null,
     vpOn('vpTdsSheet',sid)&&h('button',{className:'btn btn-ghost btn-sm',title:'Party-wise TDS of a quarter, for the TDS return',onClick:()=>setM('tds')},'⬇ TDS sheet'),
-    bin.length>0&&h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setM('bin')},'🗂 Deleted bills ('+bin.length+')'),
+    bin.length>0&&h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setM('bin')},'🗂 Deleted invoices ('+bin.length+')'),
     m&&h('div',{className:'modal-overlay',onClick:()=>setM(null)},
       h('div',{className:'modal',style:{maxWidth:m==='bin'?720:420,maxHeight:'82vh',overflowY:'auto'},onClick:e=>e.stopPropagation()},
         m==='tds'&&h(React.Fragment,null,
           h('div',{className:'modal-title'},'⬇ TDS sheet — quarter'),
-          h('div',{style:{fontSize:11.5,color:'var(--text3)',marginBottom:10}},'Every bill with TDS booked in the quarter: vendor, PAN, section / payment code, amount credited, rate and TDS — with a section-wise total. Use it for the TDS return and challans.'),
+          h('div',{style:{fontSize:11.5,color:'var(--text3)',marginBottom:10}},'Every invoice with TDS booked in the quarter: vendor, PAN, section / payment code, amount credited, rate and TDS — with a section-wise total. Use it for the TDS return and challans.'),
           h('div',{style:{display:'flex',gap:8,marginBottom:12}},
             h('select',{className:'form-control','aria-label':'Financial year',value:fy,onChange:e=>setFy(Number(e.target.value))},[0,1,2,3].map(k=>h('option',{key:k,value:fy0-k},'FY '+(fy0-k)+'-'+String(fy0-k+1).slice(2)))),
             h('select',{className:'form-control','aria-label':'Quarter',value:q,onChange:e=>setQ(Number(e.target.value))},[[1,'Q1 Apr–Jun'],[2,'Q2 Jul–Sep'],[3,'Q3 Oct–Dec'],[4,'Q4 Jan–Mar']].map(([k,l])=>h('option',{key:k,value:k},l)))),
-          h('div',{style:{fontSize:12,marginBottom:12}},vpTdsQuarterRows(sid,fy,q).length+' bill(s) with TDS in this quarter.'),
+          h('div',{style:{fontSize:12,marginBottom:12}},vpTdsQuarterRows(sid,fy,q).length+' invoice(s) with TDS in this quarter.'),
           h('div',{style:{display:'flex',gap:8,justifyContent:'flex-end'}},h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setM(null)},'Close'),h('button',{className:'btn btn-primary btn-sm',onClick:()=>vpTdsSheetExport(sid,fy,q)},'⬇ Download Excel'))),
         m==='bin'&&h(React.Fragment,null,
-          h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center'}},h('div',{className:'modal-title',style:{border:'none',marginBottom:0}},'🗂 Deleted bills & payments'),h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setM(null)},'✕ Close')),
-          h('div',{style:{fontSize:11.5,color:'var(--text3)',margin:'4px 0 12px'}},'Kept for 90 days, newest first. Restore puts a bill (with its payments) or a payment (into its bill) back.'),
+          h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center'}},h('div',{className:'modal-title',style:{border:'none',marginBottom:0}},'🗂 Deleted invoices & payments'),h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setM(null)},'✕ Close')),
+          h('div',{style:{fontSize:11.5,color:'var(--text3)',margin:'4px 0 12px'}},'Kept for 90 days, newest first. Restore puts an invoice (with its payments) or a payment (into its invoice) back.'),
           bin.slice().reverse().map(b=>h('div',{key:b.id,style:{display:'flex',alignItems:'center',gap:10,padding:'8px 10px',border:'1px solid var(--border)',borderRadius:'var(--r)',marginBottom:6,fontSize:12.5,flexWrap:'wrap'}},
             h('span',{className:'badge '+(b.kind==='bill'?'badge-amber':'badge-blue')},b.kind==='bill'?'Bill':'Payment'),
             b.kind==='bill'?h('span',null,h('b',null,vn(b.obj.vendorId)),' · '+(b.obj.invoiceNo||'—')+' · '+(b.obj.invoiceDate||'')+' · '+vpR(b.obj.amount)+((b.obj.payments||[]).length?' · '+b.obj.payments.length+' payment(s)':''))
-              :h('span',null,h('b',null,vpR(b.obj.paidAmount)),' on '+(b.obj.paidDate||'')+' ('+(b.obj.mode||'')+') · bill '+((b.meta&&b.meta.invoiceNo)||'')+' of '+vn(b.meta&&b.meta.vendorId)),
+              :h('span',null,h('b',null,vpR(b.obj.paidAmount)),' on '+(b.obj.paidDate||'')+' ('+(b.obj.mode||'')+') · invoice '+((b.meta&&b.meta.invoiceNo)||'')+' of '+vn(b.meta&&b.meta.vendorId)),
             h('span',{style:{fontSize:11,color:'var(--text3)'}},'deleted '+new Date(b.at).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})+(b.by?' by '+b.by:'')),
             h('button',{className:'btn btn-primary btn-sm',style:{marginLeft:'auto'},onClick:()=>restore(b)},'↩ Restore')))))));
 }
@@ -194,20 +194,20 @@ function VendorPlusStrips({sid,invoices,vendors}){
   const box=(key,color,title,body)=>h('div',{style:{background:'rgba('+color+',0.08)',border:'1px solid rgba('+color+',0.35)',borderRadius:'var(--r)',padding:'8px 12px',marginBottom:10,fontSize:12.5}},
     h('div',{style:{display:'flex',gap:8,alignItems:'center',cursor:'pointer'},onClick:()=>setOpen(o=>o===key?'':key)},title,h('span',{style:{marginLeft:'auto',color:'var(--accent)',fontSize:12}},open===key?'Hide ▲':'Show ▼')),open===key&&body);
   return h('div',null,
-    watch.length>0&&box('tds','240,160,40',h('span',null,'✂ ',h('b',null,watch.length+' vendor'+(watch.length===1?'':'s')+' crossed the TDS limit this year'),' with bills that have no TDS'),
-      h('div',{style:{marginTop:6}},watch.map(w=>h('div',{key:w.vendor.id,style:{padding:'3px 0'}},h('b',null,w.vendor.name),' — '+w.label+': '+w.why+' · '+w.untaxed+' bill(s) without TDS ('+vpR(w.untaxedAmt)+')'+(vpVendorPan(w.vendor)?'':' · no PAN'))),
-        h('div',{style:{fontSize:11,color:'var(--text3)',marginTop:4}},'Limits from 1 Apr 2025: contractor ₹30,000 a bill or ₹1,00,000 a year; professional fees ₹50,000; commission ₹20,000; rent ₹50,000 a month. Tick “Deduct TDS” on the bills, and set TDS in the vendor’s details for future bills.'))),
-    gst.length>0&&box('gst','224,82,82',h('span',null,'🧾 ',h('b',null,gst.length+' bill'+(gst.length===1?'':'s')+' with GST'),' whose vendor GSTIN is missing or wrong — the input credit can’t be claimed until it’s corrected'),
+    watch.length>0&&box('tds','240,160,40',h('span',null,'✂ ',h('b',null,watch.length+' vendor'+(watch.length===1?'':'s')+' crossed the TDS limit this year'),' with invoices that have no TDS'),
+      h('div',{style:{marginTop:6}},watch.map(w=>h('div',{key:w.vendor.id,style:{padding:'3px 0'}},h('b',null,w.vendor.name),' — '+w.label+': '+w.why+' · '+w.untaxed+' invoice(s) without TDS ('+vpR(w.untaxedAmt)+')'+(vpVendorPan(w.vendor)?'':' · no PAN'))),
+        h('div',{style:{fontSize:11,color:'var(--text3)',marginTop:4}},'Limits from 1 Apr 2025: contractor ₹30,000 an invoice or ₹1,00,000 a year; professional fees ₹50,000; commission ₹20,000; rent ₹50,000 a month. Tick “Deduct TDS” on the invoices, and set TDS in the vendor’s details for future invoices.'))),
+    gst.length>0&&box('gst','224,82,82',h('span',null,'🧾 ',h('b',null,gst.length+' invoice'+(gst.length===1?'':'s')+' with GST'),' whose vendor GSTIN is missing or wrong — the input credit can’t be claimed until it’s corrected'),
       h('div',{style:{marginTop:6}},gst.slice(0,15).map(i=>{const v=(vendors||[]).find(x=>x.id===i.vendorId)||{};return h('div',{key:i.id,style:{padding:'2px 0'}},(v.name||i.vendorId)+' · '+(i.invoiceNo||'')+' · '+(i.invoiceDate||'')+' · GST '+vpR((Number(i.cgst)||0)+(Number(i.sgst)||0)+(Number(i.igst)||0))+' · GSTIN: '+(v.gst||'none'));}),
         gst.length>15&&h('div',{style:{color:'var(--text3)'}},'… and '+(gst.length-15)+' more'))));
 }
 
 if(typeof HELP_TOPICS!=='undefined'&&Array.isArray(HELP_TOPICS)&&!HELP_TOPICS.some(t=>t.title==='Vendor checks: TDS limits, PAN, GST, deleted bills, history'))HELP_TOPICS.push({title:'Vendor checks: TDS limits, PAN, GST, deleted bills, history',body:[
   '<b>Same bill, other vendor</b>: saving a bill whose number and amount are already entered under another vendor asks first.',
-  '<b>TDS limits</b>: Vendors shows vendors whose bills this year crossed the TDS limit with bills that have no TDS; the invoice form warns too.',
+  '<b>TDS limits</b>: Vendors shows vendors whose invoices this year crossed the TDS limit with invoices that have no TDS; the invoice form warns too.',
   '<b>PAN</b>: each vendor has a PAN (taken from the GSTIN when blank). TDS for a vendor without a PAN is warned — the rate is 20%.',
   '<b>TDS sheet</b>: Vendors → “⬇ TDS sheet” — party-wise and section-wise TDS of a quarter in Excel.',
-  '<b>GST input</b>: bills with GST in the last 100 days whose vendor GSTIN is missing or wrong are listed.',
-  '<b>Deleted bills</b>: deleted bills and payments are kept 90 days — Vendors → “🗂 Deleted bills” → Restore.',
+  '<b>GST input</b>: invoices with GST in the last 100 days whose vendor GSTIN is missing or wrong are listed.',
+  '<b>Deleted invoices</b>: deleted invoices and payments are kept 90 days — Vendors → “🗂 Deleted invoices” → Restore.',
   '<b>History</b>: every change to a bill is recorded — open the bill → “🕘 History”.'
 ]});

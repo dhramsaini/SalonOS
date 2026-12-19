@@ -21,7 +21,7 @@ function vendorLockedMessage(sid,dateStr){
   const p=String(dateStr||'').split(/[-/]/);let y=null,m=null;
   if(p.length===3&&p[0].length===4){y=Number(p[0]);m=Number(p[1])-1;}else if(p.length===3){y=Number(p[2]);m=Number(p[1])-1;}
   const r=y!=null&&vlOn(sid)?vlRec(sid,y,m):null;
-  if(r)return'Vendors for '+VL_MONTHS[m]+' '+y+' is locked (Vendors → 🔒 Months'+(r.by?', by '+r.by:'')+(r.at?' on '+String(r.at).slice(0,10).split('-').reverse().join('/'):'')+'). Bills and payments dated in it can’t be added, changed or removed. A Super Admin can unlock it there, with a reason.';
+  if(r)return'Vendors for '+VL_MONTHS[m]+' '+y+' is locked (Vendors → 🔒 Months'+(r.by?', by '+r.by:'')+(r.at?' on '+String(r.at).slice(0,10).split('-').reverse().join('/'):'')+'). Invoices and payments dated in it can’t be added, changed or removed. A Super Admin can unlock it there, with a reason.';
   return typeof monthLockedMessage==='function'?monthLockedMessage(sid,dateStr):'That month is locked.';
 }
 function vlLockedCount(sid){return Object.values(vlLocks(sid)).filter(r=>r&&r.locked).length;}
@@ -35,7 +35,7 @@ function VendorMonthLocks({sid,onClose}){
   const toggle=(y,m)=>{
     const on=!!vlRec(sid,y,m);const label='Vendors for '+VL_MONTHS[m]+' '+y;
     if(on){if(!requestUnlock(sid,label))return;vlSet(sid,y,m,false);}
-    else{if(!window.confirm('Lock '+label+'? Bills booked in it and payments dated in it can’t be added, changed or removed until a Super Admin unlocks it.'))return;vlSet(sid,y,m,true);}
+    else{if(!window.confirm('Lock '+label+'? Invoices booked in it and payments dated in it can’t be added, changed or removed until a Super Admin unlocks it.'))return;vlSet(sid,y,m,true);}
     t(x=>x+1);
   };
   return h('div',{className:'modal-overlay',onClick:onClose},
@@ -43,7 +43,7 @@ function VendorMonthLocks({sid,onClose}){
       h('div',{style:{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:8}},
         h('div',{className:'modal-title',style:{marginBottom:0,paddingBottom:0,border:'none'}},'🔒 Vendors — Lock Months'),
         h('button',{className:'btn btn-ghost btn-sm',onClick:onClose},'✕ Close')),
-      h('div',{style:{fontSize:11.5,color:'var(--text3)',marginBottom:12,lineHeight:1.5}},'Tick a month to lock Vendors for it: bills booked in that month and payments dated in it can’t be added, changed or removed. This lock is only for Vendors — Salary Working, Incentive Working and the Master Sheet month lock don’t lock Vendors. A month whose P&L is Final stays locked here too. Unlocking needs a Super Admin and a reason.'),
+      h('div',{style:{fontSize:11.5,color:'var(--text3)',marginBottom:12,lineHeight:1.5}},'Tick a month to lock Vendors for it: invoices booked in that month and payments dated in it can’t be added, changed or removed. This lock is only for Vendors — Salary Working, Incentive Working and the Master Sheet month lock don’t lock Vendors. A month whose P&L is Final stays locked here too. Unlocking needs a Super Admin and a reason.'),
       h('div',{style:{display:'flex',alignItems:'center',gap:8,marginBottom:12}},
         h('label',{htmlFor:'vl-fy',style:{fontSize:11,color:'var(--text3)'}},'Financial Year'),
         h('select',{id:'vl-fy',className:'form-control',style:{width:'auto'},value:fyStart,onChange:e=>setFyStart(Number(e.target.value))},

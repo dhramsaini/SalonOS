@@ -71,15 +71,15 @@ function BillBankMatchStrip({salonId,onChanged}){
   const h=React.createElement;const [,setT]=useState(0);const [open,setOpen]=useState(false);
   if(salonId==null)return null;const L=billBankMatches(salonId);if(!L.length)return null;
   const m=n=>'₹'+Number(n).toLocaleString('en-IN',{maximumFractionDigits:2});
-  const link=x=>{if(!mapApprovalOk(salonId,{id:x.row.id,debit:x.row.debit,date:x.row.transactionDate},'Link bill '+x.inv.invoiceNo))return;
+  const link=x=>{if(!mapApprovalOk(salonId,{id:x.row.id,debit:x.row.debit,date:x.row.transactionDate},'Link invoice '+x.inv.invoiceNo))return;
     const err=linkBankLineToBills(salonId,x.row,x.vendor,[{id:x.inv.id,amount:x.amount}],null);if(err){window.alert(err);return;}
     journalBankMapping(salonId,x.row,'Linked from Vendors to '+x.inv.invoiceNo);setT(t=>t+1);if(onChanged)onChanged();};
   return h('div',{style:{background:'rgba(47,95,224,0.07)',border:'1px solid rgba(47,95,224,0.3)',borderRadius:'var(--r)',padding:'8px 12px',marginBottom:12,fontSize:12.5}},
-    h('div',{style:{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}},'🏦 ',h('b',null,L.length+' unpaid bill'+(L.length===1?'':'s')),' already paid from the bank — the payment is in the bank statement but not linked.',
+    h('div',{style:{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}},'🏦 ',h('b',null,L.length+' unpaid invoice'+(L.length===1?'':'s')),' already paid from the bank — the payment is in the bank statement but not linked.',
       h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setOpen(o=>!o)},open?'Hide':'Show & link'),
-      L.length>1&&h('button',{className:'btn btn-primary btn-sm',onClick:()=>{if(!window.confirm('Link all '+L.length+' bills to their bank payments?'))return;L.forEach(link);}},'Link all')),
+      L.length>1&&h('button',{className:'btn btn-primary btn-sm',onClick:()=>{if(!window.confirm('Link all '+L.length+' invoices to their bank payments?'))return;L.forEach(link);}},'Link all')),
     open&&h('table',{style:{width:'100%',fontSize:12,marginTop:6}},h('tbody',null,L.map(x=>h('tr',{key:x.inv.id},
-      h('td',null,x.vendor.name),h('td',null,'Bill '+(x.inv.invoiceNo||'—')+' · '+(x.inv.invoiceDate||'')),h('td',{style:{textAlign:'right'}},m(x.amount)),
+      h('td',null,x.vendor.name),h('td',null,'Invoice '+(x.inv.invoiceNo||'—')+' · '+(x.inv.invoiceDate||'')),h('td',{style:{textAlign:'right'}},m(x.amount)),
       h('td',{style:{color:'var(--text3)'}},'⇄ '+x.row.transactionDate+' — '+String(x.row.description||'').slice(0,46)),
       h('td',null,h('button',{className:'btn btn-primary btn-sm',onClick:()=>link(x)},'Link')))))));
 }

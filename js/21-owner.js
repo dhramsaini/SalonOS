@@ -204,7 +204,7 @@ function CashForecastSheet({salon}={}){
   const f=cashForecastFor(sid,opening,nDays);
   return h('div',null,
     h('div',{className:'section-header'},h('div',null,h('div',{className:'page-title'},nDays+'-day Cash Forecast'),
-      h('div',{className:'page-sub'},'Receipts and daily spends from each weekday’s average over the last 8 weeks, plus every scheduled payment (salary, statutory, vendor bills, rent and other commitments) on its due date')),
+      h('div',{className:'page-sub'},'Receipts and daily spends from each weekday’s average over the last 8 weeks, plus every scheduled payment (salary, statutory, vendor invoices, rent and other commitments) on its due date')),
       h('div',{style:{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}},[30,60].map(n=>h('button',{key:n,className:'btn btn-sm '+(nDays===n?'btn-primary':'btn-ghost'),onClick:()=>setNDays(n)},n+' days')),h('span',{style:{fontSize:12,color:'var(--text3)'}},'Cash + bank today ₹'),
         h('input',{type:'number',className:'form-control',style:{width:140},value:opening,onChange:e=>{setOpening(e.target.value);safeLocalSet(k,e.target.value);}}))),
     h('div',{style:{fontSize:11.5,color:'var(--text3)',marginBottom:10}},'Suggested: '+(lastBank?'bank '+opsMoney(lastBank.b)+' ('+opsDMY(lastBank.iso)+')':'no bank balance imported')+(lastCount?' + cash counted '+opsMoney(lastCount.amt)+' ('+opsDMY(lastCount.iso)+')':'')),

@@ -118,7 +118,7 @@ function ecExpenseCommit(sid,iso,rowName,before,after,revert){
   if(ecOn('repeatExpense',sid)&&a>=1000){const N=ecLim('repeatExpense',3,sid);for(let k=-N;k<=N;k++){if(!k)continue;const d=ecAddDays(iso,k);if(Number((D[d]||{})[ri])===a){ecPush(warns,'repeatExpense','The same '+ecM(a)+' is entered under "'+rowName+'" on '+ecDmy(d));break;}}}
   if(ecOn('extraZeroCheck',sid)){const avg=ecRowAverage(D,ri,iso,30),x=ecLim('extraZeroCheck',5,sid);if(avg>0&&a>avg*x)ecPush(warns,'extraZeroCheck',ecM(a)+' is '+(a/avg).toFixed(1)+'× the usual "'+rowName+'" of '+ecM(avg)+' — an extra zero?');}
   if(ecOn('crossEntryExpense',sid)&&!EC_SKIP_ROWS.test(rowName)&&!ecGatedRow(rowName)){const b=ecBillNear(sid,a,iso,3);
-    if(b){const v=(loadVendors(sid)||[]).find(x=>String(x.id)===String(b.vendorId));ecPush(warns,'crossEntryExpense','A vendor bill of '+ecM(b.amount)+' from '+(v?v.name:'a vendor')+' (No. '+b.invoiceNo+', '+ecDmy(ecIso(b.invoiceDate))+') is already in Vendors — the same expense counted twice?');}}
+    if(b){const v=(loadVendors(sid)||[]).find(x=>String(x.id)===String(b.vendorId));ecPush(warns,'crossEntryExpense','A vendor invoice of '+ecM(b.amount)+' from '+(v?v.name:'a vendor')+' (No. '+b.invoiceNo+', '+ecDmy(ecIso(b.invoiceDate))+') is already in Vendors — the same expense counted twice?');}}
   if(warns.length&&!ecConfirm(sid,rowName+' on '+ecDmy(iso),warns,[])){if(revert)revert(before);return;}
   if(ecOn('proofAboveLimit',sid)){const lim=ecLim('proofAboveLimit',5000,sid);if(a>=lim){const k=outletKey('salonos_dse_expense_notes',sid);const N=ecLoad('salonos_dse_expense_notes',sid,{})||{};const key=iso+'|'+rowName;
     if(!N[key]||Number(N[key].amount)!==a){let r=null;try{r=window.prompt(rowName+' '+ecM(a)+' on '+ecDmy(iso)+' — expenses of '+ecM(lim)+' or more need a narration.\n\nWhat was it for?',N[key]?N[key].note:'');}catch(e){}
@@ -178,24 +178,24 @@ function ecVendorBillOk(sid,f,vendorId,editId,invoices,opt){
   const amt=Number(f.amount)||0;const inv=ecIso(f.invoiceDate);const today=ecToday();const nn=typeof normInvoiceNo==='function'?normInvoiceNo:(x=>ecNorm(x));
   if(vendorId&&amt>0&&inv&&ecOn('sameBillNewNumber',sid)){const N=ecLim('sameBillNewNumber',3,sid);
     const hit=L.find(i=>String(i.vendorId)===String(vendorId)&&Math.abs((Number(i.amount)||0)-amt)<=1&&nn(i.invoiceNo)!==nn(f.invoiceNo)&&ecIso(i.invoiceDate)&&Math.abs(ecDays(ecIso(i.invoiceDate),inv))<=N);
-    if(hit)ecPush(warns,'sameBillNewNumber','A bill of '+ecM(amt)+' from this vendor is already entered as No. '+hit.invoiceNo+' dated '+ecDmy(ecIso(hit.invoiceDate))+' — the same bill under a new number?');}
+    if(hit)ecPush(warns,'sameBillNewNumber','An invoice of '+ecM(amt)+' from this vendor is already entered as No. '+hit.invoiceNo+' dated '+ecDmy(ecIso(hit.invoiceDate))+' — the same invoice under a new number?');}
   if(!editId&&!opt.cashNow&&amt>0&&inv&&ecOn('crossEntryExpense',sid)){const x=ecDseExpenseNear(sid,amt,inv,3);if(x)ecPush(warns,'crossEntryExpense',ecM(amt)+' is already entered as "'+x.row+'" in Daily Sales & Exp on '+ecDmy(x.iso)+' — the same expense counted twice?');}
   if(vendorId&&amt>0&&ecOn('extraZeroCheck',sid)){const P=L.filter(i=>String(i.vendorId)===String(vendorId)&&Number(i.amount)>0).slice(-12);
-    if(P.length>=3){const avg=P.reduce((s,i)=>s+Number(i.amount),0)/P.length,x=ecLim('extraZeroCheck',5,sid);if(amt>avg*x)ecPush(warns,'extraZeroCheck',ecM(amt)+' is '+(amt/avg).toFixed(1)+'× this vendor’s usual bill of '+ecM(avg)+' — an extra zero?');}}
+    if(P.length>=3){const avg=P.reduce((s,i)=>s+Number(i.amount),0)/P.length,x=ecLim('extraZeroCheck',5,sid);if(amt>avg*x)ecPush(warns,'extraZeroCheck',ecM(amt)+' is '+(amt/avg).toFixed(1)+'× this vendor’s usual invoice of '+ecM(avg)+' — an extra zero?');}}
   if(!opt.noGst&&ecOn('gstMathCheck',sid)){const tx=Number(f.taxable)||0,c=Number(f.cgst)||0,s=Number(f.sgst)||0,ig=Number(f.igst)||0,tax=c+s+ig;
     if(tx>0&&tax>0){if((c||s)&&Math.abs(c-s)>1)ecPush(warns,'gstMathCheck','CGST '+ecM(c)+' and SGST '+ecM(s)+' should be equal');
       const RATES=[0.1,0.25,1,1.5,3,5,6,12,18,28,40];const ok=RATES.some(r=>Math.abs(tax-tx*r/100)<=Math.max(1.5,tx*0.0005));
-      if(!ok)ecPush(warns,'gstMathCheck','GST '+ecM(tax)+' is '+(tax/tx*100).toFixed(2)+'% of the taxable value '+ecM(tx)+' — not a GST rate (5%, 12%, 18%, 28% …). Check the figures (or it is a bill with mixed rates).');}}
+      if(!ok)ecPush(warns,'gstMathCheck','GST '+ecM(tax)+' is '+(tax/tx*100).toFixed(2)+'% of the taxable value '+ecM(tx)+' — not a GST rate (5%, 12%, 18%, 28% …). Check the figures (or it is an invoice with mixed rates).');}}
   if(ecOn('dateSenseCheck',sid)){if(inv&&inv>today)ecPush(warns,'dateSenseCheck','The invoice date '+ecDmy(inv)+' is in the future');const due=ecIso(f.dueDate),bk=ecIso(f.bookingDate);
     if(due&&inv&&due<inv)ecPush(warns,'dateSenseCheck','The due date '+ecDmy(due)+' is before the invoice date');if(bk&&inv&&bk<inv)ecPush(warns,'dateSenseCheck','The booking date '+ecDmy(bk)+' is before the invoice date');
     if(inv&&ecDays(inv,today)>180)ecPush(warns,'dateSenseCheck','The invoice date '+ecDmy(inv)+' is more than 6 months old');}
-  if(!opt.noProof&&ecOn('proofAboveLimit',sid)){const lim=ecLim('proofAboveLimit',5000,sid);if(amt>=lim&&!f.attachment)ecPush(blocks,'proofAboveLimit','Bills of '+ecM(lim)+' or more need the bill copy attached (📎) — Master Settings → Controls → Proof above a limit');}
-  return ecConfirm(sid,'this bill',warns,blocks)&&ecOnce(sid,'bill',[vendorId,f.invoiceNo,amt,inv]);
+  if(!opt.noProof&&ecOn('proofAboveLimit',sid)){const lim=ecLim('proofAboveLimit',5000,sid);if(amt>=lim&&!f.attachment)ecPush(blocks,'proofAboveLimit','Invoices of '+ecM(lim)+' or more need the invoice copy attached (📎) — Master Settings → Controls → Proof above a limit');}
+  return ecConfirm(sid,'this invoice',warns,blocks)&&ecOnce(sid,'bill',[vendorId,f.invoiceNo,amt,inv]);
 }
 // 16 · a payment against a bill
 function ecPaymentOk(sid,inv,pay){
   if(!ecOn('dateSenseCheck',sid))return true;const warns=[];const pd=ecIso(pay.paidDate),bd=ecIso(inv.invoiceDate);
-  if(pd&&bd&&pd<bd)ecPush(warns,'dateSenseCheck','The payment date '+ecDmy(pd)+' is before the bill date '+ecDmy(bd));if(pd&&pd>ecToday())ecPush(warns,'dateSenseCheck','The payment date '+ecDmy(pd)+' is in the future');
+  if(pd&&bd&&pd<bd)ecPush(warns,'dateSenseCheck','The payment date '+ecDmy(pd)+' is before the invoice date '+ecDmy(bd));if(pd&&pd>ecToday())ecPush(warns,'dateSenseCheck','The payment date '+ecDmy(pd)+' is in the future');
   return ecConfirm(sid,'this payment',warns,[]);
 }
 
@@ -245,8 +245,8 @@ function ecBillStockOk(sid,rec,editId){
   const S=fdStock(sid);const need={};
   (rec.items||[]).filter(it=>it.type==='Product').forEach(it=>{const m=(typeof fdMenuItem==='function'?fdMenuItem(sid,it.name):null)||{};const s=S.find(z=>(m.stockItemId&&z.id===m.stockItemId)||String(z.name).toLowerCase()===String(it.name).toLowerCase());
     if(s)need[s.id]=(need[s.id]||0)+(Number(it.qty)||1);});
-  const short=Object.keys(need).map(id=>S.find(z=>z.id===id)).filter(s=>need[s.id]>(Number(s.qty)||0)).map(s=>s.name+': '+need[s.id]+' on the bill, '+(Number(s.qty)||0)+' in stock');
-  return ecConfirm(sid,'this bill',[],ecTag('negativeStockBlock',short.length?['Not enough stock — '+short.join('; ')+'. Receive the stock (or correct it with a count) first.']:[]));
+  const short=Object.keys(need).map(id=>S.find(z=>z.id===id)).filter(s=>need[s.id]>(Number(s.qty)||0)).map(s=>s.name+': '+need[s.id]+' on the invoice, '+(Number(s.qty)||0)+' in stock');
+  return ecConfirm(sid,'this invoice',[],ecTag('negativeStockBlock',short.length?['Not enough stock — '+short.join('; ')+'. Receive the stock (or correct it with a count) first.']:[]));
 }
 
 // ── 18 · attendance ──
@@ -279,7 +279,7 @@ function EcAttendanceBanner({sid,y,m,tick}){
 function ecDuplicateScan(sid){
   const out=[];const since=ecAddDays(ecToday(),-60);
   const B=(loadVendorInvoices(sid)||[]).filter(b=>ecIso(b.invoiceDate)>=since);const V={};(loadVendors(sid)||[]).forEach(v=>V[v.id]=v);const nn=typeof normInvoiceNo==='function'?normInvoiceNo:ecNorm;
-  B.forEach((b,i)=>{for(let j=i+1;j<B.length;j++){const c=B[j];if(String(c.vendorId)===String(b.vendorId)&&Math.abs((Number(c.amount)||0)-(Number(b.amount)||0))<=1&&nn(c.invoiceNo)!==nn(b.invoiceNo)&&Math.abs(ecDays(ecIso(b.invoiceDate),ecIso(c.invoiceDate)))<=3){out.push('Bills '+b.invoiceNo+' and '+c.invoiceNo+' of '+((V[b.vendorId]||{}).name||'a vendor')+', both '+ecM(b.amount));break;}}});
+  B.forEach((b,i)=>{for(let j=i+1;j<B.length;j++){const c=B[j];if(String(c.vendorId)===String(b.vendorId)&&Math.abs((Number(c.amount)||0)-(Number(b.amount)||0))<=1&&nn(c.invoiceNo)!==nn(b.invoiceNo)&&Math.abs(ecDays(ecIso(b.invoiceDate),ecIso(c.invoiceDate)))<=3){out.push('Invoices '+b.invoiceNo+' and '+c.invoiceNo+' of '+((V[b.vendorId]||{}).name||'a vendor')+', both '+ecM(b.amount));break;}}});
   const A=ecLoad('salonos_advances',sid,[])||[];A.forEach((a,i)=>{const d=ecIso(a.date);if(!d||d<since)return;if(A.slice(i+1).some(x=>x.emp===a.emp&&Number(x.amount)===Number(a.amount)&&ecIso(x.date)&&Math.abs(ecDays(ecIso(x.date),d))<=3))out.push('Two advances of '+ecM(a.amount)+' to '+a.emp+' around '+ecDmy(d));});
   const P=ecLoad('salonos_penalties',sid,[])||[];P.forEach((p,i)=>{const d=ecIso(p.date);if(!d||d<since)return;if(P.slice(i+1).some(x=>x.emp===p.emp&&ecIso(x.date)===d&&(x.type===p.type||Number(x.amount)===Number(p.amount))))out.push('Two penalties for '+p.emp+' on '+ecDmy(d));});
   const E=loadEmployees(sid)||[];[['pan','PAN'],['aadhar','Aadhaar'],['pfNumber','UAN'],['accountNo','bank account']].forEach(([k,l])=>{const seen={};E.forEach(e=>{const a=ecNorm(e[k]);if(a.length<6)return;if(seen[a])out.push(e.name+' and '+seen[a]+' share the same '+l);else seen[a]=e.name;});});
@@ -309,13 +309,13 @@ function DataQualityBoard({accessibleSalons}){
     window.open('https://wa.me/'+ph+'?text='+encodeURIComponent(ecQualityText(rows)),'_blank','noopener');};
   return h('div',null,
     h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:8,flexWrap:'wrap',marginBottom:10}},
-      h('div',null,h('div',{className:'page-title'},'🧹 Data quality'),h('div',{className:'page-sub'},'Last 7 days per outlet — possible duplicates, corrections, late edits, warnings overridden, bills without proof and days without Daily Sales')),
+      h('div',null,h('div',{className:'page-title'},'🧹 Data quality'),h('div',{className:'page-sub'},'Last 7 days per outlet — possible duplicates, corrections, late edits, warnings overridden, invoices without proof and days without Daily Sales')),
       h('button',{className:'btn btn-primary btn-sm',onClick:share},'📲 WhatsApp summary to owner')),
     h('div',{className:'card',style:{padding:0,overflowX:'auto'}},h('table',null,
-      h('thead',null,h('tr',null,['Outlet','Score','Possible duplicates','Corrections','Late edits','Warnings overridden','Bills without proof','Days without sales',''].map((t,i)=>h('th',{key:i,style:i>0&&i<8?{textAlign:'right'}:null},t)))),
+      h('thead',null,h('tr',null,['Outlet','Score','Possible duplicates','Corrections','Late edits','Warnings overridden','Invoices without proof','Days without sales',''].map((t,i)=>h('th',{key:i,style:i>0&&i<8?{textAlign:'right'}:null},t)))),
       h('tbody',null,rows.flatMap(r=>[h('tr',{key:r.s.id},h('td',null,ecShort(r.s)),h('td',{style:{textAlign:'right',fontWeight:700,color:col(r.q.score)}},r.q.score),
         ...[r.q.dups.length,r.q.corr,r.q.late,r.q.over,r.q.proof,r.q.missing].map((n,i)=>h('td',{key:i,style:{textAlign:'right',color:n?'var(--text)':'var(--text3)'}},n||'—')),
         h('td',null,r.q.dups.length>0&&h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setOpenId(openId===r.s.id?null:r.s.id)},openId===r.s.id?'Hide':'Duplicates'))),
         openId===r.s.id&&h('tr',{key:r.s.id+'-d'},h('td',{colSpan:9,style:{fontSize:12.5,color:'var(--text2)'}},h('ul',{style:{margin:'4px 0 4px 18px',padding:0}},r.q.dups.slice(0,30).map((t,i)=>h('li',{key:i},t)))))])))),
-    h('div',{style:{fontSize:11.5,color:'var(--text3)',marginTop:6}},'Score = 100 less 5 per possible duplicate, 3 per warning overridden or day without Daily Sales, 2 per late edit or bill of '+ecM(rows[0].q.lim)+'+ without proof, 1 per correction.'));
+    h('div',{style:{fontSize:11.5,color:'var(--text3)',marginTop:6}},'Score = 100 less 5 per possible duplicate, 3 per warning overridden or day without Daily Sales, 2 per late edit or invoice of '+ecM(rows[0].q.lim)+'+ without proof, 1 per correction.'));
 }

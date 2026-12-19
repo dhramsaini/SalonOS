@@ -156,7 +156,7 @@ function VendorPriceWatchCard({salonId}){
   const h=React.createElement;const list=vendorPriceWatch(salonId);
   if(!list.length)return null;
   return h('div',{className:'card',style:{marginBottom:14}},h('div',{className:'card-title'},'📈 Bills up more than 5% on the last one (last 60 days)'),
-    h('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:6}},'Same vendor and category. Check whether the rate or the quantity went up.'),
+    h('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:6}},'Same vendor and ledger. Check whether the rate or the quantity went up.'),
     h('div',{className:'table-wrap'},h('table',null,h('thead',null,h('tr',null,['Vendor','Category','Previous bill','Latest bill','Change'].map((t,i)=>h('th',{key:i},t)))),
       h('tbody',null,list.map((x,i)=>h('tr',{key:i},h('td',null,x.vendor),h('td',null,x.category),h('td',null,S5M(x.prev.amount)+' · '+(x.prev.invoiceDate||'')),h('td',null,S5M(x.last.amount)+' · '+(x.last.invoiceDate||'')),h('td',{style:{fontWeight:600,color:'var(--red)'}},'+'+Math.round(x.ch)+'%')))))));
 }

@@ -87,20 +87,20 @@ function RcReviewTable({sid,data,shown,cur,setSel,open,setOpen,checked,toggleChe
           h('div',{style:{display:'flex',gap:8,marginTop:12}},
             h('button',{type:'button',className:'btn btn-ghost btn-sm',onClick:()=>setOpen(null)},'Cancel'),
             h('button',{type:'button',className:'rcv-act',disabled:locked||!a,onClick:()=>{if(a!==it.s&&it.s)try{noteBankFeedback(sid,x,typeof suggestionNature==='function'?(suggestionNature(it.s)||it.s.label):it.s.label,false);}catch(e){}ok(it,a);}},'Save'))))
-        :h('div',{className:'rcv-sub',style:{padding:'8px 0'}},'No bill, salary or other entry matches this line. Choose “Categorise”, or add the vendor.')),
+        :h('div',{className:'rcv-sub',style:{padding:'8px 0'}},'No invoice, salary or other entry matches this line. Choose “Categorise”, or add the vendor.')),
       mode==='cat'&&h('div',{style:{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center',padding:'4px 0'}},
         !cr&&h('button',{type:'button',className:'btn btn-ghost btn-sm',disabled:locked,onClick:()=>newVendor(it)},'＋ New vendor'),
         !cr&&RC_DEBIT_CHOICES.map(([n,l])=>h('button',{key:n,type:'button',className:'btn btn-ghost btn-sm',disabled:locked,onClick:()=>mapAs(it,n)},l)),
         cr&&RC_CREDIT_CHOICES.map(([n,l])=>h('button',{key:n,type:'button',className:'btn btn-ghost btn-sm',disabled:locked,onClick:()=>mapAs(it,n,/Settlement$/.test(n)?{cradleeDate:bmapPrevDay(x.date)}:undefined)},l)),
         h('select',{className:'form-control',style:{width:'auto',padding:'3px 8px',fontSize:12},value:'',disabled:locked,onChange:e=>{if(e.target.value)mapAs(it,e.target.value);}},
-          h('option',{value:''},'Other category…'),(typeof BANK_MAP_NATURES!=='undefined'?BANK_MAP_NATURES:[]).filter(n=>cr?BANK_CREDIT_NATURES.has(n):!BANK_CREDIT_NATURES.has(n)||n==='Transfer'||n==='Other'||n==='Refund').map(n=>h('option',{key:n,value:n},n)))),
+          h('option',{value:''},'Other ledger…'),(typeof BANK_MAP_NATURES!=='undefined'?BANK_MAP_NATURES:[]).filter(n=>cr?BANK_CREDIT_NATURES.has(n):!BANK_CREDIT_NATURES.has(n)||n==='Transfer'||n==='Other'||n==='Refund').map(n=>h('option',{key:n,value:n},n)))),
       mode==='why'&&h('ul',{style:{margin:'4px 0 0 18px',padding:0,fontSize:12.5,color:'var(--text2)'}},rcExplain(sid,it).map((l,k)=>h('li',{key:k},l))));};
   return h('div',{className:'card',ref:listRef,style:{padding:0}},
     !shown.length&&h('div',{style:{padding:'28px 16px',textAlign:'center',color:'var(--text3)',fontSize:13}},data.items.length?'Nothing in this filter.':'✓ Every bank line of this month is reconciled.'),
     shown.length>0&&h('div',{className:'table-wrap',style:{margin:0}},h('table',{className:'rcv-table'},
       h('thead',null,h('tr',null,
         h('th',{style:{width:28}},h('input',{type:'checkbox',checked:shown.every(i=>checked.has(i.x.id)),onChange:e=>setChecked(e.target.checked?new Set(shown.map(i=>i.x.id)):new Set())})),
-        h('th',null,'Date'),h('th',null,'Bank description'),h('th',null,'Payee'),h('th',null,'Category or match'),h('th',{className:'num'},'Spent'),h('th',{className:'num'},'Received'),h('th',{style:{width:90}},'Action'))),
+        h('th',null,'Date'),h('th',null,'Bank description'),h('th',null,'Payee'),h('th',null,'Ledger or match'),h('th',{className:'num'},'Spent'),h('th',{className:'num'},'Received'),h('th',{style:{width:90}},'Action'))),
       h('tbody',null,shown.map((it,i)=>{const x=it.x,s=it.s,cr=x.side==='Credit',isOpen=open===x.id,isSel=cur===it;const payee=rcvPayee(it);
         return h(React.Fragment,{key:x.id},
           h('tr',{'data-rc-sel':isSel?'1':'0',className:(isSel?'sel ':'')+(isOpen?'open':''),onClick:()=>{setSel(i);setOpen(isOpen?null:x.id);}},

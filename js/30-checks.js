@@ -26,10 +26,10 @@ function EditsCashBoard({accessibleSalons}){
   const dt=ts=>{try{return new Date(ts).toLocaleString('en-GB',DMY_DT);}catch(e){return ts;}};
   return h('div',null,
     h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:8,marginBottom:12}},
-      h('div',null,h('div',{className:'page-title'},'Edits & cash'),h('div',{className:'page-sub'},'Entries changed after the day had passed, paid bills edited or deleted, months unlocked, and cash count differences above each outlet’s limit')),
+      h('div',null,h('div',{className:'page-title'},'Edits & cash'),h('div',{className:'page-sub'},'Entries changed after the day had passed, paid invoices edited or deleted, months unlocked, and cash count differences above each outlet’s limit')),
       h('div',{style:{display:'flex',gap:6}},[7,30,90].map(n=>h('button',{key:n,className:'btn btn-sm '+(days===n?'btn-primary':'btn-ghost'),onClick:()=>setDays(n)},'Last '+n+' days')))),
     h('div',{className:'card',style:{padding:0,marginBottom:16}},h('div',{className:'table-wrap'},h('table',null,
-      h('thead',null,h('tr',null,['Outlet','Late edits','Paid bills changed','Unlocks','Cash differences','Short (cash less than book)','Without reason','Pattern',''].map((t,i)=>h('th',{key:i,style:i&&i<7?{textAlign:'right'}:null},t)))),
+      h('thead',null,h('tr',null,['Outlet','Late edits','Paid invoices changed','Unlocks','Cash differences','Short (cash less than book)','Without reason','Pattern',''].map((t,i)=>h('th',{key:i,style:i&&i<7?{textAlign:'right'}:null},t)))),
       h('tbody',null,data.map(({s,edits,cash})=>{const le=edits.filter(e=>/Late edit/.test(e.action)).length,pb=edits.filter(e=>/paid bill/i.test(e.action)).length,un=edits.filter(e=>/Unlocked/.test(e.action)).length;
         return h(React.Fragment,{key:s.id},h('tr',null,
           h('td',{style:{fontWeight:600}},rptShort(s)),h('td',{style:{textAlign:'right',color:le?'var(--orange)':''}},le||'—'),h('td',{style:{textAlign:'right',color:pb?'var(--red)':''}},pb||'—'),h('td',{style:{textAlign:'right'}},un||'—'),

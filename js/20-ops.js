@@ -67,12 +67,12 @@ function BankRecoSheet({salon,period}={}){
       h('div',{className:'metric-card'},h('div',{className:'metric-label'},'Paid but not in bank'),h('div',{className:'metric-value',style:{fontSize:22,color:r.notInBank.length?'var(--red)':'var(--green)'}},String(r.notInBank.length)))),
     !r.rows.length&&h('div',{className:'help-note',style:{marginBottom:12}},'No bank statement imported for '+label+' yet.'),
     h('div',{className:'card',style:{marginBottom:14}},h('div',{className:'card-title'},'Bank lines not recorded in SalonOS ('+r.unrecorded.length+')'),
-      h('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:8}},'No Nature and not linked to a bill — classify them in Bank Statement, or enter the expense / income they belong to.'),
+      h('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:8}},'No Nature and not linked to an invoice — classify them in Bank Statement, or enter the expense / income they belong to.'),
       r.unrecorded.length?tbl(['Date','Description','Debit','Credit'],r.unrecorded.map((x,i)=>h('tr',{key:i},h('td',null,opsDMY(x.iso)),h('td',{style:{fontSize:12}},x.description||''),h('td',{style:{textAlign:'right'}},x.debit?opsMoney(x.debit):''),h('td',{style:{textAlign:'right'}},x.credit?opsMoney(x.credit):''))))
         :h('div',{style:{fontSize:12,color:'var(--green)'}},'✓ Every bank line is accounted for.')),
     h('div',{className:'card'},h('div',{className:'card-title'},'Paid in SalonOS but not found in the bank ('+r.notInBank.length+')'),
       h('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:8}},'Vendor payments recorded by NEFT / IMPS / UPI / cheque etc. with no bank debit of the same amount within 5 days — not cleared yet, wrong amount, or paid from another account.'),
-      r.notInBank.length?tbl(['Date','Vendor / bill','Mode','Amount'],r.notInBank.map((x,i)=>h('tr',{key:i},h('td',null,opsDMY(x.iso)),h('td',null,x.vendor+' — '+(x.inv.invoiceNo||'')),h('td',null,x.p.mode+(x.p.ref?' · '+x.p.ref:'')),h('td',{style:{textAlign:'right'}},opsMoney(x.amt)))))
+      r.notInBank.length?tbl(['Date','Vendor / invoice','Mode','Amount'],r.notInBank.map((x,i)=>h('tr',{key:i},h('td',null,opsDMY(x.iso)),h('td',null,x.vendor+' — '+(x.inv.invoiceNo||'')),h('td',null,x.p.mode+(x.p.ref?' · '+x.p.ref:'')),h('td',{style:{textAlign:'right'}},opsMoney(x.amt)))))
         :h('div',{style:{fontSize:12,color:'var(--green)'}},'✓ Every bank payment matches the statement.')));
 }
 
@@ -96,14 +96,14 @@ function VendorMessagesPanel({salonId,salon}){
     h('button',{className:'btn btn-ghost btn-sm',disabled:!waPhoneOk(v.phone),title:waPhoneOk(v.phone)?'':'No mobile on the vendor',onClick:()=>{window.open(waLink(v.phone,text),'_blank');markSent(salonId,'vendor',key);setTick(x=>x+1);}},sent[key]?'Again':'📤 Send'));
   return h('div',null,
     h('div',{className:'help-note',style:{marginBottom:12}},'Each Send opens WhatsApp with the message ready for the vendor’s mobile (from Vendor Master) — you press send there.'),
-    h('div',{className:'card',style:{marginBottom:14}},h('div',{className:'card-title'},'Bills due in the next 7 days or overdue ('+due.length+')'),
+    h('div',{className:'card',style:{marginBottom:14}},h('div',{className:'card-title'},'Invoices due in the next 7 days or overdue ('+due.length+')'),
       due.length?due.sort((a,b)=>a.dIso.localeCompare(b.dIso)).map(({inv,bal,dIso})=>{const v=vOf(inv.vendorId);
-        return row('due|'+inv.id+'|'+dIso,v,'Dear '+(v.contact||v.name||'Sir/Madam')+', your bill no. '+(inv.invoiceNo||'')+' dated '+String(inv.invoiceDate||'')+' for '+opsMoney(bal)+' is scheduled for payment on '+opsDMY(dIso<t0?t0:dIso)+'. — '+short,
+        return row('due|'+inv.id+'|'+dIso,v,'Dear '+(v.contact||v.name||'Sir/Madam')+', your invoice no. '+(inv.invoiceNo||'')+' dated '+String(inv.invoiceDate||'')+' for '+opsMoney(bal)+' is scheduled for payment on '+opsDMY(dIso<t0?t0:dIso)+'. — '+short,
           (v.name||'Vendor')+' — '+(inv.invoiceNo||''),'Balance '+opsMoney(bal)+' · due '+opsDMY(dIso)+(dIso<t0?' (overdue)':''));})
         :h('div',{style:{fontSize:12,color:'var(--text3)'}},'Nothing due this week.')),
     h('div',{className:'card'},h('div',{className:'card-title'},'Payments made in the last 7 days ('+paid.length+')'),
       paid.length?paid.map(({inv,p,pIso})=>{const v=vOf(inv.vendorId);
-        return row('paid|'+inv.id+'|'+(p.id||pIso)+'|'+p.paidAmount,v,'Dear '+(v.contact||v.name||'Sir/Madam')+', we have paid '+opsMoney(p.paidAmount)+' on '+opsDMY(pIso)+' by '+(p.mode||'')+(p.ref?' (ref '+p.ref+')':'')+' against bill no. '+(inv.invoiceNo||'')+'. Please acknowledge. — '+short,
+        return row('paid|'+inv.id+'|'+(p.id||pIso)+'|'+p.paidAmount,v,'Dear '+(v.contact||v.name||'Sir/Madam')+', we have paid '+opsMoney(p.paidAmount)+' on '+opsDMY(pIso)+' by '+(p.mode||'')+(p.ref?' (ref '+p.ref+')':'')+' against invoice no. '+(inv.invoiceNo||'')+'. Please acknowledge. — '+short,
           (v.name||'Vendor')+' — '+opsMoney(p.paidAmount),opsDMY(pIso)+' · '+(p.mode||'')+(p.ref?' · '+p.ref:''));})
         :h('div',{style:{fontSize:12,color:'var(--text3)'}},'No payments in the last 7 days.')));
 }
@@ -118,9 +118,9 @@ function duplicatePaymentWarning(oldInv,newInv){
   const amt=Number(newInv.amount)||0;
   const paidBefore=(oldInv.payments||[]).reduce((t,p)=>t+(Number(p.paidAmount)||0),0);
   const paidNow=(newInv.payments||[]).reduce((t,p)=>t+(Number(p.paidAmount)||0),0);
-  const lab='Bill '+(newInv.invoiceNo||newInv.id);
+  const lab='Invoice '+(newInv.invoiceNo||newInv.id);
   if(amt>0&&paidBefore>=amt-0.5)return lab+' is already fully paid ('+opsMoney(paidBefore)+'). Record another payment of '+opsMoney(paidNow-paidBefore)+' anyway?';
-  if(amt>0&&paidNow>amt+1)return lab+' would be paid '+opsMoney(paidNow)+' against a bill of '+opsMoney(amt)+' — more than once. Save anyway?';
+  if(amt>0&&paidNow>amt+1)return lab+' would be paid '+opsMoney(paidNow)+' against an invoice of '+opsMoney(amt)+' — more than once. Save anyway?';
   const dayN=d=>{const iso=toISO(d);return iso?Math.floor(new Date(iso+'T00:00:00').getTime()/864e5):null;};
   for(const a of added){const ad=dayN(a.paidDate);
     const twin=(oldInv.payments||[]).find(p=>Math.abs((Number(p.paidAmount)||0)-(Number(a.paidAmount)||0))<1&&ad!=null&&dayN(p.paidDate)!=null&&Math.abs(dayN(p.paidDate)-ad)<=7);

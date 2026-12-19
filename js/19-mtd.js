@@ -277,8 +277,8 @@ async function buildMtdPnlWorkbook(sid,salon,cal){
   // ═══ W3 Operating expenses ═══
   {
     const ws=w3,COLS=7,S=sec('Operating expenses');
-    banner(ws,'W3 — Operating expenses to '+r.day+' '+shortM,'Recurring commitments (rent, maintenance…) count pro-rata for the days elapsed and in full for the projected month; bills / bank debits / bank charges as booked; Daily Sales & Exp spends actual to date, projected by pace.',COLS);
-    head(ws,4,['Line','Recurring — full month ₹','Recurring — MTD ₹','Bills / bank / charges ₹','Daily Sales & Exp ₹','MTD ₹ → MTD P&L','Projected month ₹'],2);
+    banner(ws,'W3 — Operating expenses to '+r.day+' '+shortM,'Recurring commitments (rent, maintenance…) count pro-rata for the days elapsed and in full for the projected month; invoices / bank debits / bank charges as booked; Daily Sales & Exp spends actual to date, projected by pace.',COLS);
+    head(ws,4,['Line','Recurring — full month ₹','Recurring — MTD ₹','Invoices / bank / charges ₹','Daily Sales & Exp ₹','MTD ₹ → MTD P&L','Projected month ₹'],2);
     let rr=5;const st=rr;const colT=[0,0,0,0,0,0];
     S.lines.forEach(l=>{
       if(!R(l.mtd)&&!R(l.proj)&&!prevLine('Operating expenses',l.name))return;

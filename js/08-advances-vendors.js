@@ -1080,7 +1080,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     const vF=typeof accFillGroup==='function'?accFillGroup(salonId,vForm,'vendor'):vForm;
     if(editVendor){setVendors(prev=>prev.map(v=>v.id===editVendor.id?{...v,...vF,id:editVendor.id}:v));toastSuccess('Vendor "'+vForm.name.trim()+'" updated.');}
     else{const newId=vF.id||nextVid();setVendors(prev=>[...prev,{...vF,id:newId}]);
-      if(vendorForBill.current){setInvForm(f=>({...f,vendorId:newId,category:f.category||vF.cat||'',...(!f.category&&vF.cat?{__catAuto:true,__catAutoNote:'From the new vendor’s Category'}:{})}));toastSuccess('Vendor "'+vForm.name.trim()+'" added and put on this bill.');}}
+      if(vendorForBill.current){setInvForm(f=>({...f,vendorId:newId,category:f.category||vF.cat||'',...(!f.category&&vF.cat?{__catAuto:true,__catAutoNote:'From the new vendor’s Ledger'}:{})}));toastSuccess('Vendor "'+vForm.name.trim()+'" added and put on this invoice.');}}
     vendorForBill.current=false;
     setShowVendorModal(false);setVForm(BLANK_V);setEditVendor(null);
   };
@@ -1090,7 +1090,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const deleteVendor=(id)=>{
     const v=vendors.find(x=>x.id===id);if(!v)return;
     const n=invoices.filter(i=>String(i.vendorId)===String(id)).length;
-    if(n){window.alert('"'+v.name+'" has '+n+' invoice'+(n===1?'':'s')+' entered, so it cannot be deleted (its bills and payments would lose their vendor). Edit it and set Status to Inactive instead.');return;}
+    if(n){window.alert('"'+v.name+'" has '+n+' invoice'+(n===1?'':'s')+' entered, so it cannot be deleted (its invoices and payments would lose their vendor). Edit it and set Status to Inactive instead.');return;}
     if(!window.confirm('Delete vendor "'+v.name+'" ('+v.id+')? This cannot be undone.'))return;
     setVendors(prev=>prev.filter(x=>x.id!==id));
     try{logAuditEvent(salonId,{entity:'Vendor',entityId:id,action:'Deleted',summary:v.name});}catch(e){}
@@ -1133,7 +1133,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const handleBulkImportFile=async(e)=>{
     const f=e.target.files&&e.target.files[0];
     if(!f)return;
-    if(typeof ecImportOk==='function'&&!ecImportOk(salonId,'vendor bills',f)){e.target.value='';return;}
+    if(typeof ecImportOk==='function'&&!ecImportOk(salonId,'vendor invoices',f)){e.target.value='';return;}
     e.target.value='';
     setBulkBusy(true);
     try{
@@ -1162,7 +1162,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
         const invoiceDate=parseTemplateDate(row['Invoice Date (DD/MM/YYYY)']||row['Invoice Date']);
         const dupInv=controlOn('dupInvoice',salonId)&&duplicateVendorInvoice([...invoices,...toAdd],vendor.id,invoiceNo,docNature,null);
         if(dupInv){failed.push('Row '+rowNum+' ('+vendorNameRaw+'): Invoice No. '+invoiceNo+' is already entered for this vendor — skipped');return;}
-        if(controlOn('invoiceApproval',salonId)&&!isSuperAdminUser(currentSessionUser())&&amount>controlLimit('invoiceApproval',salonId)){failed.push('Row '+rowNum+' ('+vendorNameRaw+'): ₹'+amount.toLocaleString('en-IN')+' is above the approval limit — enter this bill on its own so it can be sent for approval');return;}
+        if(controlOn('invoiceApproval',salonId)&&!isSuperAdminUser(currentSessionUser())&&amount>controlLimit('invoiceApproval',salonId)){failed.push('Row '+rowNum+' ('+vendorNameRaw+'): ₹'+amount.toLocaleString('en-IN')+' is above the approval limit — enter this invoice on its own so it can be sent for approval');return;}
         const row1={
           vendorId:vendor.id,docNature,invoiceNo,invoiceDate,
           dueDate:parseTemplateDate(row['Due Date (DD/MM/YYYY)']||row['Due Date']),
@@ -1197,7 +1197,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
      if(dupInv){alert(duplicateInvoiceMessage(dupInv,getVendorName(invForm.vendorId)));return;}}
     {const amt=Number(invForm.amount)||((Number(invForm.taxable)||0)+(Number(invForm.igst)||0)+(Number(invForm.cgst)||0)+(Number(invForm.sgst)||0)+(Number(invForm.freight)||0)+(Number(invForm.roundOff)||0));const dIso=String(invForm.invoiceDate||'');const dmy=dIso.includes('-')?dIso.split('-').reverse().join('/'):dIso;
      const twin=invForm.vendorId&&invForm.vendorId!=='__new__'&&amt>0&&invoices.find(i=>i.id!==editInvoiceId&&String(i.vendorId)===String(invForm.vendorId)&&Math.abs((Number(i.amount)||0)-amt)<1&&(i.invoiceDate===dmy||i.invoiceDate===dIso)&&i.docNature===invForm.docNature);
-     if(twin&&!confirm('Possible duplicate: '+getVendorName(invForm.vendorId)+' already has bill '+twin.invoiceNo+' for ₹'+Math.round(amt).toLocaleString('en-IN')+' on '+dmy+'.\n\nSave this one as a separate bill anyway?'))return;}
+     if(twin&&!confirm('Possible duplicate: '+getVendorName(invForm.vendorId)+' already has invoice '+twin.invoiceNo+' for ₹'+Math.round(amt).toLocaleString('en-IN')+' on '+dmy+'.\n\nSave this one as a separate invoice anyway?'))return;}
     {const orig=editInvoiceId?invoices.find(i=>i.id===editInvoiceId):null;const ym=invoiceBookMonthOf(invForm);
      if((!orig||invoiceBookMonthOf(orig)!==ym)&&!canBookInvoiceInMonth(ym)){alert(invoiceMonthBlockMessage());return;}}
     if(!computedTotal){alert('Enter at least a Taxable Value.');return;}
@@ -1206,7 +1206,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     {const orig=editInvoiceId?invoices.find(i=>i.id===editInvoiceId):null;
      if(!invoiceApprovalOk(salonId,invForm.vendorId==='__new__'?'new:'+(invForm.newVendorName||''):invForm.vendorId,invForm.vendorId==='__new__'?invForm.newVendorName:getVendorName(invForm.vendorId),invForm.invoiceNo,computedTotal,orig?orig.amount:null))return;}
     if(outletSettings(salonId).attachmentRequired&&!invForm.attachment){alert('This outlet requires the document to be attached for every '+invForm.docNature+' — please attach it (📎 below) before saving.');return;}
-    if(!invForm.category){alert(typeof accActive==='function'&&accActive(salonId)?'Please select the ledger before saving.':'Please select a Category before saving.');return;}
+    if(!invForm.category){alert(typeof accActive==='function'&&accActive(salonId)?'Please select the ledger before saving.':'Please select a Ledger before saving.');return;}
     const isCN=isReducingNote(invForm); // Credit or Debit Note
     if(isCN&&invForm.category==='Fixed Assets'){alert('A '+invForm.docNature+' can’t be booked under Fixed Assets — reduce or remove the asset in the Fixed Assets register instead.');return;}
     if(invForm.category==='Fixed Assets'){
@@ -1225,7 +1225,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     if(!isCN&&typeof itdsOn==='function'&&itdsOn(salonId)){
       tdsF=itdsFieldsFor(invForm,amount);if(typeof tdsF==='string'){alert(tdsF);return;}
       if(editInvoiceId!==null){const o=invoices.find(i=>i.id===editInvoiceId);const paid=((o&&o.payments)||[]).filter(p=>p.mode!=='TDS').reduce((t,p)=>t+(Number(p.paidAmount)||0),0);
-        if(paid+tdsF.tdsAmt>amount+0.5){alert('Payments already recorded (₹'+Math.round(paid).toLocaleString('en-IN')+') plus TDS (₹'+tdsF.tdsAmt.toLocaleString('en-IN')+') come to more than the bill (₹'+amount.toLocaleString('en-IN')+'). Check the TDS or the payments.');return;}}
+        if(paid+tdsF.tdsAmt>amount+0.5){alert('Payments already recorded (₹'+Math.round(paid).toLocaleString('en-IN')+') plus TDS (₹'+tdsF.tdsAmt.toLocaleString('en-IN')+') come to more than the invoice (₹'+amount.toLocaleString('en-IN')+'). Check the TDS or the payments.');return;}}
     }
     if(invForm.docNature!=='Performa Invoice'&&!isCN&&editInvoiceId===null&&!billPoOk(salonId,invForm.vendorId,amount,invForm.invoiceNo))return;
     const dmy=(iso)=>{const p=String(iso||'').split('-');return p.length===3&&p[0].length===4?p[2]+'/'+p[1]+'/'+p[0]:iso;};
@@ -1309,7 +1309,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     const inv=invoices.find(x=>x.id===id);
     if(!inv)return;
     if(vendBlockIfLocked(inv.bookingDate||inv.invoiceDate))return;
-    if(!deleteApprovalOk(salonId,'inv',inv.id,'vendor bill '+(inv.invoiceNo||'(no number)')+' of '+getVendorName(inv.vendorId)+' for ₹'+Math.round(Number(inv.amount)||0).toLocaleString('en-IN')))return;
+    if(!deleteApprovalOk(salonId,'inv',inv.id,'vendor invoice '+(inv.invoiceNo||'(no number)')+' of '+getVendorName(inv.vendorId)+' for ₹'+Math.round(Number(inv.amount)||0).toLocaleString('en-IN')))return;
     if(!confirm('Delete invoice '+(inv.invoiceNo||'(no number)')+' for '+getVendorName(inv.vendorId)+'? This also removes any payments recorded against it, and clears the amount from Daily Sales & Exp if it was recorded from there.'))return;
     // Any payment(s) that came from Daily Sales & Exp need clearing back out there too, or the
     // amount is left sitting on that sheet with no invoice or payment behind it anymore.
@@ -1327,32 +1327,32 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const [bulkSelectedIds,setBulkSelectedIds]=useState(()=>new Set());
   const toggleBulkSelect=(id)=>setBulkSelectedIds(prev=>{const n=new Set(prev);if(n.has(id))n.delete(id);else n.add(id);return n;});
   // js/83: mark selected bills as sent to Tally Prime (or the outlet's software) — never twice.
-  const bulkTallyItems=()=>invoices.filter(inv=>bulkSelectedIds.has(inv.id)&&inv.docNature!=='Performa Invoice').map(inv=>({id:inv.id,sig:tallyInvSig(inv),snap:typeof tallyInvSnap==='function'?tallyInvSnap(inv):undefined,label:'Bill '+(inv.invoiceNo||inv.id)}));
+  const bulkTallyItems=()=>invoices.filter(inv=>bulkSelectedIds.has(inv.id)&&inv.docNature!=='Performa Invoice').map(inv=>({id:inv.id,sig:tallyInvSig(inv),snap:typeof tallyInvSnap==='function'?tallyInvSnap(inv):undefined,label:'Invoice '+(inv.invoiceNo||inv.id)}));
   const bulkMarkTallySent=()=>{const items=bulkTallyItems();const soft=accSoftOf(salonId);
-    if(!items.length){alert('Performa Invoices are not sent to '+soft+'. Select tax invoices / bills.');return;}
+    if(!items.length){alert('Performa Invoices are not sent to '+soft+'. Select tax invoices.');return;}
     const fresh=items.filter(it=>!accSentInfo(salonId,'inv',it.id));
-    if(!fresh.length){alert('All '+items.length+' selected bill(s) are already marked as sent to '+soft+'. A bill can’t be sent twice.');return;}
-    if(!confirm('Mark '+fresh.length+' bill(s) as sent to '+soft+'?'+(items.length>fresh.length?'\n\n'+(items.length-fresh.length)+' selected bill(s) are already sent and will be left as they are.':'')+'\n\nSalonOS will never send these to '+soft+' again (sync, Send to Tally or file download).'))return;
+    if(!fresh.length){alert('All '+items.length+' selected invoice(s) are already marked as sent to '+soft+'. An invoice can’t be sent twice.');return;}
+    if(!confirm('Mark '+fresh.length+' invoice(s) as sent to '+soft+'?'+(items.length>fresh.length?'\n\n'+(items.length-fresh.length)+' selected bill(s) are already sent and will be left as they are.':'')+'\n\nSalonOS will never send these to '+soft+' again (sync, Send to Tally or file download).'))return;
     const r=accMarkSent(salonId,'inv',fresh,'Marked from Invoices grid');setBulkSelectedIds(new Set());if(typeof refreshAll==='function')refreshAll();
-    if(typeof success==='function')success(r.done.length+' bill(s) marked as sent to '+soft+'.');else alert(r.done.length+' bill(s) marked as sent to '+soft+'.');};
+    if(typeof success==='function')success(r.done.length+' invoice(s) marked as sent to '+soft+'.');else alert(r.done.length+' invoice(s) marked as sent to '+soft+'.');};
   const bulkUnmarkTallySent=()=>{const soft=accSoftOf(salonId);const items=bulkTallyItems().filter(it=>accSentInfo(salonId,'inv',it.id));
-    if(!items.length){alert('None of the selected bills is marked as sent to '+soft+'.');return;}
+    if(!items.length){alert('None of the selected invoices is marked as sent to '+soft+'.');return;}
     const why=accAskUnmarkReason(salonId,items.length);if(!why)return;const d=accUnmarkSent(salonId,'inv',items,why);setBulkSelectedIds(new Set());if(typeof refreshAll==='function')refreshAll();
-    alert(d.length+' bill(s) unmarked — they will be sent to '+soft+' with the next send.');};
+    alert(d.length+' invoice(s) unmarked — they will be sent to '+soft+' with the next send.');};
   const bulkMarkPaidInFull=(entry)=>{
     const ids=bulkSelectedIds;
     if(!entry){setBulkPaidAsk({date:localTodayIso(),mode:'NEFT',ref:''});return;} // ask the payment date first
     const today=entry.date;if(vendBlockIfLocked(today))return;
     const eligible=invoices.filter(inv=>ids.has(inv.id)&&!isPI(inv)&&getBalance(inv)>0);
     if(!eligible.length){toastError('Nothing to mark paid — every selected row is either a Performa Invoice or already cleared.');return;}
-    if(typeof otOfferUndo==='function'){const snap=invoices,eids=new Set(eligible.map(e=>e.id));setTimeout(()=>otOfferUndo(eligible.length+' bill(s) marked paid',otUndoInvoices(snap,eids,setInvoices),salonId),50);}
+    if(typeof otOfferUndo==='function'){const snap=invoices,eids=new Set(eligible.map(e=>e.id));setTimeout(()=>otOfferUndo(eligible.length+' invoice(s) marked paid',otUndoInvoices(snap,eids,setInvoices),salonId),50);}
     setInvoices(prev=>prev.map(inv=>{
       if(!eligible.some(e=>e.id===inv.id))return inv;
       const bal=getBalance(inv);
       return{...inv,payments:[...inv.payments,{id:nextPrefixedId(inv.payments,'PMT-',3),paidAmount:bal,paidDate:today,mode:entry.mode||'Bank Transfer',ref:entry.ref||'',note:'Marked Paid in Full (bulk action)'}]};
     }));
     toastSuccess(eligible.length+' invoice'+(eligible.length===1?'':'s')+' marked Paid in Full on '+today.split('-').reverse().join('/'));
-    try{logAuditEvent(salonId,{entity:'Vendor Payment',entityId:'bulk',action:'Marked Paid in Full',summary:eligible.length+' bill(s) paid on '+today.split('-').reverse().join('/')+' by '+(entry.mode||'')+(entry.ref?' ref '+entry.ref:'')+': '+eligible.map(e=>e.invoiceNo).slice(0,10).join(', ')});}catch(e){}
+    try{logAuditEvent(salonId,{entity:'Vendor Payment',entityId:'bulk',action:'Marked Paid in Full',summary:eligible.length+' invoice(s) paid on '+today.split('-').reverse().join('/')+' by '+(entry.mode||'')+(entry.ref?' ref '+entry.ref:'')+': '+eligible.map(e=>e.invoiceNo).slice(0,10).join(', ')});}catch(e){}
     setBulkSelectedIds(new Set());setBulkPaidAsk(null);
   };
   const [showBulkDeleteConfirm,setShowBulkDeleteConfirm]=useState(false);
@@ -1365,10 +1365,10 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const saveMultiPay=({allocs,entry,total,bankRowId,vendorName})=>{
     if(vendBlockIfLocked(entry.paidDate))return;
     const blocked=allocs.map(a=>invoices.find(i=>i.id===a.id)).filter(inv=>inv&&invoiceNeedsApproval(inv,salonId));
-    if(blocked.length){toastError('Bill '+blocked.map(b=>b.invoiceNo).join(', ')+' is above the approval limit and not approved yet — a Super Admin has to approve it first.');return;}
+    if(blocked.length){toastError('Invoice '+blocked.map(b=>b.invoiceNo).join(', ')+' is above the approval limit and not approved yet — a Super Admin has to approve it first.');return;}
     const linkId=bankRowId!=null?'bank-'+bankRowId:undefined;
     const group='MP-'+Date.now().toString(36);
-    const noteFor=n=>'Part of one payment of ₹'+total.toLocaleString('en-IN')+' over '+allocs.length+' bills'+(entry.note?' — '+entry.note:'');
+    const noteFor=n=>'Part of one payment of ₹'+total.toLocaleString('en-IN')+' over '+allocs.length+' invoices'+(entry.note?' — '+entry.note:'');
     setInvoices(prev=>prev.map(inv=>{
       const a=allocs.find(x=>x.id===inv.id);if(!a)return inv;
       return{...inv,payments:[...(inv.payments||[]),{id:nextPrefixedId(inv.payments||[],'PMT-',3),paidAmount:a.amount,paidDate:entry.paidDate,mode:entry.mode,ref:entry.ref,note:noteFor(),multiPayGroup:group,...(linkId?{linkId}:{})}]};
@@ -1386,8 +1386,8 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
       const upd=fresh.map(r=>String(r.id)===String(bankRowId)?{...r,linkedInvoice:keys[0]||'',linkedInvoices:keys}:r);
       saveBankStatementRows(upd,salonId);setBankRows(upd);
     }
-    try{logAuditEvent(salonId,{entity:'Vendor Payment',entityId:group,action:'Added',summary:vendorName+' — one payment ₹'+total.toLocaleString('en-IN')+' over '+allocs.length+' bills ('+allocs.map(a=>(invoices.find(i=>i.id===a.id)||{}).invoiceNo).join(', ')+')'+(entry.ref?' ref '+entry.ref:'')});}catch(e){}
-    toastSuccess('Payment of ₹'+total.toLocaleString('en-IN')+' recorded over '+allocs.length+' bills.');
+    try{logAuditEvent(salonId,{entity:'Vendor Payment',entityId:group,action:'Added',summary:vendorName+' — one payment ₹'+total.toLocaleString('en-IN')+' over '+allocs.length+' invoices ('+allocs.map(a=>(invoices.find(i=>i.id===a.id)||{}).invoiceNo).join(', ')+')'+(entry.ref?' ref '+entry.ref:'')});}catch(e){}
+    toastSuccess('Payment of ₹'+total.toLocaleString('en-IN')+' recorded over '+allocs.length+' invoices.');
     setShowMultiPay(false);setBulkSelectedIds(new Set());
   };
   const bulkDeleteInvoices=()=>{
@@ -1427,14 +1427,14 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const approveInvoice=(id)=>{
     const u=currentSessionUser()||{};
     setInvoices(prev=>prev.map(inv=>inv.id===id?{...inv,approval:{status:'Approved',by:u.name||u.email||'',at:new Date().toISOString()}}:inv));
-    toastSuccess('Bill approved — it can be paid now.');
+    toastSuccess('Invoice approved — it can be paid now.');
   };
   const approvalCell=(inv)=>React.createElement(React.Fragment,null,
     React.createElement('span',{className:'badge badge-amber',title:'Above this outlet’s approval limit of ₹'+Number(outletSettings(salonId).invoiceApprovalLimit||0).toLocaleString('en-IN')},'Needs approval'),
     isApprover&&React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(47,95,224,0.12)',border:'1px solid rgba(47,95,224,0.35)',color:'var(--accent)',padding:'4px 8px',borderRadius:'var(--r)',cursor:'pointer',fontSize:11,fontWeight:500},onClick:()=>approveInvoice(inv.id)},'Approve'));
   const savePay=()=>{
     if(vendBlockIfLocked(payForm.paidDate))return;
-    {const tgt=invoices.find(i=>i.id===payForm.invoiceId);if(payForm.editingPaymentId===null&&tgt&&invoiceNeedsApproval(tgt,salonId)){toastError('This bill is above the approval limit and isn’t approved yet — a Super Admin has to approve it before it can be paid.');return;}}
+    {const tgt=invoices.find(i=>i.id===payForm.invoiceId);if(payForm.editingPaymentId===null&&tgt&&invoiceNeedsApproval(tgt,salonId)){toastError('This invoice is above the approval limit and isn’t approved yet — a Super Admin has to approve it before it can be paid.');return;}}
     if(!payForm.paidAmount||!payForm.paidDate){alert('Paid amount and date are required');return;}
     {const tgt=invoices.find(i=>i.id===payForm.invoiceId);if(tgt&&typeof ecPaymentOk==='function'&&!ecPaymentOk(salonId,tgt,payForm))return;}
     const linkId=matchedBankRowId!=null?'bank-'+matchedBankRowId:undefined;
@@ -1490,15 +1490,15 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     if(vendBlockIfLocked(p&&p.paidDate))return;
     // A TDS line belongs to the bill's "Deduct TDS" tick (js/65): removing it removes TDS from the bill.
     if(p&&p.mode==='TDS'){
-      if(!confirm('Remove TDS of ₹'+Math.round(Number(p.paidAmount)||0).toLocaleString('en-IN')+' from bill '+(inv.invoiceNo||'')+'? “Deduct TDS” is unticked and the full amount becomes payable to the vendor again.'))return;
+      if(!confirm('Remove TDS of ₹'+Math.round(Number(p.paidAmount)||0).toLocaleString('en-IN')+' from invoice '+(inv.invoiceNo||'')+'? “Deduct TDS” is unticked and the full amount becomes payable to the vendor again.'))return;
       const off={tdsApplicable:false,tdsSection:'',tdsRate:'',tdsAmt:0,tdsManual:false};
       setInvoices(prev=>prev.map(x=>x.id===invoiceId?{...x,...off,payments:(x.payments||[]).filter(q=>q.mode!=='TDS')}:x));
       setViewInv(v=>v&&v.id===invoiceId?{...v,inv:{...v.inv,...off,payments:(v.inv.payments||[]).filter(q=>q.mode!=='TDS')}}:v);
       if(editInvoiceId===invoiceId)setInvForm(f=>({...f,...off,payments:(f.payments||[]).filter(q=>q.mode!=='TDS')}));
-      toastSuccess('TDS removed from bill '+(inv.invoiceNo||''));
+      toastSuccess('TDS removed from invoice '+(inv.invoiceNo||''));
       return;
     }
-    if(p&&!deleteApprovalOk(salonId,'pay',p.id,'payment of ₹'+Math.round(Number(p.paidAmount)||0).toLocaleString('en-IN')+' on '+(p.paidDate||'')+' against bill '+(inv.invoiceNo||'')+' of '+getVendorName(inv.vendorId)))return;
+    if(p&&!deleteApprovalOk(salonId,'pay',p.id,'payment of ₹'+Math.round(Number(p.paidAmount)||0).toLocaleString('en-IN')+' on '+(p.paidDate||'')+' against invoice '+(inv.invoiceNo||'')+' of '+getVendorName(inv.vendorId)))return;
     if(!confirm('Delete this payment record? The invoice balance will increase accordingly, and the amount will be cleared from Daily Sales & Exp if it was recorded from there.'))return;
     if(inv&&p&&p.note==='Auto-recorded from Daily Sales & Exp')clearDsePaymentAmountFor(salonId,inv.category,p.paidDate,p.paidAmount);
     if(p&&p.note!=='Auto-recorded from Daily Sales & Exp'&&typeof vpBinStash==='function')vpBinStash(salonId,'payment',p,{invoiceId,invoiceNo:inv.invoiceNo,vendorId:inv.vendorId});
@@ -1587,7 +1587,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const vendorOwed=vid=>invoices.filter(i=>i.vendorId===vid&&!isPI(i)).reduce((t,i)=>t+Math.max(0,getBalance(i)),0);
   const vAdv=vendorAdvancesFor(salonId);const vendorAdvOf=vid=>vAdv[vid]||0;const vendorNet=vid=>vendorOwed(vid)-vendorAdvOf(vid);
   const vendorTotalsFooter=shown=>{const o=shown.reduce((t,v)=>t+vendorOwed(v.id),0),a=shown.reduce((t,v)=>t+vendorAdvOf(v.id),0);
-    return'Bills outstanding '+rupee(o)+(a?' · advances '+rupee(a)+' · net payable '+rupee(o-a):'')+' (vendors shown)';};
+    return'Invoices outstanding '+rupee(o)+(a?' · advances '+rupee(a)+' · net payable '+rupee(o-a):'')+' (vendors shown)';};
   const vendorGridColumns=full=>[
     {key:'id',label:'Code',width:80,mono:true},
     {key:'name',label:'Vendor Name',render:v=>React.createElement('span',{style:{fontWeight:600}},v.name)},
@@ -1597,14 +1597,14 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
         return v.state?React.createElement('span',{style:bad?{color:'var(--red)',fontWeight:600}:undefined,title:bad||''},(bad?'⚠ ':'')+v.state)
           :g?React.createElement('span',{style:{color:'var(--text3)'},title:'From the GSTIN — open and save the vendor to store it'},g):'—';}},
     {key:'gst',label:'GSTIN',width:150,mono:true},
-    (typeof accVendorGroupCol==='function'?accVendorGroupCol(salonId):{key:'cat',label:'Category',width:130}),
+    (typeof accVendorGroupCol==='function'?accVendorGroupCol(salonId):{key:'cat',label:'Ledger',width:130}),
     {key:'contact',label:'Contact Person',width:130},
     {key:'phone',label:'Mobile',width:110,mono:true},
     full&&{key:'terms',label:'Payment Terms',width:110},
     {key:'status',label:'Status',width:80,render:v=>React.createElement('span',{className:'badge '+(v.status==='Active'?'badge-green':'badge-gray')},v.status||'—')},
-    {key:'owed',label:'Bills O/S',width:105,align:'right',get:v=>String(Math.round(vendorOwed(v.id))),render:v=>rupee(vendorOwed(v.id))},
-    {key:'adv',label:'Advance',width:95,align:'right',get:v=>String(Math.round(vendorAdvOf(v.id))),render:v=>vendorAdvOf(v.id)?React.createElement('span',{style:{color:'#b45309',fontWeight:600},title:'Paid in advance (Bank → Mapping), not yet adjusted against a bill'},rupee(vendorAdvOf(v.id))):'—'},
-    {key:'net',label:'Net Payable',width:110,align:'right',get:v=>String(Math.round(vendorNet(v.id))),render:v=>{const n=vendorNet(v.id);return React.createElement('span',{style:{fontWeight:700,color:n<-0.5?'#15803d':undefined},title:n<-0.5?'Advance is more than the bills — '+rupee(-n)+' still to be adjusted':''},n<-0.5?'('+rupee(-n)+') adv':rupee(n));}}
+    {key:'owed',label:'Invoices O/S',width:105,align:'right',get:v=>String(Math.round(vendorOwed(v.id))),render:v=>rupee(vendorOwed(v.id))},
+    {key:'adv',label:'Advance',width:95,align:'right',get:v=>String(Math.round(vendorAdvOf(v.id))),render:v=>vendorAdvOf(v.id)?React.createElement('span',{style:{color:'#b45309',fontWeight:600},title:'Paid in advance (Bank → Mapping), not yet adjusted against an invoice'},rupee(vendorAdvOf(v.id))):'—'},
+    {key:'net',label:'Net Payable',width:110,align:'right',get:v=>String(Math.round(vendorNet(v.id))),render:v=>{const n=vendorNet(v.id);return React.createElement('span',{style:{fontWeight:700,color:n<-0.5?'#15803d':undefined},title:n<-0.5?'Advance is more than the invoices — '+rupee(-n)+' still to be adjusted':''},n<-0.5?'('+rupee(-n)+') adv':rupee(n));}}
   ].filter(Boolean);
   const outstandingInvBase=invoices.filter(inv=>!isPI(inv)&&getBalance(inv)>0);
   const outQ=outstandingSearch.trim().toLowerCase();
@@ -1652,8 +1652,8 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
         React.createElement('input',{ref:bulkFileRef,type:'file',accept:'.xlsx,.xls',style:{display:'none'},onChange:handleBulkImportFile}),
         React.createElement('button',{className:'btn btn-ghost btn-sm',disabled:bulkBusy,onClick:()=>bulkFileRef.current&&bulkFileRef.current.click()},bulkBusy?'Importing…':'📥 Bulk Import Invoices'),
         React.createElement('button',{className:'btn btn-ghost btn-sm',style:{color:'var(--blue)',borderColor:'rgba(74,158,255,0.4)'},onClick:()=>{setInvForm(BLANK_INV);setEditInvoiceId(null);setIntakeInitial(null);setShowIntake(true);}},'+ Add Invoice'),
-        (waNew>0||waInboxLoad(salonId).length>0)&&React.createElement('button',{className:'btn btn-ghost btn-sm',style:{color:waNew?'var(--green)':'var(--text2)'},onClick:()=>setShowWaInbox(true)},'📥 WhatsApp bills'+(waNew?' ('+waNew+')':'')),
-        React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(76,175,125,0.15)',border:'1px solid rgba(76,175,125,0.45)',color:'var(--green)',fontWeight:600},title:'One payment against several bills of the same vendor',onClick:()=>setShowMultiPay('pick')},'💳 Pay Vendor'),
+        (waNew>0||waInboxLoad(salonId).length>0)&&React.createElement('button',{className:'btn btn-ghost btn-sm',style:{color:waNew?'var(--green)':'var(--text2)'},onClick:()=>setShowWaInbox(true)},'📥 WhatsApp invoices'+(waNew?' ('+waNew+')':'')),
+        React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(76,175,125,0.15)',border:'1px solid rgba(76,175,125,0.45)',color:'var(--green)',fontWeight:600},title:'One payment against several invoices of the same vendor',onClick:()=>setShowMultiPay('pick')},'💳 Pay Vendor'),
         React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>setShowVendorList(true)},'📋 Vendors ('+vendors.length+') — view / edit'),
         React.createElement('button',{className:'btn btn-primary btn-sm',onClick:()=>{setVForm(BLANK_V);setEditVendor(null);vendorForBill.current=false;setShowVendorModal(true);}},'+ Add Vendor')
       )
@@ -1681,7 +1681,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
           React.createElement('button',{className:'btn btn-primary btn-sm',onClick:()=>{setVForm(BLANK_V);setEditVendor(null);vendorForBill.current=false;setShowVendorModal(true);}},'+ Add Vendor')),
         React.createElement(FilterGrid,{rows:[...vendors].sort((a,b)=>String(a.name).localeCompare(String(b.name))),rowKey:v=>v.id,countIn:'name',
           emptyText:'No vendors yet.',onRowOpen:openEditVendor,maxHeight:'60vh',columns:vendorGridColumns(false),
-          actions:v=>React.createElement('div',{style:{display:'flex',gap:6}},vendorOwed(v.id)>0.5&&React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(76,175,125,0.15)',border:'1px solid rgba(76,175,125,0.45)',color:'var(--green)'},title:'One payment against the pending bills of this vendor',onClick:()=>{setShowVendorList(false);setShowMultiPay(v.id);}},'💳 Pay'),React.createElement('button',{className:'btn btn-primary btn-sm',onClick:()=>openEditVendor(v)},'✏ Edit'),React.createElement('button',{className:'btn btn-sm',title:'Delete this vendor',style:{background:'rgba(255,107,107,0.1)',border:'1px solid rgba(255,107,107,0.35)',color:'var(--red)'},onClick:()=>deleteVendor(v.id)},'🗑 Delete')),
+          actions:v=>React.createElement('div',{style:{display:'flex',gap:6}},vendorOwed(v.id)>0.5&&React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(76,175,125,0.15)',border:'1px solid rgba(76,175,125,0.45)',color:'var(--green)'},title:'One payment against the pending invoices of this vendor',onClick:()=>{setShowVendorList(false);setShowMultiPay(v.id);}},'💳 Pay'),React.createElement('button',{className:'btn btn-primary btn-sm',onClick:()=>openEditVendor(v)},'✏ Edit'),React.createElement('button',{className:'btn btn-sm',title:'Delete this vendor',style:{background:'rgba(255,107,107,0.1)',border:'1px solid rgba(255,107,107,0.35)',color:'var(--red)'},onClick:()=>deleteVendor(v.id)},'🗑 Delete')),
           footer:vendorTotalsFooter}),
         React.createElement('div',{style:{display:'flex',justifyContent:'flex-end',marginTop:12}},
           React.createElement('button',{className:'btn btn-ghost',onClick:()=>setShowVendorList(false)},'Close')))),
@@ -1727,8 +1727,8 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
           React.createElement('option',{value:''},'All Vendors'),
           vendors.map(v=>React.createElement('option',{key:v.id,value:v.id},v.name))
         ),
-        React.createElement('select',{className:'form-control',style:{width:'auto'},value:filterCat,onChange:e=>setFilterCat(e.target.value),title:'Show one category of bills — the bill’s own category, else its vendor’s'},
-          React.createElement('option',{value:''},'All Categories'),
+        React.createElement('select',{className:'form-control',style:{width:'auto'},value:filterCat,onChange:e=>setFilterCat(e.target.value),title:'Show one ledger of invoices — the invoice’s own ledger, else its vendor’s'},
+          React.createElement('option',{value:''},'All Ledgers'),
           invCats.map(c=>React.createElement('option',{key:c,value:c},c+' ('+invoices.filter(i=>invCatOf(i)===c&&inView(i)).length+')'))
         ),
         (filterVendor||filterCat||search)&&React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>{setFilterVendor('');setFilterCat('');setSearch('');}},'✕ Clear')
@@ -1754,8 +1754,8 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
         bulkSelectedIds.size>0&&React.createElement('div',{style:{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',padding:'10px 14px',background:'rgba(47,95,224,0.08)',border:'1px solid rgba(47,95,224,0.3)',borderRadius:'var(--r)',marginBottom:14}},
           React.createElement('span',{style:{fontSize:12.5,fontWeight:600,color:'var(--text)'}},bulkSelectedIds.size+' selected'),
           React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(76,175,125,0.15)',border:'1px solid rgba(76,175,125,0.4)',color:'var(--green)',padding:'5px 12px',borderRadius:'var(--r)',cursor:'pointer',fontSize:12,fontWeight:500},onClick:()=>bulkMarkPaidInFull()},'✓ Mark Paid in Full…'),
-          React.createElement('button',{className:'btn btn-primary btn-sm',onClick:()=>setShowMultiPay(true),title:'One cheque / transfer paid against several bills of the same vendor'},'💳 One payment for selected'),
-          typeof accMarkSent==='function'&&React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(74,158,255,0.12)',border:'1px solid rgba(74,158,255,0.4)',color:'var(--blue)',padding:'5px 12px',borderRadius:'var(--r)',cursor:'pointer',fontSize:12,fontWeight:600},onClick:bulkMarkTallySent,title:'Record that these bills are already in '+accSoftOf(salonId)+' — they will never be sent again'},'📤 Mark as sent to '+accSoftOf(salonId)),
+          React.createElement('button',{className:'btn btn-primary btn-sm',onClick:()=>setShowMultiPay(true),title:'One cheque / transfer paid against several invoices of the same vendor'},'💳 One payment for selected'),
+          typeof accMarkSent==='function'&&React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(74,158,255,0.12)',border:'1px solid rgba(74,158,255,0.4)',color:'var(--blue)',padding:'5px 12px',borderRadius:'var(--r)',cursor:'pointer',fontSize:12,fontWeight:600},onClick:bulkMarkTallySent,title:'Record that these invoices are already in '+accSoftOf(salonId)+' — they will never be sent again'},'📤 Mark as sent to '+accSoftOf(salonId)),
           typeof accMarkSent==='function'&&invoices.some(inv=>bulkSelectedIds.has(inv.id)&&accSentInfo(salonId,'inv',inv.id))&&React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:bulkUnmarkTallySent,title:'Only if they were deleted from '+accSoftOf(salonId)+' — needs a reason'},'↩ Unmark sent'),
           React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(255,107,107,0.1)',border:'1px solid rgba(255,107,107,0.3)',color:'var(--red)',padding:'5px 12px',borderRadius:'var(--r)',cursor:'pointer',fontSize:12,fontWeight:500},onClick:()=>setShowBulkDeleteConfirm(true)},'🗑 Delete Selected'),
           React.createElement('button',{className:'btn btn-ghost btn-sm',style:{marginLeft:'auto'},onClick:()=>setBulkSelectedIds(new Set())},'Clear selection')
@@ -1776,8 +1776,8 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
               React.createElement('th',{key:k||'x'+ci},k&&React.createElement('input',{type:'search',value:invBox[k]||'','aria-label':'Filter '+k,onChange:e=>{const v=e.target.value;setInvBox(p=>({...p,[k]:v}));}}))))),
             invFilters.filteredRows.length===0
               ?React.createElement('tbody',null,React.createElement('tr',null,React.createElement('td',{colSpan:15,style:{padding:0}},(()=>{
-                const on=[filterVendor&&'vendor: '+getVendorName(filterVendor),filterCat&&'category: '+filterCat,search&&'search: “'+search+'”',invView!=='all'&&'showing: '+({month:'invoices of '+viewMonthLabel,pending:'pending — all months',pendingMonth:'pending — '+viewMonthLabel}[invView]||invView),invFilters.hasActiveFilters&&'column filters'].filter(Boolean);
-                return typeof PresEmpty==='function'?React.createElement(PresEmpty,{icon:'🧾',title:on.length?'No bills match these filters':'No bills yet',text:on.length?'Filters on — '+on.join(' · '):'Add the first bill with “+ Add Invoice”.',
+                const on=[filterVendor&&'vendor: '+getVendorName(filterVendor),filterCat&&'ledger: '+filterCat,search&&'search: “'+search+'”',invView!=='all'&&'showing: '+({month:'invoices of '+viewMonthLabel,pending:'pending — all months',pendingMonth:'pending — '+viewMonthLabel}[invView]||invView),invFilters.hasActiveFilters&&'column filters'].filter(Boolean);
+                return typeof PresEmpty==='function'?React.createElement(PresEmpty,{icon:'🧾',title:on.length?'No invoices match these filters':'No invoices yet',text:on.length?'Filters on — '+on.join(' · '):'Add the first invoice with “+ Add Invoice”.',
                   actionLabel:on.length?'Clear all filters':null,onAction:()=>{setFilterVendor('');setFilterCat('');setSearch('');setInvView('all');if(invFilters.clearAll)invFilters.clearAll();}}):'No invoices found.';})())))
               :React.createElement('tbody',null,invFilters.filteredRows.map((inv,i)=>{
                 const paid=getPaid(inv);
@@ -1807,7 +1807,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                   ),
                   React.createElement('td',{'data-xr':i,'data-xc':3,style:{background:sel(3)}},(invCategoryOf(inv)||invGroupOf(inv))?React.createElement('div',null,
                     React.createElement('div',{style:{fontSize:12,fontWeight:500,whiteSpace:'nowrap'}},invCategoryOf(inv)||'—'),
-                    invGroupOf(inv)&&React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:2,whiteSpace:'nowrap'},title:inv.ledgerGroup?'Ledger group saved on this bill':'Group of its ledger — saved when the bill is next saved'},invGroupOf(inv)))
+                    invGroupOf(inv)&&React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:2,whiteSpace:'nowrap'},title:inv.ledgerGroup?'Ledger group saved on this invoice':'Group of its ledger — saved when the invoice is next saved'},invGroupOf(inv)))
                     :React.createElement('span',{style:{color:'var(--red)',fontSize:11.5}},'No ledger')),
                   React.createElement('td',{'data-xr':i,'data-xc':4,style:{background:sel(4)}},React.createElement('span',{style:{fontSize:12,color:'var(--text2)'}},inv.desc||'—')),
                   React.createElement('td',{'data-xr':i,'data-xc':5,style:{background:sel(5)}},React.createElement('span',{style:{fontSize:12}},inv.invoiceDate||'—')),
@@ -1870,7 +1870,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                     React.createElement('div',{style:{display:'flex',gap:4}},
                       !pi&&!cleared&&(invoiceNeedsApproval(inv,salonId)?approvalCell(inv):React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(76,175,125,0.15)',border:'1px solid rgba(76,175,125,0.4)',color:'var(--green)',padding:'4px 8px',borderRadius:'var(--r)',cursor:'pointer',fontSize:11,fontWeight:500},onClick:()=>openPayFor(inv,'pay')},'Pay')),
                       // View / Edit / Delete in one ⋯ menu — the row keeps only its main action (Pay)
-                      React.createElement(MenuButton,{label:'⋯',fixed:true,title:'View, edit or delete this bill',className:'btn btn-ghost btn-sm',style:{padding:'2px 10px',fontSize:16,lineHeight:1},items:[
+                      React.createElement(MenuButton,{label:'⋯',fixed:true,title:'View, edit or delete this invoice',className:'btn btn-ghost btn-sm',style:{padding:'2px 10px',fontSize:16,lineHeight:1},items:[
                         {label:'👁 View',onClick:()=>{setViewInv({inv,id:inv.id});setShowViewModal(true);}},
                         {label:'✎ Edit',onClick:()=>editInvoice(inv.id)},
                         typeof BillHistoryButton==='function'&&{label:'🕘 History',onClick:()=>setHistInv(inv)},
@@ -2082,7 +2082,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
         ),
         React.createElement('div',{className:'grid2',style:{marginTop:16}},
           React.createElement('div',{className:'card'},
-            React.createElement('div',{className:'card-title'},'Vendors by Category'),
+            React.createElement('div',{className:'card-title'},'Vendors by Ledger'),
             catList.length===0
               ?React.createElement('div',{style:{textAlign:'center',padding:24,color:'var(--text3)',fontSize:12}},'No vendors yet.')
               :catList.map(([cat,count])=>React.createElement('div',{key:cat,style:{marginBottom:10}},
@@ -2178,7 +2178,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     showWaInbox&&React.createElement(WhatsAppInbox,{salonId,onClose:()=>setShowWaInbox(false),
       onReview:(draft)=>{setShowWaInbox(false);setInvForm(BLANK_INV);setEditInvoiceId(null);setIntakeInitial({ai:draft.ai,attachment:draft.file,draftId:draft.id});setShowIntake(true);}}),
     tab==='invoices'&&typeof PhoneActionBar==='function'&&React.createElement(PhoneActionBar,{actions:[
-      {icon:'＋',label:'Add bill',onClick:()=>{setInvForm(BLANK_INV);setEditInvoiceId(null);setIntakeInitial(null);setShowIntake(true);}},
+      {icon:'＋',label:'Add invoice',onClick:()=>{setInvForm(BLANK_INV);setEditInvoiceId(null);setIntakeInitial(null);setShowIntake(true);}},
       {icon:'📷',label:'Photo',onClick:()=>{setInvForm(BLANK_INV);setEditInvoiceId(null);setIntakeInitial(null);setShowIntake(true);setTimeout(()=>{const c=document.getElementById('intake-camera');if(c)c.click();},300);}},
       {icon:'⌕',label:'Search',onClick:()=>{const i=document.querySelector('.content input[type=search]');if(i){i.scrollIntoView({block:'center'});i.focus();}}}]}),
     showIntake&&React.createElement(InvoiceIntake,{vendors,salonId,initial:intakeInitial,
@@ -2208,7 +2208,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
           periodFrom:d.periodFrom||'',periodTo:d.periodTo||'', // bill period read from the bill — a bill for several months is split over them
           category:d.category||(addVendor?defaultVendorCategoryFor(salonId):(matchedVendor?matchedVendor.cat:''))});
         if(d._attachment)setInvForm(f=>({...f,attachment:d._attachment})); // already in cloud storage (WhatsApp bill)
-        else if(d._file)readFileAsAttachment(d._file,rec=>setInvForm(f=>({...f,attachment:rec})),err=>toastError(err==='size'?'The bill is too large to attach (max 4MB) — attach a smaller copy.':'Could not attach the bill — please attach it again.'));
+        else if(d._file)readFileAsAttachment(d._file,rec=>setInvForm(f=>({...f,attachment:rec})),err=>toastError(err==='size'?'The invoice is too large to attach (max 4MB) — attach a smaller copy.':'Could not attach the invoice — please attach it again.'));
         setShowIntake(false);setShowInvModal(true);
       }}),
     showInvModal&&React.createElement('div',{className:'modal-overlay',onClick:()=>{setShowInvModal(false);setEditInvoiceId(null);}},
@@ -2253,16 +2253,16 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
             React.createElement('div',{className:'form-group',style:{marginBottom:0}},React.createElement('label',null,'Mobile No.'),React.createElement('input',{className:'form-control',value:invForm.newVendorPhone,onChange:ic('newVendorPhone'),placeholder:'98xxxxxxxx'})),
             React.createElement('div',{className:'form-group',style:{marginBottom:0}},React.createElement('label',null,'Payment Terms'),React.createElement('select',{className:'form-control',value:invForm.newVendorTerms,onChange:ic('newVendorTerms')},['7 days','15 days','30 days','45 days','60 days','90 days','Advance'].map(t=>React.createElement('option',{key:t},t))))
           ),
-          React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:6}},'The vendor’s category is taken from the Category chosen below.')
+          React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:6}},'The vendor’s ledger is taken from the Ledger chosen below.')
         ),
         React.createElement('div',{className:'form-row cols3'},
           typeof accActive==='function'&&accActive(salonId)?React.createElement(BillLedgerField,{sid:salonId,form:invForm,setForm:setInvForm,cats:withBizCategories(['Purchase of Cosmetic','Housekeeping','Equipment','Utilities','Rent','DG Rent','Drycleaning Expenses','Professional Fee','Staff Room Rent','Royalty','Electricity Expenses','Water Expenses','Uniform Expenses','Telephone & Internet Expenses','Maintenance Expenses','Marketing','Fixed Assets','Other'],salonId),onCategory:val=>setInvForm(f=>({...f,category:val,assetLines:(val==='Fixed Assets'&&(!f.assetLines||!f.assetLines.length))?[{id:'AL1',name:'',amount:''}]:(f.assetLines||[])}))}):React.createElement('div',{className:'form-group'},
-            React.createElement('label',null,'Category *'),
+            React.createElement('label',null,'Ledger *'),
             React.createElement('select',{className:'form-control',value:invForm.category||'',onChange:e=>{
               const val=e.target.value;
               setInvForm(f=>({...f,category:val,assetLines:(val==='Fixed Assets'&&(!f.assetLines||!f.assetLines.length))?[{id:'AL1',name:'',amount:''}]:(f.assetLines||[])}));
             }},
-              React.createElement('option',{value:''},'— Select Category —'),
+              React.createElement('option',{value:''},'— Select Ledger —'),
               withBizCategories(['Purchase of Cosmetic','Housekeeping','Equipment','Utilities','Rent','DG Rent','Drycleaning Expenses','Professional Fee','Staff Room Rent','Royalty','Electricity Expenses','Water Expenses','Uniform Expenses','Telephone & Internet Expenses','Maintenance Expenses','Marketing','Fixed Assets','Other'],salonId).map(c=>React.createElement('option',{key:c,value:c},c))
             )
           )
@@ -2360,7 +2360,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
           return React.createElement('div',{style:{background:'var(--bg3)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:'10px 12px',marginBottom:14}},
             React.createElement('label',{style:{display:'flex',gap:8,alignItems:'center',fontSize:12.5,fontWeight:600,cursor:'pointer'}},
               React.createElement('input',{type:'checkbox',checked:on,onChange:e=>{if(e.target.checked)two();else setInvForm(f=>({...f,periodFrom:'',periodTo:''}));}}),
-              'Bill covers more than one month (e.g. a 2-month electricity bill) — split it equally in the P&L'),
+              'Invoice covers more than one month (e.g. a 2-month electricity invoice) — split it equally in the P&L'),
             on&&React.createElement('div',{style:{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center',marginTop:8,fontSize:11.5,color:'var(--text2)'}},
               'Quick:',
               [['Previous + this month',-1,0],['This + next month (advance)',0,1],['This + next 2 months (advance)',0,2]].map(([l,a,b])=>React.createElement('button',{key:l,type:'button',className:'btn btn-ghost btn-sm',style:{fontSize:11,padding:'2px 9px'},
@@ -2373,7 +2373,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
               React.createElement('input',{type:'number',className:'form-control',style:{width:130},placeholder:'equal split',value:invForm.splitFirst||'',onChange:ic('splitFirst')}),
               Number(invForm.splitFirst)>0&&tot>0&&React.createElement('span',null,(Number(invForm.splitFirst)<tot?'rest '+rupee(Math.round((tot-Number(invForm.splitFirst))*100)/100)+(sp.months>2?' shared by the other months':' in '+monthLabelOfIndex(sp.last)):'must be less than the total'))),
             on&&React.createElement('div',{style:{fontSize:12,marginTop:8,color:sp?'var(--text)':'var(--orange)',lineHeight:1.6}},
-              sp?(sp.months>1?(tot>0?'P&L: '+billSplitText(tot,sp,invForm.splitFirst):'P&L: the bill total will be split equally over '+sp.months+' months ('+monthLabelOfIndex(sp.first)+' – '+monthLabelOfIndex(sp.last)+').'):'One month — the whole bill goes in '+monthLabelOfIndex(sp.first)+'.'):'Choose the From and To months printed on the bill (To can’t be before From).'));
+              sp?(sp.months>1?(tot>0?'P&L: '+billSplitText(tot,sp,invForm.splitFirst):'P&L: the invoice total will be split equally over '+sp.months+' months ('+monthLabelOfIndex(sp.first)+' – '+monthLabelOfIndex(sp.last)+').'):'One month — the whole invoice goes in '+monthLabelOfIndex(sp.first)+'.'):'Choose the From and To months printed on the invoice (To can’t be before From).'));
         })(),
         React.createElement('div',{className:'form-row cols2'},
           React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-96'},'Due Date'),React.createElement('input',{id:'f-96',type:'date',className:'form-control',value:invForm.dueDate,onChange:ic('dueDate')}))
@@ -2433,13 +2433,13 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     histInv&&typeof BillHistoryButton==='function'&&React.createElement(BillHistoryButton,{sid:salonId,inv:histInv,startOpen:true,onClose:()=>setHistInv(null)}),
     bulkPaidAsk&&React.createElement('div',{className:'modal-overlay',onClick:()=>setBulkPaidAsk(null)},
       React.createElement('div',{className:'modal',style:{width:440},onClick:e=>e.stopPropagation()},
-        React.createElement('div',{className:'modal-title'},'✓ Mark '+bulkSelectedIds.size+' bill'+(bulkSelectedIds.size===1?'':'s')+' as Paid in Full'),
-        React.createElement('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:12}},'Each selected bill gets a payment of its full balance on this date. For one bank payment covering several bills, use “💳 One payment for selected” instead — it also maps the bank line.'),
+        React.createElement('div',{className:'modal-title'},'✓ Mark '+bulkSelectedIds.size+' invoice'+(bulkSelectedIds.size===1?'':'s')+' as Paid in Full'),
+        React.createElement('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:12}},'Each selected invoice gets a payment of its full balance on this date. For one bank payment covering several invoices, use “💳 One payment for selected” instead — it also maps the bank line.'),
         React.createElement('div',{className:'form-row cols2'},
           React.createElement('div',{className:'form-group'},React.createElement('label',null,'Date of Payment *'),React.createElement('input',{type:'date',className:'form-control',value:bulkPaidAsk.date,max:localTodayIso(),onChange:e=>{const v=e.target.value;setBulkPaidAsk(p=>({...p,date:v}));}})),
           React.createElement('div',{className:'form-group'},React.createElement('label',null,'Payment Mode'),React.createElement('select',{className:'form-control',value:bulkPaidAsk.mode,onChange:e=>{const v=e.target.value;setBulkPaidAsk(p=>({...p,mode:v}));}},PAY_MODES.filter(m=>m!=='Cash').map(m=>React.createElement('option',{key:m},m))))),
         React.createElement('div',{className:'form-group'},React.createElement('label',null,'Reference / UTR No.'),React.createElement('input',{className:'form-control',value:bulkPaidAsk.ref,placeholder:'Optional',onChange:e=>{const v=e.target.value;setBulkPaidAsk(p=>({...p,ref:v}));}})),
-        React.createElement('div',{style:{fontSize:11,color:'var(--text3)',marginBottom:12}},'Cash payments: use Pay on each bill, so the cash is also entered in Daily Sales & Exp.'),
+        React.createElement('div',{style:{fontSize:11,color:'var(--text3)',marginBottom:12}},'Cash payments: use Pay on each invoice, so the cash is also entered in Daily Sales & Exp.'),
         React.createElement('div',{className:'modal-actions'},
           React.createElement('button',{className:'btn btn-ghost',onClick:()=>setBulkPaidAsk(null)},'Cancel'),
           React.createElement('button',{className:'btn btn-primary',disabled:!bulkPaidAsk.date,onClick:()=>bulkMarkPaidInFull(bulkPaidAsk)},'✓ Mark Paid on '+String(bulkPaidAsk.date||'').split('-').reverse().join('/'))))),
@@ -3029,7 +3029,7 @@ function VendorLedgerPanel({salon,invoices,vendors,period}){
   const title=()=>'Vendor Ledger — '+(v?v.name:'')+' — '+dmy(from)+' to '+dmy(to);
   const exportXlsx=()=>{
     if(!L)return;
-    const aoa=[[title()],[],['Date','Type','Reference','Details','Debit (Paid)','Credit (Bill)','Balance'],
+    const aoa=[[title()],[],['Date','Type','Reference','Details','Debit (Paid)','Credit (Invoice)','Balance'],
       ['','Opening balance','','','','',L.opening],
       ...L.rows.map(r=>[dmy(r.date),r.type,r.ref,r.desc,r.debit||'',r.credit||'',r.balance]),
       ['','Total for period','','',L.debit,L.credit,''],['','Closing balance','','','','',L.closing]];
@@ -3040,7 +3040,7 @@ function VendorLedgerPanel({salon,invoices,vendors,period}){
     if(!L)return;
     const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
     const tr=c=>'<tr>'+c.map((x,i)=>'<td'+(i>=4?' class="num"':'')+'>'+esc(x)+'</td>').join('')+'</tr>';
-    const body='<table><thead><tr><th>Date</th><th>Type</th><th>Reference</th><th>Details</th><th class="num">Debit (Paid)</th><th class="num">Credit (Bill)</th><th class="num">Balance</th></tr></thead><tbody>'
+    const body='<table><thead><tr><th>Date</th><th>Type</th><th>Reference</th><th>Details</th><th class="num">Debit (Paid)</th><th class="num">Credit (Invoice)</th><th class="num">Balance</th></tr></thead><tbody>'
       +tr(['','Opening balance','','','','',balTxt(L.opening)])
       +L.rows.map(r=>tr([dmy(r.date),r.type,r.ref,r.desc,r.debit?f(r.debit):'',r.credit?f(r.credit):'',balTxt(r.balance)])).join('')
       +tr(['','Total for period','','',f(L.debit),f(L.credit),''])+tr(['','Closing balance','','','','',balTxt(L.closing)])+'</tbody></table>';
@@ -3064,12 +3064,12 @@ function VendorLedgerPanel({salon,invoices,vendors,period}){
       L&&v&&h('button',{className:'btn btn-ghost btn-sm',title:'Statement of account with a balance-confirmation request — shares on WhatsApp / email',onClick:async()=>{try{const r=await shareVendorConfirmation(salon,v,L,from,to);if(r==='downloaded')window.alert('Saved the PDF — this vendor has no phone or email in Vendors, so send it yourself.');}catch(e){window.alert('Could not create the confirmation: '+(e.message||e));}}},'📨 Balance confirmation')),
     !vid?h('div',{className:'help-note'},'Add a vendor first.'):from&&to&&from>to?h('div',{className:'help-note'},'"From" is after "To".'):h(React.Fragment,null,
       h('div',{className:'grid4',style:{marginBottom:12}},
-        box('Opening Balance',balTxt(L.opening),'blue'),box('Bills in period',f(L.credit),'amber'),box('Paid in period',f(L.debit),'green'),box('Closing Balance',balTxt(L.closing),'red')),
+        box('Opening Balance',balTxt(L.opening),'blue'),box('Invoices in period',f(L.credit),'amber'),box('Paid in period',f(L.debit),'green'),box('Closing Balance',balTxt(L.closing),'red')),
       h('div',{className:'card'},h('div',{className:'table-wrap'},h('table',null,
-        h('thead',null,h('tr',null,['Date','Type','Reference','Details','Debit (Paid)','Credit (Bill)','Balance'].map((c,i)=>h('th',{key:c,style:i>=4?{textAlign:'right'}:null},c)))),
+        h('thead',null,h('tr',null,['Date','Type','Reference','Details','Debit (Paid)','Credit (Invoice)','Balance'].map((c,i)=>h('th',{key:c,style:i>=4?{textAlign:'right'}:null},c)))),
         h('tbody',null,
           h('tr',{style:{fontWeight:700,background:'var(--bg3)'}},h('td',null,dmy(from)),h('td',{colSpan:5},'Opening balance'),h('td',{style:{textAlign:'right'}},balTxt(L.opening))),
-          L.rows.length===0&&h('tr',null,h('td',{colSpan:7,style:{textAlign:'center',padding:20,color:'var(--text3)'}},'No bills or payments for this vendor in this period.')),
+          L.rows.length===0&&h('tr',null,h('td',{colSpan:7,style:{textAlign:'center',padding:20,color:'var(--text3)'}},'No invoices or payments for this vendor in this period.')),
           L.rows.map((r,i)=>h('tr',{key:i},h('td',null,dmy(r.date)),h('td',null,r.type),h('td',{style:{fontFamily:'monospace',fontSize:11}},r.ref),h('td',{style:{fontSize:12,color:'var(--text2)'}},r.desc),
             h('td',{style:{textAlign:'right',color:'var(--green)'}},r.debit?f(r.debit):''),h('td',{style:{textAlign:'right',color:'var(--orange)'}},r.credit?f(r.credit):''),h('td',{style:{textAlign:'right',fontWeight:600}},balTxt(r.balance)))),
           h('tr',{style:{fontWeight:700}},h('td',null,''),h('td',{colSpan:3},'Total for period'),h('td',{style:{textAlign:'right'}},f(L.debit)),h('td',{style:{textAlign:'right'}},f(L.credit)),h('td',null,'')),
@@ -3117,40 +3117,40 @@ function MultiPayModal({invoices,vendors,selectedIds,bankRows,onSave,onClose,ini
   const days=(a,b)=>Math.abs((new Date(a+'T00:00:00')-new Date(b+'T00:00:00'))/86400000);
   const bankCands=(bankRows||[]).filter(r=>Number(r.debit)>0&&!r.linkedInvoice&&Math.abs(Number(r.debit)-amt)<=1&&isoOfRow(r)&&days(isoOfRow(r),date)<=7);
   const problems=[];
-  if(!elig.length)problems.push('None of the selected rows has a balance to pay (Performa Invoices and fully paid bills are skipped).');
-  if(vids.length>1)problems.push('Select bills of ONE vendor only — a single payment goes to one vendor.');
+  if(!elig.length)problems.push('None of the selected rows has a balance to pay (Performa Invoices and fully paid invoices are skipped).');
+  if(vids.length>1)problems.push('Select invoices of ONE vendor only — a single payment goes to one vendor.');
   if(amt<=0)problems.push('Enter the amount paid.');
-  if(amt>totalBal+0.5)problems.push('The amount is more than the total balance of the selected bills ('+f(totalBal)+').');
+  if(amt>totalBal+0.5)problems.push('The amount is more than the total balance of the selected invoices ('+f(totalBal)+').');
   if(manual&&Math.abs(allocTotal-amt)>0.5)problems.push('The split ('+f(allocTotal)+') must add up to the amount paid ('+f(amt)+').');
-  if(elig.some(i=>allocOf(i.id)>bal(i)+0.5))problems.push('A bill cannot get more than its balance.');
+  if(elig.some(i=>allocOf(i.id)>bal(i)+0.5))problems.push('An invoice cannot get more than its balance.');
   const save=()=>{
     if(problems.length){window.alert(problems.join('\n'));return;}
     if(!date){window.alert('Enter the payment date.');return;}
     const allocs=elig.map(i=>({id:i.id,amount:Math.round(allocOf(i.id)*100)/100})).filter(a=>a.amount>0);
-    if(!window.confirm('Record ONE payment of '+f(amt)+' to '+(vendor?vendor.name:'the vendor')+' on '+date+', split over '+allocs.length+' bill'+(allocs.length===1?'':'s')+'?'))return;
+    if(!window.confirm('Record ONE payment of '+f(amt)+' to '+(vendor?vendor.name:'the vendor')+' on '+date+', split over '+allocs.length+' invoice'+(allocs.length===1?'':'s')+'?'))return;
     onSave({allocs,entry:{paidDate:date,mode,ref:ref.trim(),note:note.trim()},total:amt,bankRowId:bankId||null,vendorName:vendor?vendor.name:''});
   };
   return h('div',{className:'modal-overlay',onClick:onClose},
     h('div',{className:'modal',style:{width:760,maxWidth:'96vw'},onClick:e=>e.stopPropagation()},
-      h('div',{className:'modal-title'},'💳 One payment for several bills'+(vendor?' — '+vendor.name:'')),
+      h('div',{className:'modal-title'},'💳 One payment for several invoices'+(vendor?' — '+vendor.name:'')),
       pickMode&&h('div',{className:'form-group'},h('label',null,'Vendor *'),
-        vendorsWithDues.length===0?h('div',{className:'help-note'},'No vendor has a pending bill.'):
+        vendorsWithDues.length===0?h('div',{className:'help-note'},'No vendor has a pending invoice.'):
         h('select',{className:'form-control',value:pickVid,onChange:e=>choose(e.target.value)},
-          vendorsWithDues.map(v=>{const n=pendingOf(v.id);return h('option',{key:v.id,value:v.id},v.name+' — '+n.length+' pending bill'+(n.length===1?'':'s')+', ₹'+Math.round(n.reduce((t,i)=>t+bal(i),0)).toLocaleString('en-IN'));}))),
+          vendorsWithDues.map(v=>{const n=pendingOf(v.id);return h('option',{key:v.id,value:v.id},v.name+' — '+n.length+' pending invoice'+(n.length===1?'':'s')+', ₹'+Math.round(n.reduce((t,i)=>t+bal(i),0)).toLocaleString('en-IN'));}))),
       pickMode&&pickVid&&h('div',{style:{border:'1px solid var(--border)',borderRadius:'var(--r)',padding:'6px 10px',marginBottom:10,maxHeight:170,overflowY:'auto'}},
         h('div',{style:{display:'flex',justifyContent:'space-between',fontSize:12,color:'var(--text3)',marginBottom:4}},
-          h('span',null,'Bills covered by this payment (untick the ones it doesn’t cover):'),
+          h('span',null,'Invoices covered by this payment (untick the ones it doesn’t cover):'),
           h('span',null,h('a',{href:'#',onClick:e=>{e.preventDefault();retick(new Set(pendingOf(pickVid).map(i=>i.id)));}},'All'),' · ',h('a',{href:'#',onClick:e=>{e.preventDefault();retick(new Set());}},'None'))),
         pendingOf(pickVid).sort((a,b)=>dk(a)-dk(b)).map(inv=>h('label',{key:inv.id,style:{display:'flex',gap:8,alignItems:'center',fontSize:12.5,padding:'2px 0',cursor:'pointer'}},
           h('input',{type:'checkbox',checked:ticked.has(inv.id),onChange:()=>{const n=new Set(ticked);n.has(inv.id)?n.delete(inv.id):n.add(inv.id);retick(n);}}),
           h('span',{style:{fontFamily:'monospace',fontSize:11,minWidth:120}},inv.invoiceNo),h('span',{style:{minWidth:90}},inv.invoiceDate),h('span',null,'balance ₹'+Math.round(bal(inv)).toLocaleString('en-IN'))))),
-      h('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:10}},'One cheque / transfer / UPI paid against several bills of the same vendor. The amount is split over the bills oldest first — change the split below if the vendor applied it differently. Every bill gets its part as a payment with the same date and reference.'),
+      h('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:10}},'One cheque / transfer / UPI paid against several invoices of the same vendor. The amount is split over the invoices oldest first — change the split below if the vendor applied it differently. Every invoice gets its part as a payment with the same date and reference.'),
       h('div',{className:'form-row cols3'},
         h('div',{className:'form-group'},h('label',null,'Amount paid (₹) *'),h('input',{type:'number',className:'form-control',value:amount,onChange:e=>{setAmount(e.target.value);setManual(null);}})),
         h('div',{className:'form-group'},h('label',null,'Payment date *'),h('input',{type:'date',className:'form-control',value:date,onChange:e=>setDate(e.target.value)})),
         h('div',{className:'form-group'},h('label',null,'Mode'),h('select',{className:'form-control',value:mode,onChange:e=>setMode(e.target.value)},['NEFT','RTGS','IMPS','UPI','Cheque','Cash'].map(m=>h('option',{key:m},m))))),
       h('div',{className:'form-row cols2'},
-        h('div',{className:'form-group'},h('label',null,'UTR / Cheque / Ref no.'),h('input',{className:'form-control',value:ref,onChange:e=>setRef(e.target.value),placeholder:'Same reference on every bill'})),
+        h('div',{className:'form-group'},h('label',null,'UTR / Cheque / Ref no.'),h('input',{className:'form-control',value:ref,onChange:e=>setRef(e.target.value),placeholder:'Same reference on every invoice'})),
         h('div',{className:'form-group'},h('label',null,'Note'),h('input',{className:'form-control',value:note,onChange:e=>setNote(e.target.value),placeholder:'optional'}))),
       bankCands.length>0&&h('div',{className:'form-group'},h('label',null,'Link to Bank Statement line'),
         h('select',{className:'form-control',value:bankId,onChange:e=>setBankId(e.target.value)},
@@ -3236,22 +3236,22 @@ function VendorManagerModal({salon,vendors,setVendors,invoices,recurring,onClose
             {key:'id',label:'Code',width:80,mono:true},
             {key:'name',label:'Vendor Name',render:v=>h('span',{style:{fontWeight:600}},v.name)},
             {key:'gst',label:'GSTIN',width:150,mono:true},
-            (typeof accVendorGroupCol==='function'?accVendorGroupCol(salonId):{key:'cat',label:'Category',width:130}),
+            (typeof accVendorGroupCol==='function'?accVendorGroupCol(salonId):{key:'cat',label:'Ledger',width:130}),
             {key:'phone',label:'Mobile',width:110,mono:true},
             {key:'bank',label:'Bank',width:130,get:v=>v.bankName?(v.bankName+(v.accountNo?' ··'+String(v.accountNo).slice(-4):'')):''},
             {key:'status',label:'Status',width:80,render:v=>h('span',{className:'badge '+(v.status==='Active'?'badge-green':'badge-gray')},v.status||'—')},
-            {key:'owed',label:'Bills O/S',width:105,align:'right',get:v=>String(Math.round(owed(v.id))),render:v=>'₹'+Math.round(owed(v.id)).toLocaleString('en-IN')},
+            {key:'owed',label:'Invoices O/S',width:105,align:'right',get:v=>String(Math.round(owed(v.id))),render:v=>'₹'+Math.round(owed(v.id)).toLocaleString('en-IN')},
             {key:'adv',label:'Advance',width:95,align:'right',get:v=>String(Math.round(advOf(v.id))),render:v=>advOf(v.id)?h('span',{style:{color:'#b45309',fontWeight:600}},'₹'+Math.round(advOf(v.id)).toLocaleString('en-IN')):'—'},
             {key:'net',label:'Net Payable',width:110,align:'right',get:v=>String(Math.round(owed(v.id)-advOf(v.id))),render:v=>{const n=owed(v.id)-advOf(v.id);return h('span',{style:{fontWeight:700}},n<-0.5?'(₹'+Math.round(-n).toLocaleString('en-IN')+') adv':'₹'+Math.round(n).toLocaleString('en-IN'));}}],
           actions:v=>h('div',{style:{display:'flex',gap:6}},
             h('button',{className:'btn btn-primary btn-sm',onClick:()=>{setForm({...BLANK,...v});setEditId(v.id);}},'✏ Edit'),
             h('button',{className:'btn btn-sm',style:{background:'rgba(255,107,107,0.1)',border:'1px solid rgba(255,107,107,0.35)',color:'var(--red)'},onClick:()=>del(v)},'🗑 Delete')),
-          footer:shown=>{const o=shown.reduce((t,v)=>t+owed(v.id),0),a=shown.reduce((t,v)=>t+advOf(v.id),0),F=n=>'₹'+Math.round(n).toLocaleString('en-IN');return'Bills outstanding '+F(o)+(a?' · advances '+F(a)+' · net payable '+F(o-a):'')+' (vendors shown)';}}),
+          footer:shown=>{const o=shown.reduce((t,v)=>t+owed(v.id),0),a=shown.reduce((t,v)=>t+advOf(v.id),0),F=n=>'₹'+Math.round(n).toLocaleString('en-IN');return'Invoices outstanding '+F(o)+(a?' · advances '+F(a)+' · net payable '+F(o-a):'')+' (vendors shown)';}}),
         h('div',{style:{display:'flex',justifyContent:'flex-end',marginTop:12}},h('button',{className:'btn btn-ghost',onClick:onClose},'Close')))
       :h(React.Fragment,null,
         h('div',{className:'modal-title'},editId?'Edit Vendor — '+(vendors.find(v=>v.id===editId)||{}).name:'Add New Vendor'),
         h('div',{className:'form-row cols2'},FG('Vendor Name *',inp('name','e.g. ABC Traders')),
-          typeof accActive==='function'&&accActive(salonId)?h(LedgerGroupField,{sid:salonId,form,setForm,kind:'vendor'}):FG('Category',h('select',{className:'form-control',value:form.cat||'',onChange:fc('cat')},cats.map(c=>h('option',{key:c},c))))),
+          typeof accActive==='function'&&accActive(salonId)?h(LedgerGroupField,{sid:salonId,form,setForm,kind:'vendor'}):FG('Ledger',h('select',{className:'form-control',value:form.cat||'',onChange:fc('cat')},cats.map(c=>h('option',{key:c},c))))),
         FG('Address',h('textarea',{className:'form-control',rows:2,value:form.address||'',onChange:fc('address'),placeholder:'Full address with PIN code'})),
         h('div',{className:'form-row cols2'},
           FG('GST Number',inp('gst','e.g. 07AABCX1234R1ZP',{style:{textTransform:'uppercase'}}),form.gst&&!isValidGSTINFormat(form.gst)&&fieldWarning('Not a valid GSTIN (format or check digit).')),
