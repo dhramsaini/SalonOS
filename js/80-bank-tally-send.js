@@ -87,6 +87,18 @@ function tnsApply(sid,checked,choices){
 }
 function tnsMonthRange(ym){const [y,m]=ym.split('-').map(Number);const last=new Date(y,m,0).getDate();return[ym+'-01',ym+'-'+String(last).padStart(2,'0')];}
 
+// ⬇ Excel for Tally import — the month's ready lines as Tally Prime voucher rows (same file as
+// Tally Export → Vouchers Excel). Nothing is marked as sent: after importing, mark them on Tally Export.
+function tnsDownloadExcel(sid,rows,ym){
+  const map=loadTallyLedgerMap(sid);const vendors=loadVendors(sid)||[];
+  if(!map.bankLedger){window.alert('Enter the bank’s Tally ledger name first.\n\nHow to fix: Tally Export → Ledgers → Bank ledger.');return;}
+  const vName=id=>{const v=vendors.find(x=>x.id===id);return(map.vendors&&map.vendors[id])||(v?v.name:String(id));};
+  const entries=tallyVoucherEntries({bankRows:rows,vendors,vName,cName:x=>x,map});
+  if(!entries.length){window.alert('No bank lines ready for Tally in this month.');return;}
+  const s=(SALONS.find(x=>x.id===sid)||{}).name||'Outlet';const tag=s.replace(/[^A-Za-z0-9]+/g,'_');
+  XLSX.writeFile(buildTallyVouchersWorkbook(entries,tag.slice(0,6).toUpperCase()),'Tally_Bank_'+tag+'_'+ym+'.xlsx');
+  try{logAuditEvent(sid,{action:'Downloaded bank lines Excel for Tally',period:ym,lines:rows.length});}catch(e){}
+}
 function TallyBankSendModal({sid,onClose}){
   const h=React.createElement;const {toast}=useToast();
   const prevYm=(()=>{const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');})();
@@ -192,6 +204,7 @@ function TallyBankSendModal({sid,onClose}){
             result.failed.length?h('div',null,result.failed.length+' rejected by Tally:',result.failed.slice(0,10).map((f,i)=>h('div',{key:i},'• '+f))):null)):null,
         h('div',{style:{display:'flex',gap:8,justifyContent:'flex-end',alignItems:'center',marginTop:14,flexWrap:'wrap'}},
           prog?h('span',{style:{fontSize:12,color:'var(--text3)'}},'Sending '+prog.d+' of '+prog.t+'…'):null,
+          lines.ready.length?h('button',{type:'button',className:'btn btn-ghost',disabled:!!busy,title:'Without the Tally Connector: an Excel of these '+lines.ready.length+' lines in Tally’s voucher import format (Gateway of Tally → Import → Vouchers)',onClick:()=>tnsDownloadExcel(sid,lines.ready,ym)},'⬇ Excel for Tally import'):null,
           !canSend&&!busy?h('span',{style:{fontSize:12,color:'var(--text3)'}},!live?'Tally must be connected to send.':!lines.ready.length?'Nothing ready to send this month.':open.length?'Map every name first ('+open.length+' left).':''):null,
           missing.length&&ledgers.length?h('button',{className:'btn btn-ghost',disabled:!!busy||!Object.keys(choices).length,onClick:saveOnly},'Save name mapping only'):null,
           h('button',{className:'btn btn-primary'+(busy?' btn-loading':''),disabled:!canSend,onClick:send},'📤 Send '+lines.ready.length+' line'+(lines.ready.length===1?'':'s')+' to Tally')))));
