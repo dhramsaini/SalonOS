@@ -2771,6 +2771,14 @@ function autoSettleSalaryRows(salonId,candidates){
   });
   return{settledByRow,total};
 }
+// All lines is a read-only statement: mapping (vendor, nature, date as per Cradlee, invoices, ✓ of a
+// suggestion) is done only in Bank → Mapping → To map / reconcile. Set to false to edit in the grid again.
+var BS_RO=true;
+function bsOpenInMap(r,onNavTab){window.RC_FOCUS_ONCE=r&&r.id;if(onNavTab)onNavTab('bank-reconcile');}
+function bsRoVendor(r,autoName,empOf){const o=r.vendorOverride;let t;if(o==='__none__')t='— No vendor —';else if(o&&String(o).startsWith('EMP:')){const e=empOf&&empOf(r);t=e?e.name:'Employee';}else t=o||(autoName||'—');
+  return React.createElement('span',{style:{color:o?undefined:'var(--text2)'}},t);}
+function bsRoBody(b,r){const linked=r.linkedInvoice||(r.linkedEmployeePay&&r.linkedEmployeePay.length)||(r.linkedAdvance&&r.linkedAdvance.length);
+  if(b&&b.type==='button')return linked?React.createElement('span',{style:{fontSize:10.5,color:'var(--green)'},title:b.props.title},b.props.children):React.createElement('span',{style:{fontSize:10.5,color:'var(--text3)'}},'—');return b;}
 function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (Bank sub-tabs) | none = everything
   const salonId=salon?.id;
   const bsWrapRef=useRef(null);
@@ -4870,7 +4878,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
               React.createElement('input',{type:'search',value:bsBox[col.key]||'','aria-label':'Filter '+col.label,onChange:e=>{const v=e.target.value;setBsBox(p=>({...p,[col.key]:v}));if(typeof setBsPage==='function')setBsPage(0);}}))),
             React.createElement('th',{style:{position:'sticky',top:'var(--bs-h1,37px)',zIndex:4,background:'var(--th-bg)'}})
           )),
-          React.createElement('tbody',null,bsSlice(filtered).map((r,ri0,_a,ri=ri0+bsStartOf(filtered))=>React.createElement('tr',{key:r.id,className:selected.has(r.id)?'fgrid-sel':undefined},
+          React.createElement('tbody',null,bsSlice(filtered).map((r,ri0,_a,ri=ri0+bsStartOf(filtered))=>React.createElement('tr',{key:r.id,className:selected.has(r.id)?'fgrid-sel':undefined,title:BS_RO?'Double-click to map or change this line in To map / reconcile':undefined,onDoubleClick:BS_RO?(e=>{if(e.target.closest('input,select,button,a'))return;bsOpenInMap(r,onNavTab);}):undefined},
             React.createElement('td',{style:{position:'sticky',left:0,zIndex:2,background:'var(--bg2)'}},React.createElement('input',{type:'checkbox',checked:selected.has(r.id),onChange:()=>toggleSelect(r.id)})),
             React.createElement('td',{'data-xr':ri,'data-xc':0,style:{whiteSpace:'nowrap',position:'sticky',left:32,zIndex:2,borderRight:'2px solid var(--accent)',background:opaqueStickyBg(cellRange.isSelected(ri,0)?'rgba(47,95,224,0.35)':null)}},r.transactionDate),
             React.createElement('td',{'data-xr':ri,'data-xc':1,style:{whiteSpace:'nowrap',background:cellRange.isSelected(ri,1)?'rgba(47,95,224,0.12)':undefined}},r.valueDate),
@@ -4888,6 +4896,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
               const sortedVendors=vendors.slice().sort((a,b)=>a.name.localeCompare(b.name));
               const sortedEmployees=employees.slice().sort((a,b)=>a.name.localeCompare(b.name));
               const isEmployeeNature=r.nature==='Salary'||r.nature==='Incentive'||r.nature==='Daily Incentive'||r.nature==='Advance Salary';
+              if(BS_RO)return React.createElement('td',{'data-xr':ri,'data-xc':7,style:{minWidth:170,fontSize:12,background:cellRange.isSelected(ri,7)?'rgba(47,95,224,0.12)':undefined}},bsRoVendor(r,autoName,resolvedEmployeeFor));
               return React.createElement('td',{'data-xr':ri,'data-xc':7,style:{minWidth:190,background:cellRange.isSelected(ri,7)?'rgba(47,95,224,0.12)':undefined}},
                 React.createElement(LazySelect,{
                   className:'form-control',
@@ -4907,8 +4916,8 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
                 )
               );
             })(),
-            React.createElement('td',{'data-xr':ri,'data-xc':8,style:{minWidth:165,background:cellRange.isSelected(ri,8)?'rgba(47,95,224,0.12)':undefined}},React.createElement('div',{style:{display:'flex',alignItems:'center',gap:4}},r.aiTagged&&React.createElement('span',{title:'Suggested by AI — change it if it’s wrong',style:{fontSize:12}},'🤖'),React.createElement(LazySelect,{className:'form-control',value:r.nature,onChange:e=>{update(r.id,'nature',e.target.value);if(r.aiTagged)update(r.id,'aiTagged',false);},style:{padding:'6px 8px',fontSize:11}},natures.map(n=>React.createElement('option',{key:n,value:n},n||'Select Nature')))),typeof BankLedgerField==='function'&&React.createElement(BankLedgerField,{sid:salonId,row:r,onSet:v=>update(r.id,'tallyLedger',v)})),
-            React.createElement('td',{'data-xr':ri,'data-xc':9,style:{minWidth:150,background:cellRange.isSelected(ri,9)?'rgba(47,95,224,0.12)':undefined}},React.createElement('input',{type:'date',className:'form-control',value:toISO(r.cradleeDate),onChange:e=>update(r.id,'cradleeDate',e.target.value?fmtDate(e.target.value):''),style:{padding:'6px 8px',fontSize:11}})),
+            React.createElement('td',{'data-xr':ri,'data-xc':8,style:{minWidth:165,background:cellRange.isSelected(ri,8)?'rgba(47,95,224,0.12)':undefined}},React.createElement('div',{style:{display:'flex',alignItems:'center',gap:4}},r.aiTagged&&React.createElement('span',{title:'Suggested by AI — change it if it’s wrong',style:{fontSize:12}},'🤖'),BS_RO?React.createElement('span',{style:{fontSize:12}},r.nature||'—'):React.createElement(LazySelect,{className:'form-control',value:r.nature,onChange:e=>{update(r.id,'nature',e.target.value);if(r.aiTagged)update(r.id,'aiTagged',false);},style:{padding:'6px 8px',fontSize:11}},natures.map(n=>React.createElement('option',{key:n,value:n},n||'Select Nature')))),BS_RO?(r.tallyLedger?React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)'}},'Ledger: '+r.tallyLedger):null):typeof BankLedgerField==='function'&&React.createElement(BankLedgerField,{sid:salonId,row:r,onSet:v=>update(r.id,'tallyLedger',v)})),
+            React.createElement('td',{'data-xr':ri,'data-xc':9,style:{minWidth:150,background:cellRange.isSelected(ri,9)?'rgba(47,95,224,0.12)':undefined}},BS_RO?React.createElement('span',{style:{fontSize:12,whiteSpace:'nowrap'}},r.cradleeDate||'—'):React.createElement('input',{type:'date',className:'form-control',value:toISO(r.cradleeDate),onChange:e=>update(r.id,'cradleeDate',e.target.value?fmtDate(e.target.value):''),style:{padding:'6px 8px',fontSize:11}})),
             (()=>{
               // "O/S Invoices" — reads the vendor OR employee resolved from the column above.
               // Vendor Payment rows show that vendor's open Vendor Sheet invoices, ready to link
@@ -5009,7 +5018,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
               }else{
                 body=Number(r.debit)>0?React.createElement('button',{className:'btn btn-ghost btn-sm',style:{fontSize:10.5},title:'Not in the vendor list? Add the vendor (and its invoice) for this payment',onClick:()=>openAddVendor(r)},'+ Add vendor'):React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)'}},'— Pick a vendor —');
               }
-              return React.createElement('td',{'data-xr':ri,'data-xc':10,style:{minWidth:170,background:cellRange.isSelected(ri,10)?'rgba(47,95,224,0.12)':undefined}},body);
+              return React.createElement('td',{'data-xr':ri,'data-xc':10,style:{minWidth:170,background:cellRange.isSelected(ri,10)?'rgba(47,95,224,0.12)':undefined}},BS_RO?bsRoBody(body,r):body);
             })(),
             (()=>{const m=matchOf(r);const st={minWidth:340,maxWidth:420,fontSize:12,background:cellRange.isSelected(ri,11)?'rgba(47,95,224,0.12)':undefined};
               if(!m)return React.createElement('td',{'data-xr':ri,'data-xc':11,style:{...st,color:'var(--text3)'}},rcMap?'—':'…');
@@ -5017,17 +5026,18 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
               const tpl=!m.it.s&&typeof bmaTemplateFor==='function'?bmaTemplateFor(salonId,r,bsTpls):null;
               if(tpl)return React.createElement('td',{'data-xr':ri,'data-xc':11,style:st,title:tpl.parts.map(p=>p.nature+' '+p.pct+'%').join(' + ')},React.createElement('div',{style:{display:'flex',gap:6,alignItems:'flex-start'}},
                 React.createElement('span',{className:'bsm-badge bsm-check'},'✂ Template'),React.createElement('div',{style:{flex:1,minWidth:0}},React.createElement('div',{style:{fontWeight:600}},'Split: '+tpl.parts.map(p=>p.nature).join(' + ')),React.createElement('div',{style:{fontSize:11,color:'var(--text3)'}},'Saved split for '+tpl.name)),
-                React.createElement('button',{type:'button',className:'btn btn-primary btn-sm bsm-ok',title:'Split this line the same way',onClick:e=>{e.stopPropagation();const p=bmaTemplatePatch(tpl,r);try{journalBankMapping(salonId,r,'✂ Split template '+tpl.name);}catch(x){}setRows(q=>q.map(x=>x.id===r.id?{...x,...p}:x));if(_addToast)_addToast('Split as '+tpl.name,'success',3000);}},'✓')));
+                !BS_RO&&React.createElement('button',{type:'button',className:'btn btn-primary btn-sm bsm-ok',title:'Split this line the same way',onClick:e=>{e.stopPropagation();const p=bmaTemplatePatch(tpl,r);try{journalBankMapping(salonId,r,'✂ Split template '+tpl.name);}catch(x){}setRows(q=>q.map(x=>x.id===r.id?{...x,...p}:x));if(_addToast)_addToast('Split as '+tpl.name,'success',3000);}},'✓')));
               const s=m.it.s;if(!s)return React.createElement('td',{'data-xr':ri,'data-xc':11,style:{...st,color:'var(--text3)'}},m.it.newPayee?'New payee: '+m.it.newPayee+' — map it in Reconcile':'No suggestion — map by hand');
               const sure=m.bucket==='sure';
               return React.createElement('td',{'data-xr':ri,'data-xc':11,style:st,title:[s.why,...(s.reasons||[])].filter(Boolean).join(' · ')},
                 React.createElement('div',{style:{display:'flex',gap:6,alignItems:'flex-start'}},
                   React.createElement('span',{className:'bsm-badge '+(sure?'bsm-sure':'bsm-check')},(sure?'Sure ':'Check ')+Math.round((s.score||0)*100)+'%'),
                   React.createElement('div',{style:{flex:1,minWidth:0}},React.createElement('div',{style:{fontWeight:600}},s.label),s.why&&React.createElement('div',{style:{fontSize:11,color:'var(--text3)',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}},s.why),m.it.dup&&React.createElement('div',{style:{fontSize:11,color:'var(--red)'}},'Possible duplicate of '+m.it.dup[0].transactionDate)),
-                  React.createElement('button',{type:'button',className:'btn btn-primary btn-sm bsm-ok',disabled:rcBusy!=null,title:'Confirm this match (same as OK in Reconcile — undo from Reconcile → Recent changes)',onClick:e=>{e.stopPropagation();okMatch(r);}},rcBusy===r.id?'…':'✓')));})(),
+                  !BS_RO&&React.createElement('button',{type:'button',className:'btn btn-primary btn-sm bsm-ok',disabled:rcBusy!=null,title:'Confirm this match (same as OK in Reconcile — undo from Reconcile → Recent changes)',onClick:e=>{e.stopPropagation();okMatch(r);}},rcBusy===r.id?'…':'✓')));})(),
             (()=>{const mb=typeof bmaMappedBy==='function'?bmaMappedBy(r,jIdx):{how:'',text:'—'};const C={Auto:'bsm-sure','Auto (import)':'bsm-sure',Rule:'bsm-sure',Reconcile:'bsm-done',Suggestion:'bsm-done',Manual:'bsm-check',Advance:'bsm-check'};
               return React.createElement('td',{'data-xr':ri,'data-xc':12,style:{whiteSpace:'nowrap',fontSize:11.5,background:cellRange.isSelected(ri,12)?'rgba(47,95,224,0.12)':undefined}},mb.how?React.createElement('span',null,React.createElement('span',{className:'bsm-badge '+(C[mb.how]||'bsm-done')},mb.how),mb.by?React.createElement('div',{style:{color:'var(--text3)',marginTop:2}},mb.by+' · '+mb.when):null):'—');})(),
             React.createElement('td',null,
+              BS_RO&&React.createElement('button',{type:'button',className:'btn btn-ghost btn-sm',title:'Map or change this line in To map / reconcile',onClick:()=>bsOpenInMap(r,onNavTab)},'🔁 Map'),
               React.createElement('button',{'aria-label':'Delete',className:'btn btn-ghost btn-sm',style:{color:'var(--red)'},title:'Delete this transaction',onClick:()=>{if(confirm('Delete this transaction?'))setRows(prev=>prev.filter(x=>x.id!==r.id));}},React.createElement(IconTrash,{size:14}))
             )
           )))

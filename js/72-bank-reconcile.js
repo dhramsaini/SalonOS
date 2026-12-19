@@ -415,6 +415,10 @@ function BankReconcileSheet({salon,period,onNavTab}){
   const months=useMemo(()=>{const s=new Set();bankRowsFor(sid).forEach(r=>{const k=rcMonthKey(r&&r.transactionDate);if(k)s.add(k);});s.add(ym);return[...s].sort().reverse();},[sid,tick]);
   useEffect(()=>{const el=listRef.current&&listRef.current.querySelector('[data-rc-sel="1"]');if(el&&el.scrollIntoView)el.scrollIntoView({block:'nearest'});},[sel,filter]);
   useEffect(()=>{setChecked(new Set());setSkipped(new Set());},[ym,sid]);
+  // A line double-clicked in All lines: go to its month and find it (For review, or Reconciled if done).
+  useEffect(()=>{const id=window.RC_FOCUS_ONCE;if(id==null||!data)return;window.RC_FOCUS_ONCE=null;const row=bankRowsFor(sid).find(r=>r&&r.id===id);if(!row)return;
+    const k=rcMonthKey(row.transactionDate);if(k&&k!==ym){window.RC_FOCUS_ONCE=id;setYm(k);return;}
+    const open=data.items.some(i=>i.row&&i.row.id===id);setSide('all');setTypeF(null);setFilter(open?'todo':'done');setQ(String(row.description||'').trim());setSel(0);},[data]);
   if(!data)return null;
   const M=n=>rupee0(n);
   const rv=view==='review'&&!phone&&typeof RcReviewTable==='function';
