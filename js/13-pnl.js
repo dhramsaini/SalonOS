@@ -2667,12 +2667,32 @@ async function buildPayslipsPdf(salon,year,month,workings,watermark){
   if(watermark)pdfWatermark(doc,watermark);
   return doc.output('blob');
 }
+// PDF table cells: amounts as Indian-style figures (2,00,000), everything else as text.
+function pdfCellText(c){if(c==null)return'';if(typeof c==='number'&&isFinite(c)){const r=Math.round(c*100)/100;return Math.abs(r)>=1000?r.toLocaleString('en-IN',{maximumFractionDigits:2}):String(r);}return c;}
+// Smallest font (8 → 5) at which every column fits as wide as its longest unbreakable piece
+// (a number, or a single word — text still wraps at spaces). Returns {fs, pad, cols, need}.
+function pdfFitPlan(doc,head,body,avail){
+  const k=doc.internal.scaleFactor||72/25.4;const n=Math.max(head.length,...body.map(r=>r.length));
+  const wOf=(txt,fs,bold)=>{doc.setFont(undefined,bold?'bold':'normal');return doc.getStringUnitWidth(String(txt))*fs/k;};
+  const plan=fs=>{const pad=fs>=7?1.6:fs>=6?1.2:0.9;const cols={};let need=0;
+    for(let c=0;c<n;c++){let m=0;String(head[c]==null?'':head[c]).split(/\s+/).forEach(w=>{if(w)m=Math.max(m,wOf(w,fs,true));});
+      body.forEach(r=>{const cell=r[c];if(cell==null)return;if(typeof cell==='object'){if(cell.colSpan>1)return;}const t=typeof cell==='object'?String(cell.content==null?'':cell.content):String(cell);
+        t.split(/\s+/).forEach(w=>{if(w)m=Math.max(m,wOf(w,fs,false));});});
+      const cw=Math.min(m,48)+2*pad+0.4;cols[c]={minCellWidth:cw};need+=cw;}
+    doc.setFont(undefined,'normal');return{fs,pad,cols,need};};
+  let p=null;for(const fs of [8,7.5,7,6.5,6,5.5,5]){p=plan(fs);if(p.need<=avail)return p;}
+  return{...p,cols:{}}; // too wide even at 5 pt: let the table wrap as before rather than run off the page
+}
 async function exportReportPdfBlob(title,subtitle,sheetRows,opts){
   await loadScript(CDN_JSPDF_URL);
   await loadScript(CDN_JSPDF_AUTOTABLE_URL);
   if(!window.jspdf||!window.jspdf.jsPDF)throw new Error('PDF engine unavailable — check your internet connection.');
   const{jsPDF}=window.jspdf;
-  const doc=new jsPDF({orientation:(opts&&opts.landscape)?'l':'p',unit:'mm',format:'a4'});
+  // A portrait report whose widest table can't fit even at the smallest font goes landscape.
+  let orient=(opts&&opts.landscape)?'l':'p';
+  if(orient==='p'){try{const t=new jsPDF({orientation:'p',unit:'mm',format:'a4'});let need=0;let cur=[];const flush=()=>{if(cur.length>1)need=Math.max(need,pdfFitPlan(t,cur[0],cur.slice(1),194).need);cur=[];};
+    (sheetRows||[]).filter(r=>Array.isArray(r)).forEach(r=>{if(!r.length)flush();else cur.push(r);});flush();if(need>194)orient='l';}catch(e){}}
+  const doc=new jsPDF({orientation:orient,unit:'mm',format:'a4'});
   const pw=doc.internal.pageSize.getWidth(),ph=doc.internal.pageSize.getHeight();
   const drawHeader=()=>{
     doc.setFillColor(20,51,94);doc.rect(0,0,pw,18,'F');
@@ -2736,12 +2756,16 @@ async function exportReportPdfBlob(title,subtitle,sheetRows,opts){
       }
       const padded=row.slice();
       while(padded.length<maxCols)padded.push('');
-      return padded.map(c=>c==null?'':c);
+      return padded.map(c=>pdfCellText(c));
     });
+    // Each column at least as wide as its longest number / word, so nothing breaks mid-way; the font
+    // steps down (8 → 5) until the table fits the page width.
+    const fit=pdfFitPlan(doc,head[0],body,pw-16);
     doc.autoTable({
       head,body,startY:y,margin:{top:22,left:8,right:8,bottom:12},
-      styles:{fontSize:8,cellPadding:2,overflow:'linebreak'},
-      headStyles:{fillColor:[20,51,94],textColor:255,fontStyle:'bold',fontSize:8},
+      styles:{fontSize:fit.fs,cellPadding:fit.pad,overflow:'linebreak'},
+      columnStyles:fit.cols,
+      headStyles:{fillColor:[20,51,94],textColor:255,fontStyle:'bold',fontSize:fit.fs},
       alternateRowStyles:{fillColor:[244,247,251]},
       didDrawPage:(data)=>{if(data.pageNumber>1)drawHeader();}
     });
