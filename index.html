@@ -1086,6 +1086,31 @@ table.fgrid td.fgrid-empty{text-align:center;padding:24px;color:var(--text3)}
 table.fgrid tr.fgrid-filters input::placeholder{color:transparent}
 @media(max-width:640px){table.fgrid{font-size:12.5px}table.fgrid th,table.fgrid td{padding:6px 7px}}
 
+/* Side menu — Ivory and blush (light mode; dark mode keeps its dark menu) */
+body.light{--sidebar-bg:#FCF7F5;--sidebar-text:#4D3B3B;--sidebar-border:#EFDDD8}
+body.light .sidebar{background:#FCF7F5;border-right-color:#EFDDD8;box-shadow:1px 0 0 #EFDDD8}
+body.light .sidebar .nav-item{color:#4D3B3B}
+body.light .sidebar .nav-item:hover{background:#F8EAE6;color:#2F2222}
+body.light .sidebar .nav-item.active{background:#F6E1DC;color:#2F2222;border-left-color:#C27A74;font-weight:600}
+body.light .sidebar .nav-item .btn-ripple{background:rgba(194,122,116,.3)}
+body.light .sidebar .logo-text{color:#2F2222}
+body.light .sidebar .logo-sub{color:#8A6A6A}
+body.light .sidebar .nav-section,body.light .sidebar .om-head{color:#8A6A6A}
+body.light .sidebar .om-head:hover{color:#2F2222}
+body.light .sidebar .om-switch{color:#A3564F}
+body.light .sidebar .nav-divider{background:#EFDDD8}
+body.light .sidebar .outlet-menu{border-left-color:#EFDDD8}
+body.light .sidebar .outlet-menu-find{color:#2F2222;background:#fff;border-color:#EFDDD8}
+body.light .sidebar .outlet-menu-find::placeholder{color:#A08585}
+body.light .sidebar .outlet-menu-find:focus{border-color:#C27A74}
+body.light .sidebar .user-name{color:#2F2222}
+body.light .sidebar .user-role{color:#8A6A6A}
+body.light .sidebar .user-avatar{background:#C27A74;color:#fff}
+body.light .sidebar .sidebar-mini{border-color:#EFDDD8;background:#fff;color:#4D3B3B}
+body.light .sidebar .sidebar-mini:hover{background:#F6E1DC}
+body.light .sidebar .sidebar-mini.on{border-color:#C27A74;background:#F6E1DC}
+body.light .sidebar .om-count{background:#F6E1DC;color:#8A6A6A}
+body.light .sidebar ::-webkit-scrollbar-thumb{background:#E6CFC9}
 </style>
 <style>
 /* start-up splash — shown by the browser before the scripts run; React replaces it */
