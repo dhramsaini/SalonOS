@@ -237,6 +237,7 @@ function rcBuild(sid,ym){
       g.forEach(it=>{const other=g.filter(o=>o!==it).map(o=>o.x.date+' '+M(o.x.debit)).join(', ');
         it.s={score:0.82,conf:'mid',label:(k==='sal'?'Salary ':'Incentive ')+RPT_MONTHS[pm.month].slice(0,3)+' '+pm.year+' · '+e.name+' (part)',why:'With '+other+' this makes the '+(k==='sal'?'net pay':'incentive')+' of '+M(du[k])+'. Mark it Paid in '+(k==='sal'?'Salary':'Incentive')+' Working once both are linked.',
           reasons:['payments add up to net','2+ transfers'],apply:{type:'pay',plan:{year:pm.year,month:pm.month,lines:[{employeeId:e.id,employeeName:e.name,salaryAmt:k==='sal'?it.x.debit:0,incentiveAmt:k==='inc'?it.x.debit:0}]}}};it.alts.unshift(it.s);});break;}}});
+  try{rcLearnBoost(sid,items,rows);}catch(e){}
   // #9 · possible duplicates: same amount and payee within 3 days (also when Controls' duplicate warning is off)
   let dupMap={};try{dupMap=bankDuplicateMap(sid,rows)||{};}catch(e){}
   const tOf=r=>{const i=toISO(r.transactionDate||r.date);return i?new Date(i+'T00:00:00').getTime():0;};
@@ -396,6 +397,47 @@ function rcBalanceCheck(lines){
 function rcAccuracy(sid){try{const U=JSON.parse(cachedLocalGet(outletKey('salonos_bank_sugg_users',sid))||'{}')||{};const mo=localIsoOf(new Date()).slice(0,7);let a=0,r=0;
   Object.entries(U).forEach(([k,v])=>{if(k.endsWith('|'+mo)){a+=Number(v.acc)||0;r+=Number(v.rej)||0;}});return a+r?{pct:Math.round(a/(a+r)*100),n:a+r}:null;}catch(e){return null;}}
 
+// ── Learning from confirmed lines: a payee (name + IFSC, or the narration for lines without a payee)
+// that people mapped the same way before — in Reconcile, from a suggestion or by hand, or by linking
+// invoices / pay — gets that mapping as Sure next time. Automatic guesses (import, rules) don't teach.
+// Nothing new is saved: it reads the mapped lines and the mapping journal, so an undo un-teaches too.
+const RC_LEARN_HUMAN=new Set(['Reconcile','Suggestion','Manual','Advance']);
+function rcLearnKey(r){const side=Number(r&&r.debit)>0?'D':'C';const d=String(r&&r.description||'');
+  const k=rcAliasKey(d);if(k)return side+'|'+k;const p=d.toLowerCase().replace(/[0-9]+/g,' ').replace(/[^a-z ]+/g,' ').replace(/\s+/g,' ').trim().slice(0,40);return p.length>=6?side+'|~'+p:'';}
+function rcVendorIdByName(vendors,name){const n=vendorMatchNorm(String(name||''));if(!n)return'';const v=(vendors||[]).find(x=>x&&vendorMatchNorm(x.name||'')===n);return v?String(v.id):'n:'+n;}
+function rcRowSig(r,vendors){
+  const lp=Array.isArray(r.linkedEmployeePay)?r.linkedEmployeePay:[];if(lp.length){const ids=new Set(lp.map(e=>String(e.employeeId)));return ids.size===1?'E:'+[...ids][0]:null;}
+  const la=Array.isArray(r.linkedAdvance)?r.linkedAdvance:[];if(la.length)return la.length===1?'E:'+la[0].employeeId:null;
+  if(r.transferOf||r.splits)return null;const vo=String(r.vendorOverride||'');if(vo.startsWith('EMP:'))return'E:'+vo.slice(4);
+  const li=String(r.linkedInvoice||'');if(li.startsWith('due|'))return null;if(li)return'V:'+li.split(',')[0].split('|')[0];
+  if(vo&&vo!=='__none__')return'V:'+rcVendorIdByName(vendors,vo);return r.nature?'N:'+r.nature:null;}
+function rcSugSig(s,vendors){const ap=s&&s.apply;if(!ap)return null;
+  if(ap.type==='pay'){const L=(ap.plan&&ap.plan.lines)||[];const ids=new Set(L.map(l=>String(l.employeeId)));return L.length&&ids.size===1?'E:'+[...ids][0]:null;}
+  if(ap.type==='advance')return ap.line?'E:'+ap.line.employeeId:null;
+  if(ap.type==='link')return ap.plan&&ap.plan.vendor?'V:'+ap.plan.vendor.id:null;
+  if(ap.type==='patch'){const p=ap.patch||{};const vo=String(p.vendorOverride||'');if(vo.startsWith('EMP:'))return'E:'+vo.slice(4);if(vo&&vo!=='__none__')return'V:'+rcVendorIdByName(vendors,vo);return p.nature?'N:'+p.nature:null;}
+  return null;}
+let _rcLearnMemo=null;
+function rcLearnIndex(sid,rows,skip){const skipK=[...skip].join(',');const ver=typeof storeVersion==='function'?storeVersion():0;
+  if(_rcLearnMemo&&_rcLearnMemo.sid===sid&&_rcLearnMemo.ver===ver&&_rcLearnMemo.skipK===skipK)return _rcLearnMemo.idx;
+  const vendors=loadVendors(sid)||[];const j=typeof bmaJournalIndex==='function'?bmaJournalIndex(sid):{};const idx={};
+  (rows||[]).forEach(r=>{if(!r||skip.has(r.id)||!(Number(r.debit)>0||Number(r.credit)>0))return;
+    const linked=r.linkedInvoice||(r.linkedEmployeePay&&r.linkedEmployeePay.length)||(r.linkedAdvance&&r.linkedAdvance.length);
+    const how=typeof bmaMappedBy==='function'?bmaMappedBy(r,j).how:'';if(!linked&&!RC_LEARN_HUMAN.has(how))return;
+    const k=rcLearnKey(r),sg=rcRowSig(r,vendors);if(!k||!sg)return;const e=idx[k]||(idx[k]={total:0,by:{}});e.total++;e.by[sg]=(e.by[sg]||0)+1;});
+  _rcLearnMemo={sid,ver,skipK,idx};return idx;}
+// Raises an item's suggestion to Sure when the payee was confirmed the same way before (80%+ of the time).
+function rcLearnBoost(sid,items,rows){
+  const skip=new Set(items.map(i=>i.x.id));const idx=rcLearnIndex(sid,rows,skip);const vendors=loadVendors(sid)||[];
+  items.forEach(it=>{const row=it.row||rows.find(r=>r.id===it.x.id);if(!row||!it.alts||!it.alts.length)return;const e=idx[rcLearnKey(row)];if(!e)return;
+    const [sg,n]=Object.entries(e.by).sort((a,b)=>b[1]-a[1])[0];if(n/e.total<0.8)return;
+    const alt=it.alts.find(a=>rcSugSig(a,vendors)===sg);if(!alt)return;
+    if(alt.apply.type==='link'&&alt!==it.s)return; // invoices already set aside for another line
+    const amt=it.x.debit||it.x.credit;const why='confirmed '+n+'× before';
+    if(alt.apply.type==='link'){const tot=(alt.apply.plan.allocations||[]).reduce((t,a)=>t+(Number(a.amount)||0),0);
+      if(Math.abs(tot-amt)>1){if(alt===it.s)it.s={...alt,reasons:[...(alt.reasons||[]),'payee '+why+' — check the invoices']};return;}}
+    it.s={...alt,score:Math.max(alt.score||0,0.93),learned:n,reasons:[...(alt.reasons||[]),why]};});
+}
 // ── The screen ──
 const RC_CREDIT_CHOICES=[['Unsecured Loan','Loan received'],['Capital Introduced','Capital introduced'],['Collection','Customer payment'],['Card Settlement','Card settlement'],['UPI Settlement','UPI settlement'],['Cash Deposit','Cash deposit'],['Refund','Refund'],['Transfer','Transfer']];
 const RC_DEBIT_CHOICES=[['Loan Principal','Loan repaid'],['Drawings','Owner drawing'],['Rent','Rent'],['Transfer','Transfer'],['Other','Other']];
