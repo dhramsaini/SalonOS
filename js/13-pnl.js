@@ -2795,6 +2795,177 @@ function pdfWatermark(doc,label){
   }
   doc.setTextColor(0,0,0);doc.setFont(undefined,'normal');
 }
+// ── Incentive Working PDF — one table, designed for reading on paper ──
+// Each category (Service / Membership / Product) keeps its Target, Achieved, ×, Rate and Incentive
+// together under one coloured heading; designation (and bank details when switched on) sit under
+// the employee's name; columns with nothing in them this month are left out; the font is the
+// largest (9 → 6 pt) at which every number fits whole — A3 only if even 6 pt cannot fit on A4.
+async function buildIncentiveWorkingPdfBlob(o){
+  await loadScript(CDN_JSPDF_URL);
+  await loadScript(CDN_JSPDF_AUTOTABLE_URL);
+  if(!window.jspdf||!window.jspdf.jsPDF)throw new Error('PDF engine unavailable — check your internet connection.');
+  const{jsPDF}=window.jspdf;
+  const list=o.incData||[],cols=o.cols||{},tf=o.timesFmt||{decimals:2,mode:'round'};
+  const N=v=>Number(v)||0;
+  const amt=v=>{const n=Math.round(N(v));return n?n.toLocaleString('en-IN'):'-';};
+  const neg=v=>{const n=Math.round(N(v));return n?'-'+n.toLocaleString('en-IN'):'-';};
+  const times=(raw)=>N(raw)?String(formatTimes(N(raw),tf)).replace(/\s*times?\s*/i,'').replace(/×$/,'')+'×':'-';
+  const anyNZ=k=>list.some(e=>N(e[k])!==0);
+  const oneMult=p=>{const m=new Set(list.filter(e=>N(e.salary)>0).map(e=>Math.round(N(e[p+'Target'])/N(e.salary)*100)/100));return m.size===1?[...m][0]:null;};
+  const tone=(act,tgt)=>{if(!N(tgt))return null;const p=N(act)/N(tgt);return p>=1?[21,128,61]:p>=0.8?[180,110,0]:[190,30,45];};
+  // Column plan
+  const C=[];
+  const add=(group,label,kind,get,sumKey,extra)=>C.push(Object.assign({group,label,kind,get,sumKey},extra||{}));
+  add(null,'Employee','emp',e=>e.name);
+  add(null,'Salary','amt',e=>amt(e.salary),'salary');
+  const cats=[['Service','svc',true,[37,99,235],[232,240,254]],['Membership','mem',!!cols.membership,[124,58,237],[240,234,253]],['Product','prod',!!cols.product,[13,148,136],[224,245,242]]];
+  cats.forEach(([name,p,on,dark,light])=>{
+    if(!on)return;
+    const m=oneMult(p);const g={name:m?name+' · target '+m+'×':name,dark,light};
+    if(!m)add(g,'Target','amt',e=>amt(e[p+'Target']),p+'Target');
+    add(g,'Achieved','amt',e=>amt(e[p+'Actual']),p+'Actual');
+    add(g,'×','times',e=>times(e[p+'TimesRaw']),null,{tone:e=>tone(e[p+'Actual'],e[p+'Target']),totalTimes:p});
+    add(g,'Rate','rate',e=>p==='prod'&&e.prodRuleType==='B'&&e.calcMode?.prod!=='manualRate'?'Rs.'+N(e.prodFlatAmount).toLocaleString('en-IN'):(e[p+'RateUsed']!=null&&e[p+'RateUsed']!==''?e[p+'RateUsed']+'%':'-'));
+    add(g,'Incentive','amt',e=>amt(e[p+'IncAmt']),p+'IncAmt',{bold:true});
+  });
+  const mT=oneMult('total');const gT={name:mT?'Overall · target '+mT+'×':'Overall',dark:[51,65,85],light:[237,240,245]};
+  if(!mT)add(gT,'Target','amt',e=>amt(e.totalTarget),'totalTarget');
+  add(gT,'Achieved','amt',e=>amt(e.totalActual),'totalActual');
+  add(gT,'×','times',e=>times(e.totalTimesRaw),null,{tone:e=>tone(e.totalActual,e.totalTarget),totalTimes:'total'});
+  const gA={name:'Additions / deductions',dark:[146,64,14],light:[253,243,230]};
+  const adj=[];
+  if(anyNZ('mgrIncAmt'))adj.push(['Manager','mgrIncAmt',false]);
+  if(cols.ot&&anyNZ('otAmt'))adj.push(['OT','otAmt',false]);
+  if(cols.penalty!==false&&anyNZ('penaltyAmt'))adj.push(['Penalty','penaltyAmt',true]);
+  if(cols.advAdj!==false&&anyNZ('advAdj'))adj.push(['Advance','advAdj',true]);
+  if(adj.length===1)gA.name=adj[0][2]?'Less':'Plus';
+  adj.forEach(([label,k,isNeg])=>add(gA,label,'amt',e=>isNeg?neg(e[k]):amt(e[k]),k,{negative:isNeg}));
+  add(null,'Total Incentive','amt',e=>amt(e.totalInc),'totalInc',{bold:true,final:true});
+  const hidden=[];
+  if(!anyNZ('mgrIncAmt'))hidden.push('Manager');if(cols.ot&&!anyNZ('otAmt'))hidden.push('OT');
+  if(!anyNZ('penaltyAmt'))hidden.push('Penalty');if(!anyNZ('advAdj'))hidden.push('Advance');
+
+  const bankLine=e=>cols.bankDetails?[e.bankName,e.accountNo?'A/c '+e.accountNo:'',e.ifsc].filter(Boolean).join(' · '):'';
+  const body=list.map(e=>C.map(c=>c.kind==='emp'?{content:[e.name||'-',e.desig||'',bankLine(e)].filter(Boolean).join('\n'),_e:e}:{content:String(c.get(e)),_e:e}));
+  const sum=k=>list.reduce((s,e)=>s+N(e[k]),0);
+  const totalRow=C.map((c,i)=>i===0?{content:(o.totalLabel||'Total')+' ('+list.length+')'}:{content:c.sumKey?(c.negative?neg(sum(c.sumKey)):amt(sum(c.sumKey))):(c.totalTimes?times(sum(c.totalTimes+'Actual')/(sum('salary')||1)):'')});
+
+  // Fit: largest font at which every number and single word fits whole.
+  const fitFor=(doc,avail)=>{
+    const k=doc.internal.scaleFactor;
+    const w=(t,fs,b)=>{doc.setFont(undefined,b?'bold':'normal');return doc.getStringUnitWidth(String(t))*fs/k;};
+    for(const fs of [9,8.5,8,7.5,7,6.5,6]){
+      const pad=fs>=8?1.8:fs>=7?1.4:1.1;const widths=[];
+      C.forEach((c,ci)=>{
+        let m=w(c.label,fs,true);
+        if(c.kind==='emp'){m=Math.max(w('Employee',fs,true),...list.map(e=>Math.max(w(e.name||'',fs,true),w(e.desig||'',fs-1.5,false),w(bankLine(e),fs-1.5,false))));m=Math.min(m,52);}
+        else{body.forEach(r=>{m=Math.max(m,w(r[ci].content,fs,!!(c.bold||c.tone)));});m=Math.max(m,w(totalRow[ci].content,fs,true));}
+        widths.push(m+2*pad+0.6);
+      });
+      // a group heading must fit across its columns
+      const groups=[...new Set(C.map(c=>c.group).filter(Boolean))];
+      groups.forEach(g=>{const ix=C.map((c,i)=>c.group===g?i:-1).filter(i=>i>=0);const have=ix.reduce((s,i)=>s+widths[i],0);const want=w(g.name,fs,true)+2*pad;if(want>have)ix.forEach(i=>widths[i]+=(want-have)/ix.length);});
+      const need=widths.reduce((a,b)=>a+b,0);
+      if(need<=avail)return{fs,pad,widths,need};
+    }
+    return null;
+  };
+  let fmt='a4',doc=new jsPDF({orientation:'l',unit:'mm',format:'a4'});
+  let pw=doc.internal.pageSize.getWidth();
+  let fit=fitFor(doc,pw-16);
+  if(!fit){fmt='a3';doc=new jsPDF({orientation:'l',unit:'mm',format:'a3'});pw=doc.internal.pageSize.getWidth();fit=fitFor(doc,pw-16);}
+  if(!fit)fit={fs:6,pad:1.1,widths:null,need:pw-16};
+  const ph=doc.internal.pageSize.getHeight();
+  // Spread any spare width over the number columns so the table spans the page.
+  if(fit.widths){const spare=pw-16-fit.need;const numIx=C.map((c,i)=>c.kind!=='emp'?i:-1).filter(i=>i>=0);
+    if(spare>0)numIx.forEach(i=>fit.widths[i]+=spare/numIx.length);}
+  const fs=fit.fs;
+  const NAVY=[20,51,94];
+  const wm=o.watermark?String(o.watermark).toUpperCase():'';
+  const drawHeader=(first)=>{
+    doc.setFillColor(...NAVY);doc.rect(0,0,pw,first?20:13,'F');
+    doc.setTextColor(255,255,255);doc.setFont(undefined,'bold');doc.setFontSize(first?14:10.5);
+    doc.text('Incentive Working'+(o.period?' — '+o.period:''),8,first?9:8.5);
+    if(first){doc.setFont(undefined,'normal');doc.setFontSize(8.5);doc.setTextColor(200,215,235);
+      doc.text([o.outlet,'Generated '+new Date().toLocaleString('en-GB',DMY_DT)].filter(Boolean).join('   ·   '),8,15.5);}
+    if(wm){const fin=wm==='FINAL';const label=fin?'FINAL':'DRAFT';doc.setFont(undefined,'bold');doc.setFontSize(8.5);
+      const bw=doc.getTextWidth(label)+8,bx=pw-8-bw,by=first?6:3.5;
+      doc.setFillColor(...(fin?[22,163,74]:[220,38,38]));doc.roundedRect(bx,by,bw,6.5,1.5,1.5,'F');
+      doc.setTextColor(255,255,255);doc.text(label,bx+bw/2,by+4.6,{align:'center'});}
+    doc.setTextColor(0,0,0);doc.setFont(undefined,'normal');
+  };
+  drawHeader(true);
+  // Summary cards
+  const totSal=sum('salary'),totTgt=sum('totalTarget'),totAct=sum('totalActual'),totInc=sum('totalInc');
+  const cards=[['Employees',String(list.length)],['Total salary','Rs. '+amt(totSal)],['Sales achieved','Rs. '+amt(totAct)+(totTgt?'  ('+Math.round(totAct/totTgt*100)+'% of target)':'')],['Total incentive','Rs. '+amt(totInc)+(totSal?'  ('+(Math.round(totInc/totSal*1000)/10)+'% of salary)':'')]];
+  const cw=(pw-16-3*4)/4;let y=24;
+  cards.forEach(([l,v],i)=>{const x=8+i*(cw+4);
+    doc.setFillColor(i===3?232:245,i===3?245:247,i===3?238:251);doc.setDrawColor(i===3?187:221,i===3?222:227,i===3?200:236);
+    doc.roundedRect(x,y,cw,13,1.8,1.8,'FD');
+    doc.setFontSize(7.5);doc.setTextColor(100,110,125);doc.text(l.toUpperCase(),x+3.5,y+4.8);
+    doc.setFont(undefined,'bold');doc.setFontSize(10.5);doc.setTextColor(...(i===3?[21,128,61]:NAVY));doc.text(v,x+3.5,y+10.4);doc.setFont(undefined,'normal');});
+  y+=18;
+
+  // Two-row grouped header
+  const h1=[],h2=[];
+  for(let i=0;i<C.length;){
+    const c=C[i];
+    if(!c.group){h1.push({content:c.label,rowSpan:2,styles:{halign:c.kind==='emp'?'left':'right',valign:'middle',fillColor:c.final?[21,128,61]:NAVY}});i++;continue;}
+    let j=i;while(j<C.length&&C[j].group===c.group)j++;
+    h1.push({content:c.group.name,colSpan:j-i,styles:{halign:'center',fillColor:c.group.dark}});
+    for(let t=i;t<j;t++)h2.push({content:C[t].label,styles:{halign:'right',fillColor:c.group.light,textColor:c.group.dark}});
+    i=j;
+  }
+  const colStyles={};
+  C.forEach((c,i)=>{colStyles[i]={halign:c.kind==='emp'?'left':'right',cellWidth:fit.widths?fit.widths[i]:'auto'};if(c.kind==='emp')colStyles[i].overflow='ellipsize';if(c.bold)colStyles[i].fontStyle='bold';if(c.final)colStyles[i].fillColor=[236,248,240];});
+  doc.autoTable({
+    head:[h1,h2],body:body.concat([totalRow]),startY:y,theme:'grid',
+    margin:{top:17,left:8,right:8,bottom:14},
+    tableWidth:fit.widths?fit.widths.reduce((a,b)=>a+b,0):'auto',
+    styles:{fontSize:fs,cellPadding:{top:fit.pad,bottom:fit.pad,left:fit.pad,right:fit.pad},overflow:'linebreak',lineColor:[222,227,235],lineWidth:0.15,textColor:[30,41,59],valign:'middle'},
+    headStyles:{textColor:255,fontStyle:'bold',fontSize:fs,lineColor:[255,255,255],lineWidth:0.2},
+    columnStyles:colStyles,
+    alternateRowStyles:{fillColor:[248,250,252]},
+    didParseCell:(d)=>{
+      if(d.section!=='body')return;
+      const c=C[d.column.index],isTotal=d.row.index===body.length;
+      if(isTotal){d.cell.styles.fontStyle='bold';d.cell.styles.fillColor=c.final?[187,230,201]:[226,232,240];d.cell.styles.textColor=NAVY;d.cell.styles.lineWidth=0.25;return;}
+      if(c.final)d.cell.styles.fillColor=[236,248,240];
+      if(c.negative&&d.cell.raw&&d.cell.raw.content!=='-')d.cell.styles.textColor=[190,30,45];
+      if(c.tone){const t=c.tone(d.cell.raw._e);if(t){d.cell.styles.textColor=t;d.cell.styles.fontStyle='bold';}}
+      if(c.kind==='emp'){const lines=String(d.cell.raw.content).split('\n');d.cell.text=lines;d.cell._lines=lines;}
+    },
+    willDrawCell:(d)=>{if(d.section==='body'&&d.cell._lines)d.cell._keep=d.cell.text,d.cell.text=[];},
+    didDrawCell:(d)=>{
+      if(d.section!=='body'||!d.cell._lines)return;
+      const L=d.cell._lines,x=d.cell.x+fit.pad,lh=fs*0.3528*1.15;
+      const sizes=[fs,fs-1.5,fs-1.5];const hgt=L.reduce((s,_,i)=>s+sizes[i]*0.3528*1.15,0);
+      let yy=d.cell.y+(d.cell.height-hgt)/2;
+      L.forEach((t,i)=>{const s=sizes[i]||fs-1.5;yy+=s*0.3528*1.0;doc.setFontSize(s);doc.setFont(undefined,i===0?'bold':'normal');doc.setTextColor(...(i===0?[30,41,59]:i===1?[100,110,125]:[130,140,155]));
+        doc.text(doc.splitTextToSize(String(t),d.cell.width-2*fit.pad)[0],x,yy);yy+=s*0.3528*0.15;});
+      doc.setFont(undefined,'normal');doc.setTextColor(0,0,0);
+    },
+    didDrawPage:(d)=>{if(d.pageNumber>1)drawHeader(false);}
+  });
+  // Under the table: amount in words, how to read it, sign-off.
+  y=doc.lastAutoTable.finalY+6;
+  if(y>ph-40){doc.addPage();drawHeader(false);y=22;}
+  doc.setFontSize(8.5);doc.setFont(undefined,'bold');doc.setTextColor(...NAVY);
+  doc.text('Total incentive payable: Rs. '+amt(totInc)+'  (Rupees '+rupeesInWords(totInc)+' only)',8,y);
+  doc.setFont(undefined,'normal');doc.setFontSize(7.2);doc.setTextColor(100,110,125);
+  const notes=['× = achieved ÷ salary (the target is shown in each heading).  Colour of ×: green = target met, amber = 80–99% of target, red = below 80%.'];
+  if(hidden.length)notes.push('Left out because they are nil for everyone this month: '+hidden.join(', ')+'.');
+  notes.forEach((t,i)=>doc.text(t,8,y+5+i*4));
+  const sy=Math.min(ph-20,y+5+notes.length*4+12);
+  const sw=(pw-16)/3;
+  ['Prepared by','Checked by','Approved by'].forEach((t,i)=>{const x=8+i*sw;doc.setDrawColor(160,170,185);doc.setLineWidth(0.25);doc.line(x,sy,x+sw-14,sy);doc.setFontSize(7.5);doc.setTextColor(100,110,125);doc.text(t,x,sy+4);});
+  const pages=doc.internal.getNumberOfPages();
+  for(let i=1;i<=pages;i++){doc.setPage(i);doc.setFontSize(7);doc.setTextColor(140,150,165);
+    doc.text('SalonOS — Confidential'+(o.outlet?' · '+o.outlet:''),8,ph-5);doc.text('Page '+i+' of '+pages,pw-8,ph-5,{align:'right'});}
+  if(wm)pdfWatermark(doc,wm);
+  try{window.__iwPdfLast={fs,format:fmt,cols:C.length,need:fit.need,labels:C.map(c=>(c.group?c.group.name+":":"")+c.label)};}catch(e){}
+  return doc.output('blob');
+}
 // Marks an .xlsx as DRAFT / FINAL: red/green sheet tabs, the word printed at the top of every
 // page (Excel has no true watermark), and the workbook title.
 async function stampExcelBlob(blob,label){

@@ -581,17 +581,8 @@ function IncentiveWorkingCore({period,salon,user,rulesSignal}={}){
       }),
       iwTotalRaw];
   };
-  // PDF: two tables so the text stays readable — 1 · targets and achievement, 2 · rates and incentives
-  // (each with Employee, Designation and Salary, and its own Total row).
-  const iwReportSheetRows=()=>{
-    const all=iwFullSheetRows();const head=all[0];const body=all.slice(1,-1);
-    const total=iwTotalRaw.slice();while(total.length<head.length)total.push('');
-    const ot=head.indexOf('OT Inc');if(ot>=0)total[ot]=exportIncData.reduce((t,e)=>t+(Number(e.otAmt)||0),0);
-    const A=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14];const B=[0,1,2,...head.map((_,k)=>k).filter(k=>k>=15)];
-    const pick=(r,ix)=>ix.map(k=>r[k]==null?'':r[k]);
-    return[['1 · Targets and achievement'],pick(head,A),...body.map(r=>pick(r,A)),pick(total,A),[],
-      ['2 · Rates and incentives'],pick(head,B),...body.map(r=>pick(r,B)),pick(total,B)];
-  };
+  // PDF: one designed table (grouped headers, nil columns left out) — see buildIncentiveWorkingPdfBlob.
+  const iwBuildPdfBlob=()=>buildIncentiveWorkingPdfBlob({period:MONTHS[selMonth]+' '+selYear,outlet:salon?salon.name.split('—')[0].trim():'',incData:exportIncData,cols,timesFmt,watermark:iwMonthLocked?'FINAL':'DRAFT',totalLabel:iwExportTotalLabel});
   // ── 📤 Share Workings — all or selected employees, and any of the workings behind the incentive ──
   const [shareWk,setShareWk]=useState(null); // null | {who:'all'|'selected', parts:{…}}
   const WK_PARTS=[['summary','Incentive summary (main sheet)'],['service','Service incentive working'],['membership','Membership incentive working'],
@@ -671,7 +662,7 @@ function IncentiveWorkingCore({period,salon,user,rulesSignal}={}){
           typeof pwDownloadIncentive==='function'&&controlOn('payWorkbooks',salon&&salon.id)&&{label:'Full workings (Excel)',title:'Every employee with all the workings — sales, targets, rate slabs, manager pool, OT, penalties and advances — as live Excel formulas',onClick:()=>pwDownloadIncentive(salon,selYear,selMonth,(msg)=>iwError(msg),iwSelectedIds)},
           {label:'Share workings…',title:'Share the incentive workings — all or selected employees, and any of the workings',
             onClick:()=>setShareWk({who:iwSelectedIds.size?'selected':'all',parts:{summary:true,service:true,membership:!!cols.membership,product:!!cols.product,manager:true,ot:!!cols.ot,deductions:true,statement:false}})}]}),
-        React.createElement(ShareReportButton,{title:iwReportTitle,subtitle:'Incentive Working',getBodyHtml:iwReportBodyHtml,getSheetRows:iwReportSheetRows,buildExcelBlob:iwBuildExcelBlob,landscape:true,watermark:iwMonthLocked?'FINAL':'DRAFT'}),
+        React.createElement(ShareReportButton,{title:iwReportTitle,subtitle:'Incentive Working',getBodyHtml:iwReportBodyHtml,getSheetRows:iwFullSheetRows,buildExcelBlob:iwBuildExcelBlob,buildPdfBlob:iwBuildPdfBlob,landscape:true,watermark:iwMonthLocked?'FINAL':'DRAFT'}),
         React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:doRefresh,title:'Refresh'},'⟳'),
         !iwMonthLocked&&React.createElement(MenuButton,{label:'🔒 Lock',items:[{label:'Lock Incentive Working',onClick:lockIWMonth},{label:'Lock Entire Month',title:'Locks every sheet of the month, same as Master Sheet → 🔒 Months',onClick:lockEntireMonthIW}]}),
         !iwMonthLocked&&React.createElement('button',{className:'btn btn-success btn-sm',onClick:approveAllIW},'✓ Approve All'),
