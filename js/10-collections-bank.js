@@ -1575,6 +1575,13 @@ function CollectionSheetView({salon,onNavTab,period}={}){
     {key:'upiDiff',label:'Difference',get:d=>money(d.upiDiff)},
     {key:'consolidateDiff',label:'Consolidate Difference',get:d=>money(d.consolidateDiff)}
   ];
+  // Reason for Diff and its details, each in a column of its own (Amount, Invoice No., Party Name).
+  const csReasonCols=[
+    {key:'reason',label:'Reason for Diff',get:d=>{const e=reasonEntryFor(d.date);if(!e)return'(blank)';if(e.legacy)return e.legacy;const t=REASON_TYPES.find(r=>r.id===e.type);return t?t.label+(e.reason?' — '+e.reason:''):'(blank)';}},
+    {key:'reasonAmt',label:'Amount',get:d=>{const e=reasonEntryFor(d.date);return e&&e.amount?money(Number(e.amount)):'(blank)';}},
+    {key:'reasonInv',label:'Invoice No.',get:d=>{const e=reasonEntryFor(d.date);return e&&e.invoiceNo||'(blank)';}},
+    {key:'reasonParty',label:'Party Name',get:d=>{const e=reasonEntryFor(d.date);return e&&e.partyName||'(blank)';}}
+  ];
   const [csColumnFilters,setCsColumnFilters]=useState({});
   const [csOpenFilterCol,setCsOpenFilterCol]=useState(null);
   const [csFilterPos,setCsFilterPos]=useState({top:0,left:0});
@@ -1621,7 +1628,7 @@ function CollectionSheetView({salon,onNavTab,period}={}){
   const [recoPopup,setRecoPopup]=useState(true);const [,setRecoMapTick]=useState(0);
   const filteredCollectionSheetRows=collectionSheetRows.filter(d=>{
     if(recoUnmapped.length&&String(toISO(d.date)||'').startsWith(recoWorkMonth.pre))return false;
-    for(const col of csFilterCols){
+    for(const col of csFilterCols.concat(csReasonCols)){
       const active=csColumnFilters[col.key];
       if(active!==undefined&&!active.has(String(col.get(d))))return false;
     }
@@ -2096,7 +2103,10 @@ function CollectionSheetView({salon,onNavTab,period}={}){
                 {col:csFilterCols[8],bg:'rgba(255,159,67,0.18)'},
                 {col:csFilterCols[9],bg:undefined},
                 {col:csFilterCols[10],bg:'rgba(255,107,107,0.28)'},
-                {col:{key:'reason',label:'Reason for Diff',get:d=>reasonDisplayText(d.date)||'(blank)'},bg:undefined}
+                {col:csReasonCols[0],bg:undefined},
+                {col:csReasonCols[1],bg:'rgba(245,190,110,0.16)'},
+                {col:csReasonCols[2],bg:'rgba(245,190,110,0.16)'},
+                {col:csReasonCols[3],bg:'rgba(245,190,110,0.16)'}
               ].map(({col,bg})=>{
                 const active=csColumnFilters[col.key];
                 const isOpen=csOpenFilterCol===col.key;
@@ -2159,12 +2169,7 @@ function CollectionSheetView({salon,onNavTab,period}={}){
                         React.createElement('option',{value:''},legacy?'— Replace note with a reason —':(reasonMissing?'— Select Reason (required) —':'— Select Reason —')),
                         REASON_TYPES.map(r=>React.createElement('option',{key:r.id,value:r.id},r.label))
                       ),
-                      type&&React.createElement('div',{style:{display:'flex',alignItems:'center',gap:4}},
-                        React.createElement('span',{style:{fontSize:10.5,color:'var(--text3)'}},'₹'),
-                        React.createElement('input',{type:'number',min:0,value:entry.amount??'',placeholder:'0',
-                          onChange:e=>setReasonField(d.date,'amount',e.target.value),style:fieldStyle})
-                      ),
-                      typeDef&&typeDef.fields.map(f=>React.createElement('input',{key:f,type:'text',value:entry[f]||'',placeholder:REASON_EXTRA_FIELDS[f].placeholder,
+                      typeDef&&typeDef.fields.filter(f=>f!=='invoiceNo'&&f!=='partyName').map(f=>React.createElement('input',{key:f,type:'text',value:entry[f]||'',placeholder:REASON_EXTRA_FIELDS[f].placeholder,
                         onChange:e=>setReasonField(d.date,f,e.target.value),style:fieldStyle,title:REASON_EXTRA_FIELDS[f].label})),
                       type==='prevMonth'&&(()=>{
                         const ref=prevMonthCreditSaleRefFor(d.date);
@@ -2175,7 +2180,22 @@ function CollectionSheetView({salon,onNavTab,period}={}){
                       })()
                     );
                   })()
-                )
+                ),
+                (()=>{
+                  const entry=reasonEntryFor(d.date)||{};const type=entry.type;const credit=type==='creditSale';
+                  const box={width:'100%',background:'transparent',border:'1px solid var(--border)',borderRadius:4,color:'var(--text)',fontSize:11,padding:'3px 5px'};
+                  const need=(v)=>credit&&!String(v||'').trim()?{...box,border:'1.5px solid var(--orange)'}:box;
+                  const dash=(k,c,why)=>React.createElement('td',{key:k,'data-xr':i,'data-xc':c,title:why,style:{padding:'4px 8px',textAlign:'center',color:'var(--text3)',borderBottom:'1px solid var(--border)',background:sel(c)}},'—');
+                  return[
+                    type?React.createElement('td',{key:'rAmt','data-xr':i,'data-xc':12,style:{padding:'4px 6px',borderBottom:'1px solid var(--border)',background:sel(12),minWidth:96}},
+                      React.createElement('div',{style:{display:'flex',alignItems:'center',gap:3}},React.createElement('span',{style:{fontSize:10.5,color:'var(--text3)'}},'₹'),
+                        React.createElement('input',{type:'number',min:0,value:entry.amount??'',placeholder:'0',onChange:e=>setReasonField(d.date,'amount',e.target.value),style:{...box,textAlign:'right'}}))):dash('rAmt',12,'Pick a Reason for Diff first'),
+                    credit?React.createElement('td',{key:'rInv','data-xr':i,'data-xc':13,style:{padding:'4px 6px',borderBottom:'1px solid var(--border)',background:sel(13),minWidth:110}},
+                      React.createElement('input',{type:'text',value:entry.invoiceNo||'',placeholder:'e.g. INV-1042',onChange:e=>setReasonField(d.date,'invoiceNo',e.target.value),style:need(entry.invoiceNo)})):dash('rInv',13,'Only for Credit Sale'),
+                    credit?React.createElement('td',{key:'rParty','data-xr':i,'data-xc':14,style:{padding:'4px 6px',borderBottom:'1px solid var(--border)',background:sel(14),minWidth:140}},
+                      React.createElement('input',{type:'text',value:entry.partyName||'',placeholder:'e.g. Ramesh Traders',onChange:e=>setReasonField(d.date,'partyName',e.target.value),style:need(entry.partyName)})):dash('rParty',14,'Only for Credit Sale')
+                  ];
+                })()
               );
             })),
             (()=>{
@@ -2204,7 +2224,9 @@ function CollectionSheetView({salon,onNavTab,period}={}){
                 React.createElement('td',{style:{padding:'7px 10px',textAlign:'right',background:'rgba(255,159,67,0.18)',fontWeight:700,color:'var(--text)'}},money(t.upiBank)),
                 diffTotalCell(t.upiDiff),
                 React.createElement('td',{style:{padding:'7px 10px',textAlign:'right',background:'rgba(255,107,107,0.3)',fontWeight:700,color:t.consolidateDiff===0?'var(--text)':'var(--red)'}},(t.consolidateDiff>=0?'+':'')+money(t.consolidateDiff)),
-                React.createElement('td',null)
+                React.createElement('td',null),
+                React.createElement('td',{style:{padding:'7px 10px',textAlign:'right',fontWeight:700,color:'var(--text)',background:'rgba(245,190,110,0.18)'}},money(filteredCollectionSheetRows.reduce((a,d)=>{const e=reasonEntryFor(d.date);return a+(e&&!e.legacy?(Number(e.amount)||0):0);},0))),
+                React.createElement('td',null),React.createElement('td',null)
               ));
             })()
           )
@@ -2253,7 +2275,7 @@ function CollectionSheetView({salon,onNavTab,period}={}){
       csCellRange.Toolbar(),
 
       csOpenFilterCol&&(()=>{
-        const col=csFilterCols.find(c=>c.key===csOpenFilterCol)||{key:'reason',label:'Reason for Diff',get:d=>reasonDisplayText(d.date)||'(blank)'};
+        const col=csFilterCols.concat(csReasonCols).find(c=>c.key===csOpenFilterCol)||csReasonCols[0];
         const allVals=csUniqueValuesFor(col);
         const active=csColumnFilters[col.key];
         const visibleVals=allVals.filter(v=>v.value.toLowerCase().includes(csFilterSearch.toLowerCase()));
