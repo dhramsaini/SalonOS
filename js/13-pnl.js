@@ -2068,11 +2068,16 @@ function annotateSectionsForToc(bodyHtml){
 const REPORT_CSS=`
   *{box-sizing:border-box}
   .sos-report{font-family:'Segoe UI',Calibri,Arial,Helvetica,sans-serif;color:#1f2937;padding:0;margin:0 auto;font-size:13px;line-height:1.5;background:#fff}
-  .sos-report .cover{border-bottom:4px solid #14335e;padding-bottom:16px;margin-bottom:22px}
-  .sos-report .cover .brand{font-size:10.5px;letter-spacing:0.12em;text-transform:uppercase;color:#8a94a6;font-weight:600;margin-bottom:6px}
-  .sos-report h1{font-size:24px;margin:0 0 6px;color:#14335e;font-weight:700;letter-spacing:-0.01em}
-  .sos-report .sub{color:#5b6472;font-size:12px;margin-bottom:2px}
-  .sos-report .meta{color:#8a94a6;font-size:10.5px;margin-top:8px}
+  .sos-report{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .sos-report .cover{background:#14335e;color:#fff;padding:14px 18px;border-radius:8px;margin-bottom:20px;position:relative}
+  .sos-report .cover .brand{font-size:9.5px;letter-spacing:0.12em;text-transform:uppercase;color:#9fb3d1;font-weight:600;margin-bottom:4px}
+  .sos-report h1{font-size:21px;margin:0 0 4px;color:#fff;font-weight:700;letter-spacing:-0.01em;padding-right:90px}
+  .sos-report .sub{color:#c8d7eb;font-size:12px;margin-bottom:2px}
+  .sos-report .meta{color:#9fb3d1;font-size:10.5px;margin-top:6px}
+  .sos-report .wm-badge{position:absolute;top:14px;right:16px;padding:3px 12px;border-radius:6px;font-size:11px;font-weight:800;letter-spacing:0.06em;color:#fff}
+  .sos-report .signoff{display:flex;gap:40px;margin-top:46px}
+  .sos-report .signoff div{flex:1;border-top:1px solid #a0aab9;padding-top:5px;color:#64707f;font-size:10.5px}
+  .sos-report .hidden-note{color:#7b8696;font-size:10px;margin:-12px 0 16px}
   .sos-report h3{color:#14335e;font-size:15px;margin:26px 0 4px;padding-bottom:4px;border-bottom:2px solid #dbe6f3;page-break-before:auto}
   .sos-report h4{color:#1d4e8f;font-size:12.5px;margin:16px 0 6px}
   .sos-report p{margin:4px 0}
@@ -2080,7 +2085,9 @@ const REPORT_CSS=`
   .sos-report thead{display:table-header-group}
   .sos-report tr{page-break-inside:avoid;page-break-after:auto}
   .sos-report th,.sos-report td{padding:7px 10px;border:1px solid #d7dde6;text-align:left}
-  .sos-report th{background:#14335e;color:#ffffff;font-weight:700;text-transform:uppercase;font-size:10px;letter-spacing:0.04em}
+  .sos-report th{background:#14335e;color:#ffffff;font-weight:700;text-transform:uppercase;font-size:10px;letter-spacing:0.04em;vertical-align:bottom}
+  .sos-report td{vertical-align:middle}
+  .sos-report td.num{white-space:nowrap}
   .sos-report tbody tr:nth-child(even){background:#f4f7fb}
   .sos-report td.num,.sos-report th.num{text-align:right;font-variant-numeric:tabular-nums}
   .sos-report td.id,.sos-report th.id,.sos-report td.date,.sos-report th.date{text-align:center}
@@ -2112,11 +2119,13 @@ function reportInnerHtml(title,subtitle,bodyHtml,opts){
       <div class="brand">SalonOS — Business Report</div>
       <h1>${title}</h1>
       ${subtitle?`<div class="sub">${subtitle}</div>`:''}
-      <div class="meta">Generated ${new Date().toLocaleString('en-GB',DMY_DT)}${opts.watermark?` · <b style="color:${String(opts.watermark).toUpperCase()==='FINAL'?'#15803d':'#b91c1c'}">${String(opts.watermark).toUpperCase()==='FINAL'?'FINAL':'DRAFT — not final'}</b>`:''}</div>
+      <div class="meta">Generated ${new Date().toLocaleString('en-GB',DMY_DT)}</div>
+      ${opts.watermark?`<span class="wm-badge" style="background:${String(opts.watermark).toUpperCase()==='FINAL'?'#16a34a':'#dc2626'}">${String(opts.watermark).toUpperCase()==='FINAL'?'FINAL':'DRAFT'}</span>`:''}
     </div>
     ${opts.execSummary&&opts.execSummary.length?`<div class="exec-summary"><h2>Executive Summary</h2><ul>${opts.execSummary.map(li=>'<li>'+li+'</li>').join('')}</ul></div>`:''}
     ${showToc?`<div class="toc"><h2>Contents</h2><ol>${headings.map(h=>'<li><a href="#'+h.id+'">'+h.text+'</a></li>').join('')}</ol></div>`:''}
     ${withAnchors}
+    ${(opts.signoff!=null?opts.signoff:(typeof sosPdfPrefs==='function'&&sosPdfPrefs().signoff))?'<div class="signoff"><div>Prepared by</div><div>Checked by</div><div>Approved by</div></div>':''}
     <div class="footer"><span>SalonOS · Confidential — for internal use</span><span>${title}</span></div>`};
 }
 function reportPrintableHtml(title,subtitle,bodyHtml,opts){
@@ -2128,7 +2137,7 @@ function reportPrintableHtml(title,subtitle,bodyHtml,opts){
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title>
     <style>
       .sos-wm{position:fixed;top:38%;left:0;right:0;text-align:center;font:800 120px Arial,sans-serif;color:${wmCol};transform:rotate(-28deg);z-index:9;pointer-events:none;letter-spacing:0.08em}
-      @page{size:${pageSize};margin:16mm 14mm}
+      @page{size:${pageSize};margin:14mm 12mm 16mm;@bottom-right{content:'Page ' counter(page) ' of ' counter(pages);font:9px Arial,sans-serif;color:#8a94a6}}
       body{margin:0}
       .sos-report{max-width:${opts.landscape?'1280px':'960px'};padding:0}
       ${REPORT_CSS}
@@ -2140,6 +2149,31 @@ function reportPrintableHtml(title,subtitle,bodyHtml,opts){
     <div class="sos-report">${inner.html}</div>
     </body></html>`;
 }
+// Base print polish for the software's own report print windows: colours kept when printing,
+// page numbers, table headings repeated on every page, rows never cut across pages, figures lined
+// up. Put FIRST in <head>, so each report's own styles still win wherever it sets them.
+const SOS_PRINT_BASE_CSS='<style id="sos-print-base">@page{margin:12mm 10mm 14mm;@bottom-right{content:"Page " counter(page) " of " counter(pages);font:9px Arial,sans-serif;color:#8a94a6}}'
+  +'html{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{font-family:"Segoe UI",Calibri,Arial,sans-serif;color:#1f2937}'
+  +'table{border-collapse:collapse}thead{display:table-header-group}tfoot{display:table-footer-group}tr,img,.sig{page-break-inside:avoid;break-inside:avoid}'
+  +'td,th{font-variant-numeric:tabular-nums}h1,h2,h3,h4{page-break-after:avoid;break-after:avoid}</style>';
+function sosPolishPrintHtml(html){
+  if(typeof html!=='string'||html.indexOf('sos-print-base')>=0)return html;
+  if(/@page\s*\{\s*size:\s*\d+mm|>Labels<|Thank you/i.test(html))return html; // receipts and labels keep their own page
+  if(/<head[^>]*>/i.test(html))return html.replace(/<head[^>]*>/i,m=>m+SOS_PRINT_BASE_CSS);
+  if(/<html[^>]*>/i.test(html))return html.replace(/<html[^>]*>/i,m=>m+'<head>'+SOS_PRINT_BASE_CSS+'</head>');
+  return SOS_PRINT_BASE_CSS+html;
+}
+// Every blank window the software opens to print gets the base polish on its first write.
+(function(){
+  if(window.__sosPrintHook)return;window.__sosPrintHook=true;
+  const _open=window.open;
+  window.open=function(url){
+    const w=_open.apply(window,arguments);
+    try{if(w&&!url&&w.document){const d=w.document;const _wr=d.write;let first=true;
+      d.write=function(h){if(first){first=false;if(typeof h==='string'&&/print\(\)|<table/i.test(h))h=sosPolishPrintHtml(h);}return _wr.apply(d,arguments.length>1?arguments:[h]);};}}catch(e){}
+    return w;
+  };
+})();
 async function shareOrDownload(blob,filename,{whatsappText,emailSubject}={}){
   const file=new File([blob],filename,{type:blob.type});
   try{
@@ -2671,114 +2705,145 @@ async function buildPayslipsPdf(salon,year,month,workings,watermark){
 function pdfCellText(c){if(c==null)return'';if(typeof c==='number'&&isFinite(c)){const r=Math.round(c*100)/100;return Math.abs(r)>=1000?r.toLocaleString('en-IN',{maximumFractionDigits:2}):String(r);}return c;}
 // Smallest font (8 → 5) at which every column fits as wide as its longest unbreakable piece
 // (a number, or a single word — text still wraps at spaces). Returns {fs, pad, cols, need}.
-function pdfFitPlan(doc,head,body,avail){
+function pdfFitPlan(doc,head,body,avail,sizes){
   const k=doc.internal.scaleFactor||72/25.4;const n=Math.max(head.length,...body.map(r=>r.length));
   const wOf=(txt,fs,bold)=>{doc.setFont(undefined,bold?'bold':'normal');return doc.getStringUnitWidth(String(txt))*fs/k;};
-  const plan=fs=>{const pad=fs>=7?1.6:fs>=6?1.2:0.9;const cols={};let need=0;
+  const plan=fs=>{const pad=fs>=8?1.8:fs>=7?1.5:fs>=6?1.2:0.9;const cols={};let need=0;
     for(let c=0;c<n;c++){let m=0;String(head[c]==null?'':head[c]).split(/\s+/).forEach(w=>{if(w)m=Math.max(m,wOf(w,fs,true));});
       body.forEach(r=>{const cell=r[c];if(cell==null)return;if(typeof cell==='object'){if(cell.colSpan>1)return;}const t=typeof cell==='object'?String(cell.content==null?'':cell.content):String(cell);
         t.split(/\s+/).forEach(w=>{if(w)m=Math.max(m,wOf(w,fs,false));});});
-      const cw=Math.min(m,48)+2*pad+0.4;cols[c]={minCellWidth:cw};need+=cw;}
+      const cw=Math.min(m*1.06,48)+2*pad+0.4;cols[c]={minCellWidth:cw};need+=cw;}
     doc.setFont(undefined,'normal');return{fs,pad,cols,need};};
-  let p=null;for(const fs of [8,7.5,7,6.5,6,5.5,5]){p=plan(fs);if(p.need<=avail)return p;}
+  let p=null;for(const fs of (sizes||[8,7.5,7,6.5,6,5.5,5])){p=plan(fs);if(p.need<=avail)return p;}
   return{...p,cols:{}}; // too wide even at 5 pt: let the table wrap as before rather than run off the page
 }
+// ── PDF settings — page size, orientation, text size, empty columns, sign-off lines. Chosen in the
+// Share window, remembered on this device, used by every PDF the software makes. ──
+const SOS_PDF_DEFAULTS={size:'auto',orient:'auto',text:'auto',hideEmpty:true,signoff:false};
+function sosPdfPrefs(){try{return Object.assign({},SOS_PDF_DEFAULTS,JSON.parse(localStorage.getItem('sos_pdf_prefs')||'{}'));}catch(e){return Object.assign({},SOS_PDF_DEFAULTS);}}
+function sosSavePdfPrefs(p){try{localStorage.setItem('sos_pdf_prefs',JSON.stringify(p));}catch(e){}}
+function sosPdfSizes(prefs){const t=(prefs&&prefs.text)||'auto';return t==='large'?[10.5,10,9.5,9,8.5,8,7.5,7]:t==='small'?[7,6.5,6,5.5,5]:[9,8.5,8,7.5,7,6.5,6,5.5,5];}
+// Looks like an amount / count / percentage (so the column is right-aligned).
+function sosIsNumLike(c){if(typeof c==='number')return isFinite(c);const s=String(c==null?'':c).trim();return /^[-(]?\s*(rs\.?|₹)?\s*[-]?[\d,]+(\.\d+)?\)?\s*(%|×|x|cr|dr)?$/i.test(s);}
+function sosIsBlankish(c){if(c==null)return true;if(typeof c==='number')return c===0;const s=String(c).trim();return s===''||s==='-'||s==='—'||/^-?0(\.0+)?\s*%?$/.test(s)||/^(rs\.?|₹)\s*0(\.0+)?$/i.test(s);}
+function sosIsTotalRow(r){const f=(r||[]).find(c=>c!==''&&c!=null);return typeof f==='string'&&/^\s*(grand\s+total|total|sub-?total|net\b|closing\b|balance\s+c\/?f)/i.test(f);}
 async function exportReportPdfBlob(title,subtitle,sheetRows,opts){
+  opts=opts||{};
   await loadScript(CDN_JSPDF_URL);
   await loadScript(CDN_JSPDF_AUTOTABLE_URL);
   if(!window.jspdf||!window.jspdf.jsPDF)throw new Error('PDF engine unavailable — check your internet connection.');
   const{jsPDF}=window.jspdf;
-  // A portrait report whose widest table can't fit even at the smallest font goes landscape.
-  let orient=(opts&&opts.landscape)?'l':'p';
-  if(orient==='p'){try{const t=new jsPDF({orientation:'p',unit:'mm',format:'a4'});let need=0;let cur=[];const flush=()=>{if(cur.length>1)need=Math.max(need,pdfFitPlan(t,cur[0],cur.slice(1),194).need);cur=[];};
-    (sheetRows||[]).filter(r=>Array.isArray(r)).forEach(r=>{if(!r.length)flush();else cur.push(r);});flush();if(need>194)orient='l';}catch(e){}}
-  const doc=new jsPDF({orientation:orient,unit:'mm',format:'a4'});
-  const pw=doc.internal.pageSize.getWidth(),ph=doc.internal.pageSize.getHeight();
-  const drawHeader=()=>{
-    doc.setFillColor(20,51,94);doc.rect(0,0,pw,18,'F');
-    doc.setTextColor(255,255,255);doc.setFontSize(13);doc.setFont(undefined,'bold');
-    doc.text(String(title),8,9);
-    doc.setFontSize(8);doc.setFont(undefined,'normal');doc.setTextColor(200,215,235);
-    doc.text(((subtitle||'')+(subtitle?' · ':'')+'Generated '+new Date().toLocaleString('en-GB',DMY_DT)).slice(0,120),8,14.5);
-  };
-  drawHeader();
-  // Split into separate tables at each blank row. Every report's sheetRows already uses a blank
-  // row `[]` as a section separator (e.g. between the main statement and a "Working Notes"
-  // appendix with a different column count) — reusing that as the split point means each table
-  // renders with ITS OWN column count, matching its own header. Feeding rows of different widths
-  // into one autoTable call locked to the first row's width silently drops every cell beyond
-  // that count with no error — confirmed by actually parsing the generated PDF's text back out,
-  // which is what this fixes.
+  const prefs=Object.assign(sosPdfPrefs(),opts.prefs||{});
+  const sizes=sosPdfSizes(prefs);
+  const NAVY=[20,51,94];
+  // ── Split into tables at each blank row; peel title rows off as headings ──
   const allRows=(sheetRows||[]).filter(r=>Array.isArray(r));
-  const blocks=[];
-  let current=[];
-  allRows.forEach(row=>{
-    if(row.length===0){if(current.length)blocks.push(current);current=[];}
-    else current.push(row);
-  });
-  if(current.length)blocks.push(current);
-
-  let y=22;
+  const blocks=[];let cur=[];
+  allRows.forEach(r=>{if(!r.length){if(cur.length)blocks.push(cur);cur=[];}else cur.push(r);});
+  if(cur.length)blocks.push(cur);
+  const parts=[]; // {kind:'heading',text} | {kind:'table',head,body,num:Set,totals:Set,hidden:[]}
   blocks.forEach(block=>{
     let rows=block;
-    // Peel off a leading title row — single non-empty cell, narrower than what follows it — and
-    // draw it as a heading. Repeats in case of consecutive title-like rows. What's left (if
-    // anything) becomes the actual table, sized to ITS OWN column count, not the title's.
-    while(rows.length>1){
-      const first=rows[0];
-      const nonEmpty=first.filter(c=>c!==''&&c!=null).length;
-      const restMax=Math.max(...rows.slice(1).map(r=>r.length));
-      if(nonEmpty===1&&first.length<restMax){
-        if(y>ph-20){doc.addPage();drawHeader();y=22;}
-        doc.setFontSize(10);doc.setFont(undefined,'bold');doc.setTextColor(20,51,94);
-        doc.text(String(first.find(c=>c!==''&&c!=null)),8,y+4);
-        doc.setFont(undefined,'normal');doc.setTextColor(0,0,0);
-        y+=10;
-        rows=rows.slice(1);
-      }else break;
-    }
-    if(rows.length===1&&rows[0].filter(c=>c!==''&&c!=null).length===1){
-      // A lone title with no table left in this block (e.g. a heading followed only by a blank line)
-      if(y>ph-20){doc.addPage();drawHeader();y=22;}
-      doc.setFontSize(10);doc.setFont(undefined,'bold');doc.setTextColor(20,51,94);
-      doc.text(String(rows[0].find(c=>c!==''&&c!=null)),8,y+4);
-      doc.setFont(undefined,'normal');doc.setTextColor(0,0,0);
-      y+=10;
-      return;
-    }
+    while(rows.length>1){const f=rows[0];const ne=f.filter(c=>c!==''&&c!=null).length;const restMax=Math.max(...rows.slice(1).map(r=>r.length));
+      if(ne===1&&f.length<restMax){parts.push({kind:'heading',text:String(f.find(c=>c!==''&&c!=null))});rows=rows.slice(1);}else break;}
+    if(rows.length===1&&rows[0].filter(c=>c!==''&&c!=null).length===1){parts.push({kind:'heading',text:String(rows[0].find(c=>c!==''&&c!=null))});return;}
     const maxCols=Math.max(1,...rows.map(r=>r.length));
-    const head=[rows[0].map(c=>c==null?'':c)];
-    const body=rows.slice(1).map(row=>{
-      const nonEmpty=row.filter(c=>c!==''&&c!=null).length;
-      if(nonEmpty===1&&row.length<maxCols){
-        return[{content:String(row.find(c=>c!==''&&c!=null)),colSpan:maxCols,
-          styles:{fillColor:[219,230,243],textColor:[20,51,94],fontStyle:'bold'}}];
-      }
-      const padded=row.slice();
-      while(padded.length<maxCols)padded.push('');
-      return padded.map(c=>pdfCellText(c));
-    });
-    // Each column at least as wide as its longest number / word, so nothing breaks mid-way; the font
-    // steps down (8 → 5) until the table fits the page width.
-    const fit=pdfFitPlan(doc,head[0],body,pw-16);
-    doc.autoTable({
-      head,body,startY:y,margin:{top:22,left:8,right:8,bottom:12},
-      styles:{fontSize:fit.fs,cellPadding:fit.pad,overflow:'linebreak'},
-      columnStyles:fit.cols,
-      headStyles:{fillColor:[20,51,94],textColor:255,fontStyle:'bold',fontSize:fit.fs},
-      alternateRowStyles:{fillColor:[244,247,251]},
-      didDrawPage:(data)=>{if(data.pageNumber>1)drawHeader();}
-    });
-    y=doc.lastAutoTable.finalY+8;
+    let head=rows[0].map(c=>c==null?'':c);while(head.length<maxCols)head.push('');
+    let body=rows.slice(1).map(r=>{const ne=r.filter(c=>c!==''&&c!=null).length;if(ne===1&&r.length<maxCols)return{section:String(r.find(c=>c!==''&&c!=null))};const p=r.slice();while(p.length<maxCols)p.push('');return p;});
+    // Columns with nothing in them (blank / nil for every row) are left out — named under the table.
+    let keep=head.map((_,i)=>i);const hidden=[];
+    if(prefs.hideEmpty&&body.filter(r=>Array.isArray(r)).length){
+      keep=keep.filter(i=>{if(i===0)return true;const data=body.filter(r=>Array.isArray(r)&&!sosIsTotalRow(r));const all=body.filter(r=>Array.isArray(r));
+        const empty=all.every(r=>sosIsBlankish(r[i]))&&data.length>0;if(empty&&String(head[i]).trim())hidden.push(String(head[i]).trim());return !empty;});
+      if(keep.length<2){keep=head.map((_,i)=>i);hidden.length=0;}
+    }
+    head=keep.map(i=>head[i]);
+    body=body.map(r=>Array.isArray(r)?keep.map(i=>r[i]):r);
+    const num=new Set();
+    head.forEach((_,i)=>{if(i===0)return;let n=0,t=0,real=0;body.forEach(r=>{if(!Array.isArray(r))return;const c=r[i];if(c===''||c==null)return;t++;if(sosIsNumLike(c)||sosIsBlankish(c)){n++;if(!sosIsBlankish(c))real++;}});if(t&&real&&n/t>=0.75)num.add(i);});
+    const totals=new Set(),groups=new Set();body.forEach((r,ri)=>{if(!Array.isArray(r))return;if(sosIsTotalRow(r))totals.add(ri);else if(r.length>1&&String(r[0]==null?'':r[0]).trim()&&r.slice(1).every(c=>c===''||c==null))groups.add(ri);});
+    parts.push({kind:'table',head,body,num,totals,groups,hidden,cols:head.length});
   });
-  const pageCount=doc.internal.getNumberOfPages();
-  for(let i=1;i<=pageCount;i++){
-    doc.setPage(i);
-    doc.setFontSize(7.5);doc.setTextColor(140,150,165);
-    doc.text('SalonOS — Confidential',8,ph-5);
-    doc.text('Page '+i+' of '+pageCount,pw-8,ph-5,{align:'right'});
+  // ── Text for each cell (amounts Indian style), and the fit plan per table ──
+  const cellText=c=>{const t=pdfCellText(c);return t==null?'':String(t);};
+  const planFor=(doc,p,avail)=>{
+    const bodyTxt=p.body.filter(r=>Array.isArray(r)).map(r=>r.map(cellText));
+    return pdfFitPlan(doc,p.head.map(String),bodyTxt,avail,sizes);
+  };
+  const choose=()=>{
+    const widest=(doc,avail)=>Math.max(0,...parts.filter(p=>p.kind==='table').map(p=>planFor(doc,p,avail).need));
+    const try1=(fmt,o)=>{const d=new jsPDF({orientation:o,unit:'mm',format:fmt});const avail=d.internal.pageSize.getWidth()-16;return{fmt,o,ok:widest(d,avail)<=avail};};
+    const fmts=prefs.size==='auto'?['a4','a3']:[prefs.size];
+    const ors=prefs.orient==='auto'?(opts.landscape?['l']:['p','l']):[prefs.orient];
+    for(const f of fmts)for(const o of ors){const r=try1(f,o);if(r.ok)return r;}
+    return{fmt:fmts[fmts.length-1],o:ors[ors.length-1]};
+  };
+  let pick={fmt:'a4',o:opts.landscape?'l':'p'};try{pick=choose();}catch(e){}
+  const doc=new jsPDF({orientation:pick.o,unit:'mm',format:pick.fmt});
+  const pw=doc.internal.pageSize.getWidth(),ph=doc.internal.pageSize.getHeight();
+  const wm=opts.watermark?String(opts.watermark).toUpperCase():'';
+  const drawHeader=(first)=>{
+    doc.setFillColor(...NAVY);doc.rect(0,0,pw,first?19:12,'F');
+    doc.setTextColor(255,255,255);doc.setFont(undefined,'bold');doc.setFontSize(first?13.5:10);
+    const tw=pw-16-(wm?26:0);
+    doc.text(doc.splitTextToSize(String(title),tw)[0],8,first?9:8);
+    if(first){doc.setFont(undefined,'normal');doc.setFontSize(8.2);doc.setTextColor(200,215,235);
+      doc.text(doc.splitTextToSize([subtitle,'Generated '+new Date().toLocaleString('en-GB',DMY_DT)].filter(Boolean).join('   ·   '),tw)[0],8,15);}
+    if(wm){const fin=wm==='FINAL';doc.setFont(undefined,'bold');doc.setFontSize(8);const label=fin?'FINAL':'DRAFT';
+      const bw=doc.getTextWidth(label)+8,bx=pw-8-bw,by=first?6:3;doc.setFillColor(...(fin?[22,163,74]:[220,38,38]));doc.roundedRect(bx,by,bw,6.2,1.5,1.5,'F');
+      doc.setTextColor(255,255,255);doc.text(label,bx+bw/2,by+4.4,{align:'center'});}
+    doc.setTextColor(0,0,0);doc.setFont(undefined,'normal');
+  };
+  drawHeader(true);
+  const TOP=16;let y=24;
+  const heading=(t)=>{if(y>ph-24){doc.addPage();drawHeader(false);y=TOP+2;}
+    doc.setFillColor(...NAVY);doc.rect(8,y,1.2,5.2,'F');
+    doc.setFontSize(10.5);doc.setFont(undefined,'bold');doc.setTextColor(...NAVY);doc.text(String(t),11.5,y+4.1);
+    doc.setFont(undefined,'normal');doc.setTextColor(0,0,0);y+=8;};
+  parts.forEach(p=>{
+    if(p.kind==='heading'){heading(p.text);return;}
+    const fit=planFor(doc,p,pw-16);
+    const body=p.body.map(r=>Array.isArray(r)?r.map((c,i)=>p.num.has(i)&&sosIsBlankish(c)&&c!==''&&c!=null?'-':cellText(c)):[{content:r.section,colSpan:p.cols,styles:{fillColor:[219,230,243],textColor:NAVY,fontStyle:'bold',halign:'left'}}]);
+    const colStyles={};Object.keys(fit.cols||{}).forEach(k=>{colStyles[k]=Object.assign({},fit.cols[k]);});
+    p.num.forEach(i=>{colStyles[i]=Object.assign(colStyles[i]||{},{halign:'right'});});
+    colStyles[0]=Object.assign(colStyles[0]||{},{textColor:[30,41,59]});
+    doc.autoTable({
+      head:[p.head.map(String)],body,startY:y,theme:'grid',
+      margin:{top:TOP,left:8,right:8,bottom:13},
+      styles:{fontSize:fit.fs,cellPadding:fit.pad,overflow:'linebreak',lineColor:[222,227,235],lineWidth:0.15,textColor:[40,48,62],valign:'middle'},
+      columnStyles:colStyles,
+      headStyles:{fillColor:NAVY,textColor:255,fontStyle:'bold',fontSize:fit.fs,lineColor:[255,255,255],lineWidth:0.2},
+      alternateRowStyles:{fillColor:[247,249,252]},
+      didParseCell:(d)=>{
+        if(d.section==='head'){if(p.num.has(d.column.index))d.cell.styles.halign='right';return;}
+        if(d.section!=='body')return;
+        const raw=p.body[d.row.index];if(!Array.isArray(raw))return;
+        if(p.totals.has(d.row.index)){d.cell.styles.fontStyle='bold';d.cell.styles.fillColor=[226,232,240];d.cell.styles.textColor=NAVY;}
+        else if(p.groups.has(d.row.index)){d.cell.styles.fontStyle='bold';d.cell.styles.fillColor=[236,241,248];d.cell.styles.textColor=NAVY;}
+        const v=raw[d.column.index];
+        if(p.num.has(d.column.index)&&((typeof v==='number'&&v<0)||(typeof v==='string'&&/^\s*(-|\()\s*(rs\.?|₹)?\s*\d/i.test(v))))d.cell.styles.textColor=[190,30,45];
+      },
+      didDrawPage:()=>{if(doc.internal.getCurrentPageInfo().pageNumber>1)drawHeader(false);}
+    });
+    y=doc.lastAutoTable.finalY+3;
+    if(p.hidden.length){doc.setFontSize(6.8);doc.setTextColor(120,130,145);
+      const t=doc.splitTextToSize('Left out because they are nil for every row: '+p.hidden.join(', ')+'.',pw-16);doc.text(t,8,y+2.5);y+=t.length*3;doc.setTextColor(0,0,0);}
+    y+=6;
+  });
+  if(prefs.signoff){
+    if(y>ph-30){doc.addPage();drawHeader(false);y=TOP+10;}
+    const sy=Math.min(ph-22,y+14),sw=(pw-16)/3;
+    ['Prepared by','Checked by','Approved by'].forEach((t,i)=>{const x=8+i*sw;doc.setDrawColor(160,170,185);doc.setLineWidth(0.25);doc.line(x,sy,x+sw-14,sy);doc.setFontSize(7.5);doc.setTextColor(100,110,125);doc.text(t,x,sy+4);});
   }
-  if(opts&&opts.watermark)pdfWatermark(doc,opts.watermark);
+  const pages=doc.internal.getNumberOfPages();
+  for(let i=1;i<=pages;i++){
+    doc.setPage(i);doc.setDrawColor(222,227,235);doc.setLineWidth(0.2);doc.line(8,ph-9,pw-8,ph-9);
+    doc.setFontSize(7);doc.setTextColor(140,150,165);
+    doc.text(doc.splitTextToSize('SalonOS — Confidential · '+String(title),pw-50)[0],8,ph-5);
+    doc.text('Page '+i+' of '+pages,pw-8,ph-5,{align:'right'});
+  }
+  if(wm)pdfWatermark(doc,wm);
+  try{window.__sosPdfLast={format:pick.fmt,orient:pick.o,tables:parts.filter(p=>p.kind==='table').map(p=>({cols:p.cols,hidden:p.hidden,num:[...p.num]}))};}catch(e){}
   return doc.output('blob');
 }
 // Big faint diagonal DRAFT / FINAL across every page of a jsPDF document.
@@ -2858,7 +2923,9 @@ async function buildIncentiveWorkingPdfBlob(o){
   const fitFor=(doc,avail)=>{
     const k=doc.internal.scaleFactor;
     const w=(t,fs,b)=>{doc.setFont(undefined,b?'bold':'normal');return doc.getStringUnitWidth(String(t))*fs/k;};
-    for(const fs of [9,8.5,8,7.5,7,6.5,6]){
+    const pref=Object.assign({},typeof sosPdfPrefs==='function'?sosPdfPrefs():{},o.prefs||{});
+    const list0=pref.text==='large'?[10.5,10,9.5,9,8.5,8,7.5,7,6.5,6]:pref.text==='small'?[7,6.5,6]:[9,8.5,8,7.5,7,6.5,6];
+    for(const fs of list0){
       const pad=fs>=8?1.8:fs>=7?1.4:1.1;const widths=[];
       C.forEach((c,ci)=>{
         let m=w(c.label,fs,true);
@@ -2874,10 +2941,11 @@ async function buildIncentiveWorkingPdfBlob(o){
     }
     return null;
   };
-  let fmt='a4',doc=new jsPDF({orientation:'l',unit:'mm',format:'a4'});
+  const P0=Object.assign({},typeof sosPdfPrefs==='function'?sosPdfPrefs():{},o.prefs||{});
+  let fmt=P0.size==='a3'?'a3':'a4',doc=new jsPDF({orientation:P0.orient==='p'?'p':'l',unit:'mm',format:fmt});
   let pw=doc.internal.pageSize.getWidth();
   let fit=fitFor(doc,pw-16);
-  if(!fit){fmt='a3';doc=new jsPDF({orientation:'l',unit:'mm',format:'a3'});pw=doc.internal.pageSize.getWidth();fit=fitFor(doc,pw-16);}
+  if(!fit&&fmt!=='a3'&&P0.size!=='a4'){fmt='a3';doc=new jsPDF({orientation:'l',unit:'mm',format:'a3'});pw=doc.internal.pageSize.getWidth();fit=fitFor(doc,pw-16);}
   if(!fit)fit={fs:6,pad:1.1,widths:null,need:pw-16};
   const ph=doc.internal.pageSize.getHeight();
   // Spread any spare width over the number columns so the table spans the page.

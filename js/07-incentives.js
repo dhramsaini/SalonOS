@@ -582,7 +582,7 @@ function IncentiveWorkingCore({period,salon,user,rulesSignal}={}){
       iwTotalRaw];
   };
   // PDF: one designed table (grouped headers, nil columns left out) — see buildIncentiveWorkingPdfBlob.
-  const iwBuildPdfBlob=()=>buildIncentiveWorkingPdfBlob({period:MONTHS[selMonth]+' '+selYear,outlet:salon?salon.name.split('—')[0].trim():'',incData:exportIncData,cols,timesFmt,watermark:iwMonthLocked?'FINAL':'DRAFT',totalLabel:iwExportTotalLabel});
+  const iwBuildPdfBlob=(prefs)=>buildIncentiveWorkingPdfBlob({prefs,period:MONTHS[selMonth]+' '+selYear,outlet:salon?salon.name.split('—')[0].trim():'',incData:exportIncData,cols,timesFmt,watermark:iwMonthLocked?'FINAL':'DRAFT',totalLabel:iwExportTotalLabel});
   // ── 📤 Share Workings — all or selected employees, and any of the workings behind the incentive ──
   const [shareWk,setShareWk]=useState(null); // null | {who:'all'|'selected', parts:{…}}
   const WK_PARTS=[['summary','Incentive summary (main sheet)'],['service','Service incentive working'],['membership','Membership incentive working'],

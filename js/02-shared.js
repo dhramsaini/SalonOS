@@ -198,6 +198,9 @@ function ShareReportButton({title,subtitle,getBodyHtml,getSheetRows,execSummary,
   const [channel,setChannel]=useState('device'); // 'device' | 'wa' | 'email'
   const [recipient,setRecipient]=useState('');
   const printOpts={execSummary,landscape,watermark};
+  const [pdfPrefs,setPdfPrefsState]=useState(()=>typeof sosPdfPrefs==='function'?sosPdfPrefs():{});
+  const setPdfPref=(k,v)=>{const n={...pdfPrefs,[k]:v};setPdfPrefsState(n);if(typeof sosSavePdfPrefs==='function')sosSavePdfPrefs(n);};
+  const [preview,setPreview]=useState(null); // {url, html, filename, blob}
 
   const safeName=title.replace(/[^a-z0-9]+/gi,'_').replace(/^_+|_+$/g,'')||'Report';
   const openModal=()=>{setShow(true);setFormat('pdf');setChannel('device');setRecipient('');loadScript(CDN_XLSX_URL).catch(()=>{});loadScript(CDN_JSPDF_URL).then(()=>loadScript(CDN_JSPDF_AUTOTABLE_URL)).catch(()=>{});};
@@ -210,7 +213,7 @@ function ShareReportButton({title,subtitle,getBodyHtml,getSheetRows,execSummary,
   // used instead of the generic exporter for that format.
   const buildBlobFor=async(fmt)=>{
     if(fmt==='excel'){const b=buildExcelBlob?await buildExcelBlob():await exportReportExcelBlob(title,getSheetRows());return{blob:watermark?await stampExcelBlob(b,watermark):b,filename:safeName+'.xlsx'};}
-    if(fmt==='pdf')return{blob:buildPdfBlob?await buildPdfBlob():await exportReportPdfBlob(title,subtitle,getSheetRows(),{landscape,watermark}),filename:safeName+'.pdf'};
+    if(fmt==='pdf')return{blob:buildPdfBlob?await buildPdfBlob(pdfPrefs):await exportReportPdfBlob(title,subtitle,getSheetRows(),{landscape,watermark,prefs:pdfPrefs}),filename:safeName+'.pdf'};
     if(fmt==='html')return{blob:exportReportHtmlBlob(title,subtitle,getBodyHtml(),printOpts),filename:safeName+'.html'};
     return{blob:exportReportWordBlob(title,subtitle,getBodyHtml(),printOpts),filename:safeName+'.doc'};
   };
@@ -219,6 +222,19 @@ function ShareReportButton({title,subtitle,getBodyHtml,getSheetRows,execSummary,
     setTimeout(()=>URL.revokeObjectURL(url),4000);
   };
 
+  // 👁 Preview — the exact file, shown inside the app before it is downloaded or sent.
+  const openPreview=async()=>{
+    setBusy(true);
+    try{
+      if(format==='excel'){toast('Preview is for PDF, Word and HTML — Excel opens in Excel','info');setBusy(false);return;}
+      const{blob,filename}=await buildBlobFor(format);
+      if(format==='pdf')setPreview({url:URL.createObjectURL(blob),blob,filename});
+      else setPreview({html:reportPrintableHtml(title,subtitle,getBodyHtml(),printOpts),blob,filename});
+    }catch(e){toast(e.message||'Could not prepare the preview','error');}
+    setBusy(false);
+  };
+  const closePreview=()=>{if(preview&&preview.url)setTimeout(()=>URL.revokeObjectURL(preview.url),1000);setPreview(null);};
+  const printPreview=()=>{try{const f=document.getElementById('sos-preview-frame');f.contentWindow.focus();f.contentWindow.print();}catch(e){toast('Use the printer button in the preview, or download and print','info');}};
   const go=async()=>{
     // Reserve the popup window SYNCHRONOUSLY, before any await — this is the one thing that
     // actually matters here. Calling window.open() after an await (even a fast one, like
@@ -280,6 +296,15 @@ function ShareReportButton({title,subtitle,getBodyHtml,getSheetRows,execSummary,
 
   return React.createElement(React.Fragment,null,
     React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:openModal},'📤 Share'),
+    preview&&React.createElement('div',{className:'modal-overlay',style:{zIndex:10050,padding:12},onClick:closePreview},
+      React.createElement('div',{onClick:e=>e.stopPropagation(),style:{width:'min(1200px,100%)',height:'calc(100vh - 24px)',background:'var(--bg2)',borderRadius:12,display:'flex',flexDirection:'column',overflow:'hidden',border:'1px solid var(--border2)'}},
+        React.createElement('div',{style:{display:'flex',alignItems:'center',gap:8,padding:'10px 14px',borderBottom:'1px solid var(--border)'}},
+          React.createElement('div',{style:{fontWeight:700,fontSize:13.5,flex:1,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}},'👁 Preview — '+preview.filename),
+          React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:printPreview},'🖨 Print'),
+          React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>{downloadBlob(preview.blob,preview.filename);toast(preview.filename+' downloaded','success');}},'⬇ Download'),
+          React.createElement('button',{className:'btn btn-primary btn-sm',onClick:()=>{closePreview();go();}},primaryLabel),
+          React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:closePreview,title:'Close preview'},'✕')),
+        React.createElement('iframe',{id:'sos-preview-frame',title:'Preview',src:preview.url?preview.url+'#view=FitH':undefined,srcDoc:preview.html||undefined,style:{flex:1,width:'100%',border:0,background:'#fff'}}))),
     show&&React.createElement('div',{className:'modal-overlay',onClick:()=>setShow(false)},
       React.createElement('div',{className:'modal',style:{width:460},onClick:e=>e.stopPropagation()},
         React.createElement('div',{className:'modal-title'},'Share Report'),
@@ -305,6 +330,21 @@ function ShareReportButton({title,subtitle,getBodyHtml,getSheetRows,execSummary,
           ))
         ),
 
+        format==='pdf'&&React.createElement('div',{style:{marginBottom:18,padding:'10px 12px',border:'1px solid var(--border2)',borderRadius:10,background:'var(--bg3)'}},
+          React.createElement('div',{style:{fontSize:11,fontWeight:700,color:'var(--text3)',textTransform:'uppercase',letterSpacing:'0.05em',marginBottom:8}},'PDF settings'),
+          React.createElement('div',{style:{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:8}},
+            [['size','Page',[['auto','Auto'],['a4','A4'],['a3','A3']]],
+             ['orient','Orientation',[['auto','Auto'],['p','Portrait'],['l','Landscape']]],
+             ['text','Text size',[['auto','Auto'],['large','Larger'],['small','Smaller']]]].map(([k,label,opts])=>
+              React.createElement('label',{key:k,style:{fontSize:11,color:'var(--text2)'}},label,
+                React.createElement('select',{className:'form-control',style:{fontSize:12,marginTop:3,padding:'4px 6px'},value:pdfPrefs[k]||'auto',onChange:e=>setPdfPref(k,e.target.value)},
+                  opts.map(([v,t])=>React.createElement('option',{key:v,value:v},t)))))),
+          React.createElement('div',{style:{display:'flex',gap:16,marginTop:9,flexWrap:'wrap'}},
+            [['hideEmpty','Leave out empty columns'],['signoff','Add sign-off lines (Prepared / Checked / Approved)']].map(([k,t])=>
+              React.createElement('label',{key:k,style:{display:'flex',alignItems:'center',gap:6,fontSize:11.5,color:'var(--text2)',cursor:'pointer'}},
+                React.createElement('input',{type:'checkbox',checked:!!pdfPrefs[k],onChange:e=>setPdfPref(k,e.target.checked)}),t))),
+          React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:6}},buildPdfBlob?'This report has its own PDF layout — some settings may not apply.':'Auto picks the largest text that fits, and A3 only when A4 is too small. Saved on this device.')
+        ),
         (channel==='wa'||channel==='email')&&React.createElement('div',{style:{marginBottom:16}},
           React.createElement('label',null,channel==='wa'?'Phone number (with country code)':'Email address',
             React.createElement('span',{style:{color:'var(--text3)',fontWeight:400}},' — optional')),
@@ -318,6 +358,7 @@ function ShareReportButton({title,subtitle,getBodyHtml,getSheetRows,execSummary,
 
         React.createElement('div',{className:'modal-actions'},
           React.createElement('button',{className:'btn btn-ghost',onClick:()=>setShow(false)},'Cancel'),
+          format!=='excel'&&React.createElement('button',{className:'btn btn-ghost',disabled:busy,onClick:openPreview,title:'See the file before downloading or sending it'},'👁 Preview'),
           React.createElement('button',{className:'btn btn-primary',disabled:busy,onClick:go},busy?'Working…':primaryLabel)
         )
       )
