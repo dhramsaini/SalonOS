@@ -568,7 +568,7 @@ function IncentiveWorkingCore({period,salon,user,rulesSignal}={}){
     const totalRow='<tr style="font-weight:700;background:#f4f4f4">'+iwTotalRaw.map((v,i)=>'<td'+(i<2?'':' class="num"')+'>'+(typeof v==='number'?fmt(v):v)+'</td>').join('')+'</tr>';
     return '<table><thead>'+headRow+'</thead><tbody>'+bodyRows+totalRow+'</tbody></table>';
   };
-  const iwReportSheetRows=()=>{
+  const iwFullSheetRows=()=>{
     const header=['Employee','Designation','Salary','Svc Target','Svc Achieved','Svc Achievement (Times)','Mem Target','Mem Achieved','Mem Achievement (Times)','Prod Target','Prod Achieved','Prod Achievement (Times)','Total Target','Total Achieved','Total Achievement (Times)','Svc Rate %','Mem Rate %','Prod Rate %','Penalty','Advance Adj.','Svc Inc','Mem Inc','Prod Inc','Mgr Inc','Total Incentive'];
     if(cols.bankDetails)header.push('Bank Name','Account No.','IFSC Code');
     if(cols.ot)header.push('OT Inc');
@@ -580,6 +580,17 @@ function IncentiveWorkingCore({period,salon,user,rulesSignal}={}){
         return row;
       }),
       iwTotalRaw];
+  };
+  // PDF: two tables so the text stays readable — 1 · targets and achievement, 2 · rates and incentives
+  // (each with Employee, Designation and Salary, and its own Total row).
+  const iwReportSheetRows=()=>{
+    const all=iwFullSheetRows();const head=all[0];const body=all.slice(1,-1);
+    const total=iwTotalRaw.slice();while(total.length<head.length)total.push('');
+    const ot=head.indexOf('OT Inc');if(ot>=0)total[ot]=exportIncData.reduce((t,e)=>t+(Number(e.otAmt)||0),0);
+    const A=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14];const B=[0,1,2,...head.map((_,k)=>k).filter(k=>k>=15)];
+    const pick=(r,ix)=>ix.map(k=>r[k]==null?'':r[k]);
+    return[['1 · Targets and achievement'],pick(head,A),...body.map(r=>pick(r,A)),pick(total,A),[],
+      ['2 · Rates and incentives'],pick(head,B),...body.map(r=>pick(r,B)),pick(total,B)];
   };
   // ── 📤 Share Workings — all or selected employees, and any of the workings behind the incentive ──
   const [shareWk,setShareWk]=useState(null); // null | {who:'all'|'selected', parts:{…}}
