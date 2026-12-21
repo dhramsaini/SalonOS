@@ -1186,6 +1186,12 @@
           [true,'28 South Foods Pvt Ltd','28 South Foods Pvt Ltd',true,true,undefined]);
       }catch(err){results.push({name:'Vendor Tally ledger',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Bill entry: the expense ledger's Tally name is saved for the outlet when the bill is saved; plain ledger XML (no GSTIN / bill-wise).
+        const sid=97402;const o=accFillGroup(sid,{category:'Rent',__tallyCat:'Rent Paid - Koramangala'},'expense','Rent');
+        const x=accVendorLedgerXml('Rent Paid','Indirect Expenses','',false);
+        eq('Bill entry: Ledger as per Tally Prime',[o.__tallyCat===undefined,(loadTallyLedgerMap(sid).categories||{}).Rent,accCatTallyName(sid,{},'Rent'),/ISBILLWISEON|PARTYGSTIN/.test(x),x.includes("<PARENT>Indirect Expenses"+String.fromCharCode(60)+"/PARENT>")],[true,'Rent Paid - Koramangala','Rent Paid - Koramangala',false,true]);
+      }catch(err){results.push({name:'Bill Tally ledger',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);

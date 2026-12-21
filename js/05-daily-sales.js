@@ -967,7 +967,7 @@ function DailySalesSheet({salon,period,onRequestVendorPayment,user}={}){
       invoiceDate:dmy(invForm.invoiceDate),bookingDate:dmy(invForm.bookingDate||invForm.invoiceDate),dueDate:dmy(invForm.dueDate),
       taxable:Number(invForm.taxable)||0,igst:Number(invForm.igst)||0,cgst:Number(invForm.cgst)||0,sgst:Number(invForm.sgst)||0,roundOff:Number(invForm.roundOff)||0,
       amount:invFormTotal,category,desc:invForm.desc,attachment:invForm.attachment,
-      ...(typeof accFillGroup==='function'&&accActive(salonId)?{ledgerGroup:accFillGroup(salonId,{ledgerGroup:invForm.ledgerGroup},'expense',category).ledgerGroup,ledgerSoftware:accSoftOf(salonId)}:{})};
+      ...(typeof accFillGroup==='function'&&accActive(salonId)?{ledgerGroup:accFillGroup(salonId,{ledgerGroup:invForm.ledgerGroup,__tallyCat:invForm.__tallyCat},'expense',category).ledgerGroup,ledgerSoftware:accSoftOf(salonId)}:{})};
     if(invFields.ledgerGroup)accRemember(salonId,category,invFields.ledgerGroup);
     const vendors=loadVendors(salonId); // the vendors list above is only in scope when a new vendor is created
     {const dupInv=controlOn('dupInvoice',salonId)&&duplicateVendorInvoice(loadVendorInvoices(salonId),vendorId,invFields.invoiceNo,invFields.docNature,payload.mode==='pay'?payload.invoiceId:null);
