@@ -92,9 +92,25 @@ function rcBalanceBreaks(lines){
 // ── Panels ──
 function RcPanel({title,children,onClose}){const h=React.createElement;return h('div',{className:'card',style:{padding:'10px 14px',marginBottom:12}},
   h('div',{style:{display:'flex',alignItems:'center',marginBottom:6}},h('div',{style:{fontWeight:600,fontSize:13,flex:1}},title),onClose&&h('button',{className:'btn btn-ghost btn-sm',onClick:onClose},'✕')),children);}
-function rcTable(head,rows,numCols){const h=React.createElement;numCols=numCols||[];
-  return h('div',{className:'table-wrap',style:{margin:0}},h('table',{className:'rc-table'},h('thead',null,h('tr',null,head.map((t,i)=>h('th',{key:i,className:numCols.includes(i)?'num':''},t)))),
-    h('tbody',null,rows.map((r,k)=>h('tr',{key:k},r.map((c,i)=>h('td',{key:i,className:numCols.includes(i)?'num':''},c)))))));}
+// Panel tables (settlements, unpaid bills, balance breaks…) with a search box under each column.
+// Text columns match what is typed; amount columns match the digits (“9603” finds ₹9,603).
+function rcCellText(c){if(c==null||c===false||c===true)return'';if(typeof c==='string'||typeof c==='number')return String(c);if(Array.isArray(c))return c.map(rcCellText).join(' ');
+  if(c&&c.props)return rcCellText(c.props.children);return'';}
+function rcRowMatch(r,q,numCols){return Object.keys(q||{}).every(i=>{const v=String(q[i]||'').trim();if(!v)return true;const t=rcCellText(r[i]);
+  if((numCols||[]).includes(Number(i))){const d=v.replace(/[^0-9]/g,'');if(d)return t.replace(/[^0-9]/g,'').includes(d);}
+  return t.toLowerCase().includes(v.toLowerCase());});}
+function RcSearchTable({head,rows,numCols}){
+  const h=React.createElement;numCols=numCols||[];const [q,setQ]=useState({});const any=Object.values(q).some(v=>String(v||'').trim());
+  const shown=any?rows.filter(r=>rcRowMatch(r,q,numCols)):rows;
+  return h('div',{className:'table-wrap',style:{margin:0}},h('table',{className:'rc-table'},h('thead',null,h('tr',null,head.map((t,i)=>h('th',{key:i,className:numCols.includes(i)?'num':''},t))),
+      rows.length>3?h('tr',{className:'rc-colf'},head.map((t,i)=>h('th',{key:i,style:{padding:'4px 6px'}},t?h('div',{style:{display:'flex',gap:3,alignItems:'center'}},
+        h('input',{className:'form-control','data-rc-tf':i,value:q[i]||'',placeholder:i===0?shown.length+' of '+rows.length:'',title:'Search this column',onChange:e=>{const v=e.target.value;setQ(o=>({...o,[i]:v}));},
+          style:{fontSize:11.5,padding:'3px 7px',minWidth:numCols.includes(i)?64:0,textAlign:numCols.includes(i)?'right':'left'}}),
+        i===head.length-1&&any?h('button',{type:'button',className:'btn btn-ghost btn-sm',style:{fontSize:11,padding:'1px 5px'},title:'Clear the column searches',onClick:()=>setQ({})},'✕'):null):null))):null),
+    h('tbody',null,shown.length?shown.map((r,k)=>h('tr',{key:k},r.map((c,i)=>h('td',{key:i,className:numCols.includes(i)?'num':''},c))))
+      :h('tr',null,h('td',{colSpan:head.length,style:{padding:'14px',textAlign:'center',color:'var(--text3)'}},'No line matches these searches.')))));
+}
+function rcTable(head,rows,numCols){return React.createElement(RcSearchTable,{head,rows,numCols});}
 // #7 · every outlet's month at a glance, with OK all Sure per outlet
 function RcAllOutlets({ym,onDone}){
   const h=React.createElement;const [tick,setTick]=useState(0);const {toast}=useToast();

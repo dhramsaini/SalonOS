@@ -1131,6 +1131,12 @@
         eq('Reconciled lines column search',[m({}),m({narr:'sainath'}),m({credit:'420'}),m({debit:'1'}),m({nature:'upi'}),m({map:'sale day'}),m({by:'import'}),m({date:'02/11'})],[2,1,1,0,2,2,1,0]);
       }catch(err){results.push({name:'Reconciled column search',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Reconcile panels (Card / UPI settlements…): search box per column; cells that are elements are searched by their text.
+        const h=React.createElement;const rows=[['30/11/2026','UPI Settlement',6,'₹9,603',h('b',null,'₹9,604'),h('span',null,'✓ matches')],['29/11/2026','Card Settlement',1,'₹37,300',h('b',null,'₹26,860'),h('span',null,'⚠ short 28.0%')],['29/11/2026','UPI Settlement',19,'₹29,303',h('b',null,'₹31,084'),h('span',null,'⚠ bank 6.1% more than sales')]];
+        const m=q=>rows.filter(r=>rcRowMatch(r,q,[3,4])).length;
+        eq('Reconcile panels: column search (text, amounts, element cells)',[m({}),m({1:'card'}),m({0:'29/11'}),m({4:'26860'}),m({3:'9,603'}),m({5:'short'}),m({0:'29/11',1:'upi'})],[3,1,2,1,1,1,1]);
+      }catch(err){results.push({name:'Reconcile panel search',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);
