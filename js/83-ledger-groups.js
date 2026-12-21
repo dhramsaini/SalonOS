@@ -113,6 +113,67 @@ function NewGroupForm({sid,onAdd,onCancel}){
     h('div',{style:{display:'flex',gap:6,justifyContent:'flex-end',marginTop:6}},h('button',{type:'button',className:'btn btn-ghost btn-sm',onClick:onCancel},'Cancel'),h('button',{type:'button',className:'btn btn-primary btn-sm',onClick:add},'Add group')),
     h('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:4}},'Saved for this outlet. Send to Tally / Tally Export creates this group in Tally before the ledgers that use it.'));
 }
+// ── Vendor ↔ Tally ledger (books kept in Tally): the vendor's ledger is picked from Tally's own ledgers,
+// or created in Tally from here. The name is kept in the outlet's ledger map (map.vendors[id]); its group
+// comes from Tally. Saved with the vendor (accVendorTallySave).
+function accVendorTallyName(sid,form){if(form&&form.tallyLedger!==undefined)return form.tallyLedger||'';
+  try{const m=loadTallyLedgerMap(sid)||{};return(form&&form.id&&m.vendors&&m.vendors[form.id])||'';}catch(e){return'';}}
+function accVendorTallySave(sid,id,v){if(!v||v.tallyLedger===undefined||!id)return v;const o={...v};const nm=String(o.tallyLedger||'').trim();delete o.tallyLedger;
+  try{const m=loadTallyLedgerMap(sid)||{};m.vendors={...(m.vendors||{})};if(nm)m.vendors[id]=nm;else delete m.vendors[id];saveTallyLedgerMap(m,sid);
+    try{logAuditEvent(sid,{entity:'Vendor',entityId:String(id),action:'Tally ledger',summary:(o.name||id)+' → '+(nm||'(own name)')});}catch(e){}}catch(e){}
+  return o;}
+function accVendorLedgerXml(name,group,gst){
+  const prev=ACC_GROUP_SID;let grp=[];try{grp=typeof accTallyGroupXml==='function'?accTallyGroupXml([group]):[];}catch(e){}
+  return tallyEnvelope('All Masters','<TALLYMESSAGE xmlns:UDF="TallyUDF">'+grp.join('')+'<LEDGER NAME="'+escapeTallyXml(name)+'" ACTION="Create"><PARENT>'+escapeTallyXml(group)+'</PARENT>'
+    +(gst?'<PARTYGSTIN>'+escapeTallyXml(gst)+'</PARTYGSTIN><GSTREGISTRATIONTYPE>Regular</GSTREGISTRATIONTYPE>':'<GSTREGISTRATIONTYPE>Unregistered</GSTREGISTRATIONTYPE>')
+    +'<ISBILLWISEON>Yes</ISBILLWISEON></LEDGER></TALLYMESSAGE>');}
+function VendorTallyLedgerField({sid,form,setForm}){
+  const h=React.createElement;const soft=accSoftOf(sid);const [,bump]=useState(0);const [msg,setMsg]=useState(null);const [busy,setBusy]=useState('');
+  const [nw,setNw]=useState(null);
+  const ledgers=typeof blTallyLedgers==='function'?blTallyLedgers(sid):[];
+  const val=accVendorTallyName(sid,form);const hit=val?ledgers.find(l=>String(l.name).trim().toLowerCase()===val.trim().toLowerCase()):null;
+  const def=accVendorDefault(sid)||'Sundry Creditors';const secs=accGroupSections(sid);const mine=accCustomGroups(sid).filter(g=>!g.soft||g.soft===soft);
+  const tallyGroups=[...new Set(ledgers.map(l=>l.parent).filter(Boolean))].sort();
+  const pick=l=>{setMsg(null);setForm(f=>({...f,tallyLedger:l.name,ledgerGroup:l.parent||f.ledgerGroup||def,ledgerSoftware:soft}));};
+  const read=async()=>{setBusy('read');setMsg(null);const r=typeof blReadTallyLedgers==='function'?await blReadTallyLedgers(sid):{ok:false,msg:'Not available here.'};setBusy('');setMsg(r.ok?{ok:true,t:'Read '+((typeof blTallyLedgers==='function'?blTallyLedgers(sid):[]).length)+' ledgers from Tally.'}:{ok:false,t:r.msg});bump(x=>x+1);};
+  const create=async()=>{const name=String(nw.name||'').trim().replace(/\s+/g,' ');const group=nw.group||def;
+    if(!name){setMsg({ok:false,t:'Enter the ledger name.'});return;}
+    if(ledgers.some(l=>String(l.name).trim().toLowerCase()===name.toLowerCase())){pick(ledgers.find(l=>String(l.name).trim().toLowerCase()===name.toLowerCase()));setNw(null);setMsg({ok:true,t:'“'+name+'” is already in Tally — linked to it.'});return;}
+    const keep=t=>{setForm(f=>({...f,tallyLedger:name,ledgerGroup:group,ledgerSoftware:soft}));setNw(null);setMsg({ok:false,t});};
+    let c=loadTallyConnectorCfg();if(c.disconnected){keep('Tally is not connected on this computer — “'+name+'” is kept on this vendor and is created in Tally at the next Send to Tally / Tally Export.');return;}
+    setBusy('create');
+    try{const fc=await tallyFindConnector(c);if(fc.url!==String(c.url||'').replace(/\/+$/,'')){c={...c,url:fc.url};saveTallyConnectorCfg(c);}
+      if(!fc.status.tallyReachable)throw new Error('Tally is not answering');
+      ACC_GROUP_SID=sid;const res=parseTallyImportResult(await tallySend(c,accVendorLedgerXml(name,group,String(form.gst||'').trim().toUpperCase())));
+      if(res.errors||res.exceptions)throw new Error('Tally refused it'+(res.lineErrors&&res.lineErrors.length?': '+res.lineErrors.join('; '):''));
+      try{logAuditEvent(sid,{entity:'Tally ledger',entityId:name,action:'Created in Tally',summary:name+' under '+group+' (vendor '+(form.name||'')+')'});}catch(e){}
+      if(typeof blReadTallyLedgers==='function')await blReadTallyLedgers(sid);
+      setForm(f=>({...f,tallyLedger:name,ledgerGroup:group,ledgerSoftware:soft}));setNw(null);setMsg({ok:true,t:'✓ Ledger “'+name+'” created in Tally under '+group+'.'});bump(x=>x+1);}
+    catch(e){keep('Could not create it in Tally now ('+(e.message||e)+') — “'+name+'” is kept on this vendor and is created at the next Send to Tally / Tally Export.');}
+    setBusy('');};
+  const grpOpts=g=>h('option',{key:g,value:g},g);
+  return h('div',{className:'form-group','data-vendor-tally':'1'},
+    h('label',null,'Ledger as per Tally Prime *'),
+    nw?h('div',{style:{border:'1px solid var(--accent)',borderRadius:8,padding:'8px 10px',background:'rgba(47,95,224,.05)'}},
+        h('div',{style:{fontSize:12,fontWeight:700,marginBottom:6}},'＋ New ledger in Tally'),
+        h('input',{className:'form-control','data-vt-newname':'1',style:{marginBottom:6},placeholder:'Ledger name in Tally',value:nw.name,onChange:e=>setNw({...nw,name:e.target.value})}),
+        h('select',{className:'form-control',value:nw.group,onChange:e=>setNw({...nw,group:e.target.value})},
+          tallyGroups.length?h('optgroup',{label:'Groups in your Tally'},tallyGroups.map(grpOpts)):null,
+          secs.map(([head,gs])=>h('optgroup',{key:head,label:head},gs.filter(g=>!tallyGroups.includes(g)).map(grpOpts))),
+          mine.length?h('optgroup',{label:'Your own groups'},mine.filter(g=>!tallyGroups.includes(g.name)).map(g=>grpOpts(g.name))):null),
+        h('div',{style:{display:'flex',gap:6,justifyContent:'flex-end',marginTop:6}},h('button',{type:'button',className:'btn btn-ghost btn-sm',disabled:!!busy,onClick:()=>setNw(null)},'Cancel'),
+          h('button',{type:'button',className:'btn btn-primary btn-sm'+(busy==='create'?' btn-loading':''),disabled:!!busy,onClick:create},'Create in Tally')),
+        h('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:4}},'Created straight in Tally Prime through the SalonOS Tally Connector'+(form.gst?' (with GSTIN '+form.gst+')':'')+'.'))
+      :h(React.Fragment,null,
+        h(TallyLedgerCombo,{ledgers,value:val,width:'100%',label:'Ledger as per Tally Prime',placeholder:ledgers.length?'🔍 Search '+ledgers.length+' Tally ledgers':'— Read ledgers from Tally first —',onPick:pick}),
+        h('div',{style:{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',marginTop:4,fontSize:11}},
+          val?(hit?h('span',{style:{color:'var(--green)'}},'✓ In Tally · under '+(hit.parent||'—')):h('span',{style:{color:'#b26a00'}},'“'+val+'” is not in Tally yet — created at the next Send to Tally / Tally Export'+(form.ledgerGroup?' (under '+form.ledgerGroup+')':'')))
+            :h('span',{style:{color:'var(--text3)'}},'Not linked — Tally uses the vendor name'+(form.name?' “'+form.name+'”':'')+'.'),
+          val?h('a',{href:'#',onClick:e=>{e.preventDefault();setForm(f=>({...f,tallyLedger:''}));}},'✕ unlink'):null,
+          h('a',{href:'#','data-vt-new':'1',onClick:e=>{e.preventDefault();setMsg(null);setNw({name:val&&!hit?val:(form.name||''),group:form.ledgerGroup||def});}},'＋ New ledger in Tally'),
+          h('a',{href:'#',onClick:e=>{e.preventDefault();if(!busy)read();}},busy==='read'?'Reading…':'⟳ Read ledgers from Tally'))),
+    msg?h('div',{style:{fontSize:11,marginTop:4,color:msg.ok?'var(--green)':'#b26a00'}},msg.t):null);
+}
 function LedgerGroupField({sid,form,setForm,kind,category}){
   const h=React.createElement;const on=accActive(sid);const picked=useRef(false);const prevCat=useRef(category);const [adding,setAdding]=useState(false);const soft=accSoftOf(sid);
   const def=!on?'':kind==='vendor'?accVendorDefault(sid):(category?accCatDefault(sid,category):'');
@@ -120,6 +181,7 @@ function LedgerGroupField({sid,form,setForm,kind,category}){
   useEffect(()=>{if(!on||!def)return;const catChanged=prevCat.current!==category;prevCat.current=category;
     if(!form.ledgerGroup||(kind!=='vendor'&&catChanged&&!picked.current))setForm(f=>({...f,ledgerGroup:def,ledgerSoftware:soft}));},[on,def,category]);
   if(!on)return null;
+  if(kind==='vendor'&&accTallyOn(sid)&&typeof TallyLedgerCombo==='function')return h(VendorTallyLedgerField,{sid,form,setForm});
   const list=accGroupList(sid,kind);const val=form.ledgerGroup||def||'';if(val&&!list.includes(val))list.push(val);
   const secs=accGroupSections(sid);const inSec=new Set([].concat(...secs.map(s=>s[1])));const cg=accCustomGroups(sid);const under=n=>{const g=cg.find(x=>x.name===n);return g?' — under '+g.parent:'';};
   const extra=list.concat(cg.filter(g=>!g.soft||g.soft===soft).map(g=>g.name)).filter((g,i,a)=>!inSec.has(g)&&a.indexOf(g)===i);

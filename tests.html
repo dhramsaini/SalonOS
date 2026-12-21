@@ -1178,6 +1178,14 @@
         eq('Invoice window: tick to link',[a1,a2,a3,Object.keys(a).join(',')],['2600','18010','14565','b,a']);
       }catch(err){results.push({name:'Invoice tick',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Vendor form: the Tally ledger picked is saved into the ledger map; the create-ledger XML carries name, group and GSTIN.
+        const sid=97401;const out=accVendorTallySave(sid,'V9',{name:'28 SOUTH',tallyLedger:'28 South Foods Pvt Ltd'});const m=loadTallyLedgerMap(sid);
+        const x=accVendorLedgerXml('28 South Foods','Sundry Creditors','29AACFZ3389D1ZT');const nm1=accVendorTallyName(sid,{id:'V9'});
+        const un=accVendorTallySave(sid,'V9',{name:'28 SOUTH',tallyLedger:''});
+        eq('Vendor ↔ Tally ledger: save and create XML',[out.tallyLedger===undefined,m.vendors.V9,nm1,/LEDGER NAME="28 South Foods" ACTION="Create"><PARENT>Sundry Creditors/.test(x),/PARTYGSTIN>29AACFZ3389D1ZT/.test(x),(loadTallyLedgerMap(sid).vendors||{}).V9],
+          [true,'28 South Foods Pvt Ltd','28 South Foods Pvt Ltd',true,true,undefined]);
+      }catch(err){results.push({name:'Vendor Tally ledger',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);

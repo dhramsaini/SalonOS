@@ -1077,9 +1077,10 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     if(editVendor&&!vendorBankChangeOk(salonId,vendors.find(v=>v.id===editVendor.id)||editVendor,vForm))return;
     // Edits are matched on the vendor's original ID (invoices, payments and bank links point to it),
     // so the ID itself can't change here — it used to, and then nothing was saved at all.
-    const vF=typeof accFillGroup==='function'?accFillGroup(salonId,vForm,'vendor'):vForm;
+    const vF0=typeof accFillGroup==='function'?accFillGroup(salonId,vForm,'vendor'):vForm;const vT=typeof accVendorTallySave==='function'?accVendorTallySave:(s,i,v)=>v;
+    const vF=editVendor?vT(salonId,editVendor.id,vF0):vF0;
     if(editVendor){setVendors(prev=>prev.map(v=>v.id===editVendor.id?{...v,...vF,id:editVendor.id}:v));toastSuccess('Vendor "'+vForm.name.trim()+'" updated.');}
-    else{const newId=vF.id||nextVid();setVendors(prev=>[...prev,{...vF,id:newId}]);
+    else{const newId=vF.id||nextVid();const vN=vT(salonId,newId,vF);setVendors(prev=>[...prev,{...vN,id:newId}]);
       if(vendorForBill.current){setInvForm(f=>({...f,vendorId:newId,category:f.category||vF.cat||'',...(!f.category&&vF.cat?{__catAuto:true,__catAutoNote:'From the new vendor’s Ledger'}:{})}));toastSuccess('Vendor "'+vForm.name.trim()+'" added and put on this invoice.');}}
     vendorForBill.current=false;
     setShowVendorModal(false);setVForm(BLANK_V);setEditVendor(null);
@@ -3202,12 +3203,12 @@ function VendorManagerModal({salon,vendors,setVendors,invoices,recurring,onClose
     if(editId){
       const old=vendors.find(v=>v.id===editId);
       if(!vendorBankChangeOk(salonId,old,clean))return;
-      setVendors(prev=>prev.map(v=>v.id===editId?{...v,...clean,id:editId}:v));
+      {const c2=typeof accVendorTallySave==='function'?accVendorTallySave(salonId,editId,clean):clean;setVendors(prev=>prev.map(v=>v.id===editId?{...v,...c2,id:editId}:v));}
       try{logAuditEvent(salonId,{entity:'Vendor',entityId:editId,action:'Edited',summary:name+(old&&old.name!==name?' (was '+old.name+')':'')});}catch(e){}
     }else{
       const id=String(form.id||'').trim()||nextPrefixedId(vendors,'V',3);
       if(vendors.some(v=>v.id===id)){window.alert('Vendor ID "'+id+'" is already in use.');return;}
-      setVendors(prev=>[...prev,{...clean,id}]);
+      {const c2=typeof accVendorTallySave==='function'?accVendorTallySave(salonId,id,clean):clean;setVendors(prev=>[...prev,{...c2,id}]);}
       try{logAuditEvent(salonId,{entity:'Vendor',entityId:id,action:'Added',summary:name});}catch(e){}
     }
     setForm(null);setEditId(null);
