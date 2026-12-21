@@ -13,7 +13,12 @@
 const LB_DEFAULTS={
   lbSales:{sales:['Sales - Services','Sales Accounts','Sales (net of GST)'],cgst:['Output CGST','Duties & Taxes','GST on sales — CGST'],sgst:['Output SGST','Duties & Taxes','GST on sales — SGST']},
   lbDep:{exp:['Depreciation','Indirect Expenses','Depreciation for the month'],acc:['Accumulated Depreciation','Fixed Assets','Depreciation credited to assets']},
+  lbMdr:{exp:['Card & UPI Charges (MDR)','Indirect Expenses','Card / UPI settlement charges (MDR)']},
+  lbGst:{pay:['GST Payable','Duties & Taxes','GST payable after input set-off']},
+  lbAgg:{charges:['Aggregator Commission & Charges','Indirect Expenses','Swiggy / Zomato commission and charges'],tds:['TDS Receivable','Loans & Advances (Asset)','TDS deducted by aggregators'],bar:['Bar Sales','Sales Accounts','Bar sales'],svc:['Service Charge Collected','Direct Incomes','Service charge collected']},
 };
+// Sources that only the books post (not in the purchase / bank / payment / payroll vouchers) — also sent to Tally.
+const LB_EXTRA_SRC=new Set(['Sales','Daily Sales & Exp','Depreciation','MDR','GST set-off','Aggregator','Bar & service charge']);
 const LB_R2=n=>Math.round((Number(n)||0)*100)/100;
 function lbIsoAdd(iso,days){const d=new Date(iso+'T00:00:00');d.setDate(d.getDate()+days);return localIsoOf(d);}
 function lbFyStartIso(iso){const d=new Date((iso||localTodayIso())+'T00:00:00');const y=d.getMonth()>=3?d.getFullYear():d.getFullYear()-1;return y+'-04-01';}
@@ -90,14 +95,14 @@ function lbSetSlot(sid,slot,val){
   else m[slot.kind]={...(m[slot.kind]||{}),[slot.key]:v};
   saveTallyLedgerMap(m,sid);
 }
-const LB_KIND_LABEL={vendors:'Supplier',categories:'Expense / purchase head',natures:'Bank transaction type',payroll:'Salary & incentive',lbSales:'Sales',lbDse:'Daily Sales & Exp row',lbDep:'Depreciation',top:'Cash / TDS / bank',bankAcct:'Bank account'};
+const LB_KIND_LABEL={vendors:'Supplier',categories:'Expense / purchase head',natures:'Bank transaction type',payroll:'Salary & incentive',lbSales:'Sales',lbDse:'Daily Sales & Exp row',lbDep:'Depreciation',lbMdr:'Card / UPI charges',lbGst:'GST set-off',lbAgg:'Restaurant income',top:'Cash / TDS / bank',bankAcct:'Bank account'};
 function lbPostings(sid,startIso,toIso){
   const map=loadTallyLedgerMap(sid)||{};const vendors=loadVendors(sid)||[];
   const invoices=(loadVendorInvoices(sid)||[]).filter(i=>i&&i.docNature!=='Performa Invoice');
   const bankRows=(loadBankStatementRows(sid)||[]).filter(r=>r&&(Number(r.debit)||Number(r.credit)));
   const salon=typeof getSalonRecordById==='function'?getSalonRecordById(sid):outletSettings(sid);
   const gstBlocked=typeof gstInputAllowedAsOf==='function'?!gstInputAllowedAsOf(salon,localTodayIso()):false;
-  const slots=new Map();const hint={};
+  const slots=new Map();const hint={};let suspenseLines=0;
   const slot=(kind,key,label,def,group)=>{const id=kind+'|'+key;const ledger=lbSlotLedger(map,kind,key,def);
     if(!slots.has(id))slots.set(id,{id,kind,key,label,def,group,ledger,explicit:lbSlotExplicit(map,kind,key),uses:0});slots.get(id).uses++;
     if(group&&!hint[ledger])hint[ledger]=group;return ledger;};
@@ -118,7 +123,7 @@ function lbPostings(sid,startIso,toIso){
     else slot('top','bankLedger','Bank (primary account)','Bank','Bank Accounts');
     const parts=tallyBankSplitParts(r,vendors,vName,map);const cps=parts||[tallyBankCounterparty(r,vendors,vName,map)];
     cps.forEach(cp=>{if(cp.kind==='nature'){if(r.tallyLedger&&cp.ledger===String(r.tallyLedger).trim()){hint[cp.ledger]=hint[cp.ledger]||cp.parent;}else slot('natures',cp.nature,cp.nature,(TALLY_NATURE_LEDGERS[cp.nature]||[cp.ledger])[0],cp.parent);}
-      else if(cp.kind==='suspense'){hint[cp.ledger]='Suspense A/c';}});
+      else if(cp.kind==='suspense'){hint[cp.ledger]='Suspense A/c';suspenseLines++;}});
   });
   add('Bank',tallyVoucherEntries({bankRows:br,vendors,vName,cName,map:{...map,bankLedger:lbSlotLedger(map,'top','bankLedger','Bank')}}));
   // Supplier payments in cash, by TDS, or from a bank not on the statement.
@@ -131,23 +136,41 @@ function lbPostings(sid,startIso,toIso){
   Object.keys(TALLY_PAYROLL_LEDGERS).forEach(k=>{const n=tallyPayrollLedger(map,k);if(usedPay.has(n))slot('payroll',k,TALLY_PAYROLL_LEDGERS[k][0],TALLY_PAYROLL_LEDGERS[k][0],TALLY_PAYROLL_LEDGERS[k][1]);});
   add('Salary / incentive',payroll);
   // Sales: day-wise from the P&L's revenue source (Collection Reco or Daily Sales & Exp), GST backed out.
-  const o=outletSettings(sid)||{};const gstOn=!!String(o.gst||'').trim();const rest=typeof isRestaurantOutlet==='function'&&isRestaurantOutlet(sid);
+  // Same GST rule as the P&L, MTD and GST working: 5% backed out of every sale.
+  const o=outletSettings(sid)||{};const gstOn=true;const rest=typeof isRestaurantOutlet==='function'&&isRestaurantOutlet(sid);
+  const saleDay={};const outGst={};
   const saleLines=(cash,card,upi)=>{const total=LB_R2(cash+card+upi);if(!total)return null;const taxable=gstOn?LB_R2(total/1.05):total;const g=LB_R2(total-taxable);const c=LB_R2(g/2);
     const L=[];if(cash)L.push([slot('top','cashLedger','Cash in hand','Cash','Cash-in-Hand'),LB_R2(cash)]);
     if(card)L.push([slot('natures','Card Settlement','Card Settlement',TALLY_NATURE_LEDGERS['Card Settlement'][0],'Current Assets'),LB_R2(card)]);
     if(upi)L.push([slot('natures','UPI Settlement','UPI Settlement',TALLY_NATURE_LEDGERS['UPI Settlement'][0],'Current Assets'),LB_R2(upi)]);
     L.push([slot('lbSales','sales',LB_DEFAULTS.lbSales.sales[2],LB_DEFAULTS.lbSales.sales[0],'Sales Accounts'),-taxable]);
     if(g){L.push([slot('lbSales','cgst',LB_DEFAULTS.lbSales.cgst[2],LB_DEFAULTS.lbSales.cgst[0],'Duties & Taxes'),-c]);L.push([slot('lbSales','sgst',LB_DEFAULTS.lbSales.sgst[2],LB_DEFAULTS.lbSales.sgst[0],'Duties & Taxes'),-LB_R2(g-c)]);}
-    return L;};
+    L.gstC=c;L.gstS=LB_R2(g-c);return L;};
+  const pushSale=(iso,t,narr)=>{const L=saleLines(t.cash,t.card,t.upi);if(!L)return;saleDay[iso]={card:LB_R2(t.card),upi:LB_R2(t.upi)};const ym=iso.slice(0,7);const og=outGst[ym]=outGst[ym]||{c:0,s:0};og.c=LB_R2(og.c+(L.gstC||0));og.s=LB_R2(og.s+(L.gstS||0));
+    out.push({iso,src:'Sales',key:'sale|'+iso,type:'Sales',ref:'',narr,lines:L});};
   for(let d=new Date(startIso.slice(0,4),Number(startIso.slice(5,7))-1,1);localIsoOf(d)<=toIso;d=new Date(d.getFullYear(),d.getMonth()+1,1)){
     const y=d.getFullYear(),m=d.getMonth();
     try{
-      if(rest&&typeof restaurantCounterSalesFor==='function'){const me=lbMonthEnd(y,m);if(!inRange(me))continue;const rc=restaurantCounterSalesFor(sid,y,m)||{};
-        const L=saleLines(Number(rc.cash)||0,Number(rc.card)||0,Number(rc.upi)||0);if(L)out.push({iso:me,src:'Sales',type:'Sales',ref:'',narr:'Counter sales '+me.slice(0,7),lines:L});continue;}
+      if(rest){
+        // Counter sales from Daily Sales & Exp, day-wise and incl. GST (restaurantCounterSalesFor is already net of GST).
+        let ds={};try{ds=JSON.parse(cachedLocalGet(outletKey('salonos_daily_sales_collection_data',sid))||'{}')||{};}catch(e){}const pre=y+'-'+String(m+1).padStart(2,'0')+'-';
+        Object.keys(ds).filter(iso=>iso.startsWith(pre)&&inRange(iso)).sort().forEach(iso=>{const d=ds[iso]||{};pushSale(iso,{cash:Number(d[0])||0,card:Number(d[1])||0,upi:Number(d[2])||0},'Counter sales of '+iso.split('-').reverse().join('-'));});
+        const me=lbMonthEnd(y,m);if(!inRange(me))continue;const ym=me.slice(0,7);
+        // Swiggy / Zomato … : gross sales to the platform's receivable; its commission and TDS out of it (the bank payout clears the rest).
+        if(typeof aggregatorMonthFor==='function')['Swiggy','Zomato','EazyDiner','Ownly','Eatby Minutes'].forEach(pf=>{const a=aggregatorMonthFor(sid,y,m,pf);if(!a||!a.gross)return;const nat=pf+' Settlement';
+          const rec=slot('natures',nat,nat,(TALLY_NATURE_LEDGERS[nat]||[pf+' Receivable'])[0],'Current Assets');const L=[[rec,a.gross],[slot('lbSales','agg_'+pf,'Sales — '+pf,'Sales - '+pf,'Sales Accounts'),-a.gross]];
+          if(a.charges)L.push([slot('lbAgg','charges',LB_DEFAULTS.lbAgg.charges[2],LB_DEFAULTS.lbAgg.charges[0],LB_DEFAULTS.lbAgg.charges[1]),a.charges],[rec,-a.charges]);
+          if(a.tds)L.push([slot('lbAgg','tds',LB_DEFAULTS.lbAgg.tds[2],LB_DEFAULTS.lbAgg.tds[0],LB_DEFAULTS.lbAgg.tds[1]),a.tds],[rec,-a.tds]);
+          out.push({iso:me,src:'Aggregator',key:'agg|'+ym+'|'+pf,type:'Journal',ref:'',narr:pf+' sales '+ym+(a.orders?' ('+a.orders+' orders)':''),lines:L});});
+        const ro=o;const coll=slot('natures','Collection','Collection',TALLY_NATURE_LEDGERS['Collection'][0],'Current Assets');
+        const bar=ro.servesLiquor&&typeof barSalesFor==='function'?LB_R2(barSalesFor(sid,y,m)):0,svc=ro.serviceChargeApplicable&&typeof serviceChargeCollectedFor==='function'?LB_R2(serviceChargeCollectedFor(sid,y,m)):0;
+        if(bar||svc){const L=[[coll,LB_R2(bar+svc)]];if(bar)L.push([slot('lbAgg','bar',LB_DEFAULTS.lbAgg.bar[2],LB_DEFAULTS.lbAgg.bar[0],LB_DEFAULTS.lbAgg.bar[1]),-bar]);if(svc)L.push([slot('lbAgg','svc',LB_DEFAULTS.lbAgg.svc[2],LB_DEFAULTS.lbAgg.svc[0],LB_DEFAULTS.lbAgg.svc[1]),-svc]);
+          out.push({iso:me,src:'Bar & service charge',key:'barsvc|'+ym,type:'Journal',ref:'',narr:'Bar sales and service charge '+ym,lines:L});}
+        continue;}
       const src=typeof plRevenueSourceFor==='function'?plRevenueSourceFor(sid,y,m):'collection';
       const rows=src==='dse'?dseSalesRowsForMonth(sid,y,m):collectionRowsForMonth(sid,y,m);const by={};
       (rows||[]).forEach(r=>{const iso=toISO(r.invoiceDate);if(!inRange(iso))return;const t=by[iso]=by[iso]||{cash:0,card:0,upi:0};t.cash+=Number(r.cash)||0;t.card+=Number(r.card)||0;t.upi+=Number(r.upi)||0;});
-      Object.keys(by).sort().forEach(iso=>{const t=by[iso];const L=saleLines(t.cash,t.card,t.upi);if(L)out.push({iso,src:'Sales',type:'Sales',ref:'',narr:'Sales of '+iso.split('-').reverse().join('-')+(src==='dse'?' (Daily Sales & Exp)':' (Collection Reco)'),lines:L});});
+      Object.keys(by).sort().forEach(iso=>pushSale(iso,by[iso],'Sales of '+iso.split('-').reverse().join('-')+(src==='dse'?' (Daily Sales & Exp)':' (Collection Reco)')));
     }catch(e){}
   }
   // Daily Sales & Exp: expenses paid in cash (paid by bank / UPI are on the bank statement; cash paid
@@ -165,14 +188,56 @@ function lbPostings(sid,startIso,toIso){
       else if(row.group==='M.Ship Pro. And Daily Incentive')led=slot('natures','Daily Incentive','Daily Incentive',TALLY_NATURE_LEDGERS['Daily Incentive'][0],'Indirect Expenses');
       else led=slot('lbDse',row.name,row.name,row.name,row.group==='Unregistered Purchase'?'Purchase Accounts':'Indirect Expenses');
       const cashL=slot('top','cashLedger','Cash in hand','Cash','Cash-in-Hand');
-      out.push({iso,src:'Daily Sales & Exp',type:'Payment',ref:'',narr:row.name+' paid in cash',lines:[[led,cash],[cashL,-cash]]});});});
+      out.push({iso,src:'Daily Sales & Exp',key:'dse|'+iso+'|'+row.name,type:'Payment',ref:'',narr:row.name+' paid in cash',lines:[[led,cash],[cashL,-cash]]});});});
   }catch(e){}
   // Depreciation, month by month (Fixed Assets register).
   try{if(typeof monthlyDepreciationFor==='function')for(let d=new Date(startIso.slice(0,4),Number(startIso.slice(5,7))-1,1);lbMonthEnd(d.getFullYear(),d.getMonth())<=toIso;d=new Date(d.getFullYear(),d.getMonth()+1,1)){
     const me=lbMonthEnd(d.getFullYear(),d.getMonth());if(!inRange(me))continue;const a=LB_R2(monthlyDepreciationFor(sid,d.getFullYear(),d.getMonth()));if(!a)continue;
-    out.push({iso:me,src:'Depreciation',type:'Journal',ref:'',narr:'Depreciation for '+me.slice(0,7),lines:[[slot('lbDep','exp',LB_DEFAULTS.lbDep.exp[2],LB_DEFAULTS.lbDep.exp[0],'Indirect Expenses'),a],[slot('lbDep','acc',LB_DEFAULTS.lbDep.acc[2],LB_DEFAULTS.lbDep.acc[0],'Fixed Assets'),-a]]});}}catch(e){}
+    out.push({iso:me,src:'Depreciation',key:'dep|'+me.slice(0,7),type:'Journal',ref:'',narr:'Depreciation for '+me.slice(0,7),lines:[[slot('lbDep','exp',LB_DEFAULTS.lbDep.exp[2],LB_DEFAULTS.lbDep.exp[0],'Indirect Expenses'),a],[slot('lbDep','acc',LB_DEFAULTS.lbDep.acc[2],LB_DEFAULTS.lbDep.acc[0],'Fixed Assets'),-a]]});}}catch(e){}
+  // Card / UPI charges (MDR): a sale day the bank has settled (Collection Reco → Date as per Cradlee) — what the bank kept, up to 5%.
+  try{const S=typeof loadBankSettlementsByDate==='function'?loadBankSettlementsByDate(sid):{};
+    Object.keys(saleDay).sort().forEach(iso=>{const st=S[iso.split('-').reverse().join('/')];if(!st)return;const d=saleDay[iso];const L=[];
+      [['card','Card Settlement'],['upi','UPI Settlement']].forEach(([k,nat])=>{const got=LB_R2(st[k]),sale=d[k];const fee=LB_R2(sale-got);if(got>0&&fee>0&&fee<=sale*0.05)L.push([nat,fee]);});
+      if(!L.length)return;const exp=slot('lbMdr','exp',LB_DEFAULTS.lbMdr.exp[2],LB_DEFAULTS.lbMdr.exp[0],LB_DEFAULTS.lbMdr.exp[1]);const tot=LB_R2(L.reduce((t,x)=>t+x[1],0));
+      out.push({iso,src:'MDR',key:'mdr|'+iso,type:'Journal',ref:'',narr:'Card / UPI charges kept by the bank on sales of '+iso.split('-').reverse().join('-'),
+        lines:[[exp,tot],...L.map(([nat,f])=>[slot('natures',nat,nat,TALLY_NATURE_LEDGERS[nat][0],'Current Assets'),-f])]});});}catch(e){}
+  // GST set-off at each month end: output GST less input GST into GST Payable (paid by the bank line of type GST).
+  try{if(!gstBlocked){const inG={};inv.forEach(i=>{const iso=tallyIsoOf(i.bookingDate||i.invoiceDate);if(!iso)return;const g=inG[iso.slice(0,7)]=inG[iso.slice(0,7)]||{c:0,s:0,i:0};g.c+=Number(i.cgst)||0;g.s+=Number(i.sgst)||0;g.i+=Number(i.igst)||0;});
+    [...new Set([...Object.keys(outGst),...Object.keys(inG)])].sort().forEach(ym=>{const me=lbMonthEnd(Number(ym.slice(0,4)),Number(ym.slice(5,7))-1);if(!inRange(me))return;
+      const og=outGst[ym]||{c:0,s:0},ig=inG[ym]||{c:0,s:0,i:0};const L=[];
+      if(og.c)L.push([slot('lbSales','cgst',LB_DEFAULTS.lbSales.cgst[2],LB_DEFAULTS.lbSales.cgst[0],'Duties & Taxes'),LB_R2(og.c)]);if(og.s)L.push([slot('lbSales','sgst',LB_DEFAULTS.lbSales.sgst[2],LB_DEFAULTS.lbSales.sgst[0],'Duties & Taxes'),LB_R2(og.s)]);
+      if(ig.c)L.push(['CGST Input',-LB_R2(ig.c)]);if(ig.s)L.push(['SGST Input',-LB_R2(ig.s)]);if(ig.i)L.push(['IGST Input',-LB_R2(ig.i)]);if(!L.length)return;
+      const bal=LB_R2(L.reduce((t,x)=>t+x[1],0));if(bal)L.push([slot('lbGst','pay',LB_DEFAULTS.lbGst.pay[2],tallyNatureLedgerName(map,'GST')||LB_DEFAULTS.lbGst.pay[0],LB_DEFAULTS.lbGst.pay[1]),-bal]);
+      ['CGST Input','SGST Input','IGST Input'].forEach(n=>{hint[n]=hint[n]||'Duties & Taxes';});
+      out.push({iso:me,src:'GST set-off',key:'gst|'+ym,type:'Journal',ref:'',narr:'GST set-off for '+ym+': output less input',lines:L});});}}catch(e){}
   out.sort((a,b)=>(a.iso||'').localeCompare(b.iso||''));
-  return{entries:out,slots:[...slots.values()],hint};
+  return{entries:out,slots:[...slots.values()],hint,suspenseLines};
+}
+// The books' own entries (sales, Daily Sales & Exp cash, depreciation, MDR, GST set-off, restaurant income) as Tally
+// vouchers for Tally Export — sent, marked and tracked like the Salary / Incentive journals (pushed.payroll).
+function lbTallyJournals(sid,fromIso,toIso){
+  try{const from=fromIso||'2000-01-01',to=toIso||localTodayIso();const P=lbPostings(sid,from,to);
+    return P.entries.filter(e=>LB_EXTRA_SRC.has(e.src)&&e.key).map(e=>{const groups={};e.lines.forEach(([n])=>{if(P.hint[n])groups[n]=P.hint[n];});
+      return{key:'lb|'+e.key,kind:'books',src:e.src,iso:e.iso,date:e.iso.split('-').reverse().join('-'),type:e.type,ref:'',refDate:'',narr:e.narr,lines:e.lines.map(l=>[l[0],LB_R2(l[1])]),ledgerGroups:groups};});}
+  catch(e){return[];}
+}
+// Closing stock worked out by SalonOS: Inventory (salon) or the food / bar stock sheet (restaurant). null when not known.
+function lbAutoStock(sid,iso){
+  try{const y=Number(iso.slice(0,4)),m=Number(iso.slice(5,7))-1;const me=lbMonthEnd(y,m)===iso;
+    if(typeof isRestaurantOutlet==='function'&&isRestaurantOutlet(sid)){if(!me||typeof stockConsumptionFor!=='function')return null;
+      const f=stockConsumptionFor(sid,y,m,'food'),b=(outletSettings(sid)||{}).servesLiquor?stockConsumptionFor(sid,y,m,'bar'):null;
+      if(!f.hasClosing&&!(b&&b.hasClosing))return null;return LB_R2((f.hasClosing?f.closing:0)+(b&&b.hasClosing?b.closing:0));}
+    const items=(typeof fdStock==='function'?fdStock(sid):[]).filter(i=>i&&i.active!==false);if(!items.length)return null;
+    if(iso>=localTodayIso())return LB_R2(items.reduce((t,i)=>t+(Number(i.qty)||0)*(Number(i.rate)||0),0));
+    if(me&&typeof fdStockStatement==='function')return LB_R2(fdStockStatement(sid,iso.slice(0,7)).reduce((t,x)=>t+(Number(x.closeV)||0),0));
+    return null;}catch(e){return null;}
+}
+// Months in the period whose salary is not in the books yet (attendance not Month Final and the month not locked).
+function lbSalaryPending(sid,fromIso,toIso){
+  const out=[];try{if(!(typeof loadEmployees==='function'&&(loadEmployees(sid)||[]).length)||typeof salaryAttendanceReady!=='function')return out;
+    for(let d=new Date(fromIso.slice(0,4),Number(fromIso.slice(5,7))-1,1);lbMonthEnd(d.getFullYear(),d.getMonth())<=toIso;d=new Date(d.getFullYear(),d.getMonth()+1,1)){
+      if(!salaryAttendanceReady(sid,d.getFullYear(),d.getMonth()))out.push(d.toLocaleString('en-IN',{month:'short',year:'numeric'}));}}catch(e){}
+  return out;
 }
 // Tally's ledger list (name → parent), lower-cased names.
 function lbTallyIndex(sid){const m=new Map();try{(typeof blTallyLedgers==='function'?blTallyLedgers(sid):[]).forEach(l=>m.set(String(l.name).trim().toLowerCase(),l));}catch(e){}return m;}
@@ -195,8 +260,11 @@ function lbBooks(sid,fromIso,toIso){
     .sort((a,b)=>a.primary.localeCompare(b.primary)||a.name.localeCompare(b.name));
   // Stock: closing stock entered by date; before any entry, the opening balances of Stock-in-Hand ledgers.
   const st=lbStock(sid);const stockOpen=(opn.asOf===start?(opn.rows||[]):[]).filter(r=>lbPrimaryOf(r.group||((T.get(String(r.ledger).toLowerCase())||{}).parent)||'',sid)==='Stock-in-Hand').reduce((t,r)=>t+(Number(r.amt)||0),0);
-  const stockAt=iso=>{if(iso<start)return LB_R2(stockOpen);const k=Object.keys(st).filter(d=>d>=start&&d<=iso).sort().pop();return LB_R2(k?Number(st[k])||0:stockOpen);};
-  const openStock=from<=start?LB_R2(stockOpen):stockAt(lbIsoAdd(from,-1)),closeStock=stockAt(toIso);
+  // Stock on a date: typed for that date, else worked out by SalonOS (Inventory / stock sheet), else the last one typed.
+  let stockAuto=false;
+  const stockAt=(iso,mark)=>{if(iso<start)return LB_R2(stockOpen);if(Object.prototype.hasOwnProperty.call(st,iso))return LB_R2(Number(st[iso])||0);
+    const a=lbAutoStock(sid,iso);if(a!=null){if(mark)stockAuto=true;return a;}const k=Object.keys(st).filter(d=>d>=start&&d<=iso).sort().pop();return LB_R2(k?Number(st[k])||0:stockOpen);};
+  const openStock=from<=start?LB_R2(stockOpen):stockAt(lbIsoAdd(from,-1)),closeStock=stockAt(toIso,true);
   // P&L for the period.
   const pl=list.filter(x=>x.side==='pl'&&x.cls!=='stock');const mv=x=>LB_R2(x.dr-x.cr);
   const sum=f=>LB_R2(pl.filter(f).reduce((t,x)=>t+mv(x),0));
@@ -205,7 +273,7 @@ function lbBooks(sid,fromIso,toIso){
   // Profit since the books start (for the Balance Sheet) and P&L ledgers' opening balances.
   const plSinceStart=LB_R2(-pl.reduce((t,x)=>t+(x.closing-x.open0),0)-(stockOpen-closeStock));
   const plOpening=LB_R2(-pl.reduce((t,x)=>t+x.open0,0));
-  return{start,from,to:toIso,unknownGroups:Object.values(unknown),ledgers:list,entries:P.entries,slots:P.slots,hint:P.hint,openStock,closeStock,stockOpen,income,expense,stockChange,profit,plSinceStart,plOpening,
+  return{start,from,to:toIso,unknownGroups:Object.values(unknown),suspenseLines:P.suspenseLines||0,salaryPending:lbSalaryPending(sid,from,toIso),stockAuto,ledgers:list,entries:P.entries,slots:P.slots,hint:P.hint,openStock,closeStock,stockOpen,income,expense,stockChange,profit,plSinceStart,plOpening,
     stockKeyed:Object.prototype.hasOwnProperty.call(st,toIso)};
 }
 // Schedule III Profit & Loss.
@@ -320,6 +388,9 @@ function LedgerStatementsSheet({salon}={}){
     h('div',{style:{fontWeight:700,marginBottom:6}},'Map the ledgers to Tally first'),
     h('div',{style:{fontSize:12.5,color:'var(--text2)',marginBottom:10}},unmapped.length+' SalonOS ledger'+(unmapped.length===1?' is':'s are')+' not yet mapped to a Tally ledger. The statements use the Tally ledgers and their Tally groups, so map them in step 1 first.'),
     h('div',{style:{display:'flex',gap:8}},h('button',{className:'btn btn-primary btn-sm',onClick:()=>setTab('map')},'Go to Ledger mapping'),h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setDraftOk(true)},'Show as draft anyway')));
+  const notes=[B.salaryPending.length?'Salary and incentive for '+B.salaryPending.join(', ')+' are not in these books yet — mark Attendance Month Final (or lock the month) to include them; the P&L (Monthly) already counts them.':'',
+    B.suspenseLines?B.suspenseLines+' bank line'+(B.suspenseLines===1?' has':'s have')+' no supplier or type and sit in Suspense — classify them in Bank → Mapping.':''].filter(Boolean);
+  const noteBar=notes.length?h('div',{'data-lb-notes':'1',style:{fontSize:12,padding:'6px 10px',borderRadius:'var(--r)',background:'var(--bg3)',border:'1px solid var(--border)',marginBottom:10}},notes.map((n,i)=>h('div',{key:i},'ℹ '+n))):null;
   const draftBar=draft&&draftOk?h('div',{style:{fontSize:12,padding:'6px 10px',borderRadius:'var(--r)',background:'rgba(255,159,67,0.12)',marginBottom:10}},'DRAFT — '+unmapped.length+' ledger'+(unmapped.length===1?'':'s')+' not mapped to Tally yet; their amounts sit under the SalonOS name and a default group.'):null;
 
   // Step 1: mapping
@@ -355,7 +426,7 @@ function LedgerStatementsSheet({salon}={}){
   const stockLine=()=>h('div',{style:{display:'flex',gap:8,alignItems:'center',fontSize:12.5,marginBottom:10,flexWrap:'wrap'}},
     h('span',null,'Closing stock as on '+LB_D(B.to)+':'),h('input',{type:'number',className:'form-control','data-lb-stock':'1',style:{width:150},defaultValue:B.stockKeyed?B.closeStock:'',placeholder:String(Math.round(B.closeStock)),
       onBlur:e=>{const v=e.target.value;const s=lbStock(sid);if(v===''){delete s[B.to];}else s[B.to]=Number(v)||0;lbSaveStock(sid,s);setTick(t=>t+1);}}),
-    h('span',{style:{color:'var(--text3)'}},'Opening stock '+LB_M(B.openStock)+(B.stockKeyed?'':' · closing stock not entered for this date — the last one entered is used')));
+    h('span',{style:{color:'var(--text3)'}},'Opening stock '+LB_M(B.openStock)+(B.stockKeyed?'':B.stockAuto?' · closing stock '+LB_M(B.closeStock)+' worked out from '+((typeof isRestaurantOutlet==='function'&&isRestaurantOutlet(sid))?'the food / bar stock sheet':'Inventory')+' — type a figure to replace it':' · closing stock not entered for this date — the last one entered is used')));
   const pnlTab=()=>{
     if(fmt==='tally'){const P=lbPnlTally(B);const side=(rows,extra)=>h('table',LB_TABLE,h('tbody',null,rows.map((g,i)=>h(LbAmtRow,{key:i,label:g.group,amt:g.amt,ledgers:g.ledgers,onLedger:setLedgerOpen})),extra));
       const tot=a=>LB_R2(a.reduce((t,g)=>t+g.amt,0));const gp=P.grossProfit;
@@ -435,7 +506,7 @@ function LedgerStatementsSheet({salon}={}){
       h('div',{className:'form-group',style:{margin:0}},h('label',null,'Format'),h('select',{className:'form-control','data-lb-format':'1',value:fmt,onChange:e=>setFormat(e.target.value)},h('option',{value:'sch3'},'Schedule III (month / FY)'),h('option',{value:'tally'},'Tally-style (group-wise)'))),
       h('div',{style:{fontSize:11.5,color:'var(--text3)'}},'Books from '+LB_D(B.start)+(lbOpenings(sid).asOf?' (opening balances date)':' — enter opening balances to start the books on another date')+' · '+B.entries.length+' entries')),
     h('div',{className:'tab-bar',style:{marginBottom:14}},tabs.map(([k,l])=>h('button',{key:k,className:'tab-btn '+(tab===k?'active':''),onClick:()=>setTab(k)},l))),
-    tab==='map'?mapTab():tab==='open'?openTab():!showStmt?gate():h(React.Fragment,null,draftBar,tab==='tb'?tbTab():tab==='pnl'?pnlTab():tab==='bs'?bsTab():cfTab()),
+    tab==='map'?mapTab():tab==='open'?openTab():!showStmt?gate():h(React.Fragment,null,draftBar,noteBar,tab==='tb'?tbTab():tab==='pnl'?pnlTab():tab==='bs'?bsTab():cfTab()),
     ledgerOpen?h(LbLedgerModal,{B,name:ledgerOpen,onClose:()=>setLedgerOpen('')}):null);
 }
 // Opening balances as on the books' start date: typed, read live from Tally, or from Tally's Trial Balance (Excel).
@@ -452,6 +523,9 @@ function LbOpeningsCard({sid,B,tallyList,onSaved}){
     if(!list.length){oErr('No balances found.');return;}setRows(list);success(list.length+' opening balances filled — check them and Save.');};
   const readLive=async()=>{setBusy(true);try{const c=loadTallyConnectorCfg();const prev=lbIsoAdd(asOf,-1);
       const b=parseTallyBalances(await tallySend(c,buildTallyBalancesRequestXml(c.company,lbFyStartIso(prev),prev)));fill(b);}catch(e){oErr('Could not read from Tally: '+(e.message||e)+' — start the SalonOS Tally Connector, or upload the Trial Balance instead.');}setBusy(false);};
+  // First visit with no opening balances: read them from Tally when the Tally Connector is set up on this computer.
+  useEffect(()=>{if((init.rows||[]).length)return;let c=null;try{c=loadTallyConnectorCfg();}catch(e){}if(!c||c.disconnected||!c.url)return;
+    let off=false;(async()=>{try{const prev=lbIsoAdd(asOf,-1);const b=parseTallyBalances(await tallySend(c,buildTallyBalancesRequestXml(c.company,lbFyStartIso(prev),prev)));if(!off&&Object.keys(b).length)fill(b);}catch(e){}})();return()=>{off=true;};},[sid]);
   const readFile=async f=>{try{if(typeof XLSX==='undefined')await loadScript(CDN_XLSX_URL);const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});
       fill(parseTallyTrialBalanceRows(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true})));}catch(e){oErr('Could not read '+f.name+': '+(e.message||e));}};
   return h('div',{className:'card'},h('div',{className:'card-title'},'Opening balances'),

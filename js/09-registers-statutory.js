@@ -121,7 +121,8 @@ function TallyExportSheet({salon,onNavTab}={}){
   const payItems=useMemo(()=>vendorPaymentTallyItems(loadVendorInvoices(salonId),loadBankStatementRows(salonId)),[salonId,refreshTick]);
   const filteredPays=payItems.filter(g=>inRange(g.date));
   // Salary / Incentive journals for the months of the period (final months only).
-  const payrollItems=useMemo(()=>tallyPayrollEntries(salonId,fromDate||'',toDate||'',map),[salonId,fromDate,toDate,map,refreshTick]);
+  // …plus the books' own entries (js/90): sales, Daily Sales & Exp cash, depreciation, card / UPI charges, GST set-off, restaurant income.
+  const payrollItems=useMemo(()=>[...tallyPayrollEntries(salonId,fromDate||'',toDate||'',map),...(typeof lbTallyJournals==='function'?lbTallyJournals(salonId,fromDate||'',toDate||''):[])],[salonId,fromDate,toDate,map,refreshTick]);
   const periodLabel=fromDate||toDate?(fromDate?fromDate.split('-').reverse().join('/'):'start')+' – '+(toDate?toDate.split('-').reverse().join('/'):'today'):'all dates';
   const outletTag=salon?salon.name.split('—')[0].trim().replace(/\s+/g,''):'Outlet';
 
@@ -145,9 +146,10 @@ function TallyExportSheet({salon,onNavTab}={}){
     });
     payrollItems.forEach(e=>{
       const p=pushed.payroll&&pushed.payroll[e.key];
-      list.push({key:'s'+e.key,kind:'payroll',id:e.key,date:e.date.replace(/-/g,'/'),iso:e.iso,type:'Journal',party:e.kind==='salary'?'Salary Payable':'Incentive Payable',
-        other:e.kind==='salary'?'Salaries & Wages, PF, ESIC, PT, TDS':'Staff Incentive',ref:e.ref,narr:e.narr,amount:e.lines.filter(l=>l[1]>0).reduce((t,l)=>t+l[1],0),
-        status:p?(p.sig===tallyPayrollSig(e)?'sent':'changed'):'new',sentAt:p&&p.at,suspense:false,via:e.kind==='salary'?'Salary':'Incentive'});
+      const bk=e.kind==='books';const big=bk?e.lines.slice().sort((a,b)=>Math.abs(b[1])-Math.abs(a[1])):null;
+      list.push({key:'s'+e.key,kind:'payroll',id:e.key,date:e.date.replace(/-/g,'/'),iso:e.iso,type:bk?e.type:'Journal',party:bk?big[0][0]:e.kind==='salary'?'Salary Payable':'Incentive Payable',
+        other:bk?big.slice(1,3).map(l=>l[0]).join(', '):e.kind==='salary'?'Salaries & Wages, PF, ESIC, PT, TDS':'Staff Incentive',ref:e.ref,narr:e.narr,amount:e.lines.filter(l=>l[1]>0).reduce((t,l)=>t+l[1],0),
+        status:p?(p.sig===tallyPayrollSig(e)?'sent':'changed'):'new',sentAt:p&&p.at,suspense:false,via:bk?e.src:e.kind==='salary'?'Salary':'Incentive'});
     });
     filteredPays.forEach(g=>{
       const p=pushed.pay&&pushed.pay[g.key];
@@ -352,7 +354,7 @@ function TallyExportSheet({salon,onNavTab}={}){
     offerMark('pay',unsentPays,x=>x.key,tallyPaySig,x=>x.date,'vendor payment voucher(s)');offerMark('payroll',unsentPayroll,x=>x.key,tallyPayrollSig,x=>x.key,'salary / incentive journal(s)');
   };
   const downloadPayroll=()=>{
-    if(!payrollItems.length){tallyErr('No final Salary / Incentive month in '+periodLabel+' (Salary needs Attendance Month Final; Incentive needs Incentive Working locked).');return;}
+    if(!payrollItems.length){tallyErr('No journals in '+periodLabel+' — no final Salary / Incentive month (Salary needs Attendance Month Final; Incentive needs Incentive Working locked) and no sales, cash expenses or depreciation.');return;}
     if(!unsentPayroll.length){allSentMsg(payrollItems.length,'Salary / Incentive journals');return;}
     downloadTextFile(buildTallyEntryVouchersXml(unsentPayroll),'Tally_Salary_Incentive_'+outletTag+'.xml');
     logIt({action:'Downloaded Salary & Incentive XML',period:periodLabel,sent:unsentPayroll.length});

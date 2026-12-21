@@ -102,7 +102,7 @@ function BulkAttach({sid,invoices,setInvoices}){
 function cashBookDays(sid,days){
   let coll={},exp={};try{coll=JSON.parse(cachedLocalGet(outletKey('salonos_daily_sales_collection_data',sid))||'{}');}catch(e){}try{exp=JSON.parse(cachedLocalGet(outletKey('salonos_daily_sales_data',sid))||'{}');}catch(e){}
   const dep=EXPENSE_ROWS.findIndex(r=>/Bank Deposit/i.test(r.name));const list=[];const t=new Date();
-  for(let k=days;k>=1;k--){const d=new Date(t);d.setDate(t.getDate()-k);const iso=d.toISOString().slice(0,10);const cash=Number((coll[iso]||{})[0])||0;const e=exp[iso]||{};
+  for(let k=days;k>=1;k--){const d=new Date(t);d.setDate(t.getDate()-k);const iso=localIsoOf(d);const cash=Number((coll[iso]||{})[0])||0;const e=exp[iso]||{};
     let spent=0,deposit=0;Object.keys(e).forEach(i=>{const v=Number(e[i])||0;if(Number(i)===dep)deposit+=v;else spent+=v;});if(!cash&&!spent&&!deposit)continue;list.push({iso,cash,spent,deposit});}
   let run=0;list.forEach(x=>{run+=x.cash-x.spent-x.deposit;x.bal=run;});return list;
 }

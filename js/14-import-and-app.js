@@ -1476,7 +1476,7 @@ if('serviceWorker' in navigator){
       const rows=[...t.querySelectorAll('tbody tr')].filter(r=>r.offsetParent!==null&&r.cells.length>1).map(r=>[...r.cells].filter((c,i)=>i<hc.length&&keep[i]).map(c=>num(txt(c))));
       const aoa=[hc.filter((x,i)=>keep[i]),...rows];const ws=XLSX.utils.aoa_to_sheet(aoa);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Table');
       const pt=document.querySelector('.content .page-title');const name=((pt&&pt.textContent)||'Table').replace(/[^\w&\- ]+/g,'').trim().slice(0,40).replace(/\s+/g,'_')||'Table';
-      XLSX.writeFile(wb,name+'_'+new Date().toISOString().slice(0,10)+'.xlsx');});const [upBtn,downBtn]=bar.querySelectorAll('.tscroll-v');const rowsLbl=bar.querySelector('.tscroll-rows');
+      XLSX.writeFile(wb,name+'_'+localIsoOf(new Date())+'.xlsx');});const [upBtn,downBtn]=bar.querySelectorAll('.tscroll-v');const rowsLbl=bar.querySelector('.tscroll-rows');
     // ── Up / down ── The table's own box when it scrolls inside itself (grids, full screen), else the page.
     const canScrollY=el=>{const cs=getComputedStyle(el);return/auto|scroll/.test(cs.overflowY)&&el.scrollHeight>el.clientHeight+2;};
     function vTarget(w){if(canScrollY(w))return w;let a=w.parentElement;while(a&&a!==document.body&&a!==document.documentElement){if(canScrollY(a))return a;a=a.parentElement;}return document.scrollingElement||document.documentElement;}

@@ -73,21 +73,23 @@ function FdTodayStrip({sid}){
 // ── 12 · Ctrl + K search and keyboard shortcuts (Controls → keyboardShortcuts) ──
 const FD_PAGES=[['dashboard','Dashboard'],['insights','Owner Insights'],['master-sheet','Master Sheet'],['reports','Reports Hub'],['pnl','P&L Statement'],['users','User Management'],['settings','Master Settings']];
 function fdNav(){return window.__salonosNav||null;}
-function fdGoTab(tab,open){const N=fdNav();if(!N)return;const s=N.selectedSalon||(N.salons||[])[0];if(!s)return;if(open){try{sessionStorage.setItem('fd_open_'+open.kind+'_'+s.id,open.id);}catch(e){}}
+// A tab the outlet has (Restaurant / Salon, and no Appointments / Billing / Clients when billing is done in another software).
+function fdTabOk(s,tab){try{return typeof salonTabsFor!=='function'||salonTabsFor((SALONS||[]).find(x=>String(x.id)===String(s&&s.id))||s).some(t=>t.id===tab);}catch(e){return true;}}
+function fdGoTab(tab,open){const N=fdNav();if(!N)return;const s=N.selectedSalon||(N.salons||[])[0];if(!s)return;if(!fdTabOk(s,tab))return;if(open){try{sessionStorage.setItem('fd_open_'+open.kind+'_'+s.id,open.id);}catch(e){}}
   if(N.activePage!=='salon'||!N.selectedSalon)N.setSelectedSalon(s);N.setActivePage('salon');N.setSalonTab(tab);if(open)setTimeout(()=>window.dispatchEvent(new CustomEvent('fd-open',{detail:{...open,sid:s.id}})),120);}
 function fdTakeOpen(kind,sid){try{const k='fd_open_'+kind+'_'+sid;const v=sessionStorage.getItem(k);if(v)sessionStorage.removeItem(k);return v;}catch(e){return null;}}
 function FdPalette(){
   const h=React.createElement;const [open,setOpen]=useState(false);const [q,setQ]=useState('');const [ix,setIx]=useState(0);const inp=useRef(null);
   useEffect(()=>{const f=e=>{const N=fdNav();const sid=N&&N.selectedSalon?N.selectedSalon.id:null;if(typeof controlOn==='function'&&!controlOn('keyboardShortcuts',sid))return;
       if((e.ctrlKey||e.metaKey)&&String(e.key).toLowerCase()==='k'){e.preventDefault();setOpen(o=>!o);setQ('');setIx(0);}
-      else if(e.altKey&&!e.ctrlKey&&['1','2','3','4'].includes(e.key)&&N&&N.activePage==='salon'){e.preventDefault();N.setSalonTab(['appointments','billing','clients','inventory'][Number(e.key)-1]);}
+      else if(e.altKey&&!e.ctrlKey&&['1','2','3','4'].includes(e.key)&&N&&N.activePage==='salon'){e.preventDefault();const tb=['appointments','billing','clients','inventory'][Number(e.key)-1];if(fdTabOk(N.selectedSalon,tb))N.setSalonTab(tb);}
       else if(e.key==='Escape')setOpen(false);};
     window.addEventListener('keydown',f);return()=>window.removeEventListener('keydown',f);},[]);
   useEffect(()=>{if(open&&inp.current)inp.current.focus();},[open]);
   if(!open)return null;const N=fdNav();const s=N&&(N.selectedSalon||(N.salons||[])[0]);const ql=q.trim().toLowerCase();const res=[];
   const nav=document.querySelector('.sidebar,nav');const navText=nav?nav.innerText.toLowerCase():'';
   FD_PAGES.forEach(([id,l])=>{if((!ql||l.toLowerCase().includes(ql))&&(!navText||navText.includes(l.toLowerCase())))res.push({icon:'🧭',label:l,sub:'Go to',run:()=>{N&&N.setActivePage(id);}});});
-  if(s&&typeof SALON_TABS!=='undefined')SALON_TABS.forEach(t=>{if(ql&&!t.label.toLowerCase().includes(ql))return;if(!ql&&!['appointments','billing','clients','inventory'].includes(t.id))return;res.push({icon:t.icon||'📄',label:t.label,sub:String(s.name||'').split('—')[0].trim(),run:()=>fdGoTab(t.id)});});
+  if(s&&typeof SALON_TABS!=='undefined')SALON_TABS.forEach(t=>{if(!fdTabOk(s,t.id))return;if(ql&&!t.label.toLowerCase().includes(ql))return;if(!ql&&!['appointments','billing','clients','inventory'].includes(t.id))return;res.push({icon:t.icon||'📄',label:t.label,sub:String(s.name||'').split('—')[0].trim(),run:()=>fdGoTab(t.id)});});
   if(s&&ql.length>=2){const digits=ql.replace(/\D/g,'');
     fdClients(s.id).filter(c=>!c.erased&&(String(c.name||'').toLowerCase().includes(ql)||(digits.length>=3&&fdP10(c.phone).includes(digits)))).slice(0,6).forEach(c=>res.push({icon:'👤',label:c.name,sub:(typeof fdShowPhone==='function'?fdShowPhone(s.id,c.phone):c.phone)||'client',run:()=>fdGoTab('clients',{kind:'client',id:c.id})}));
     fdBills(s.id).filter(b=>String(b.id).toLowerCase().includes(ql)||(digits.length>=4&&fdP10(b.phone).includes(digits))).slice(0,6).forEach(b=>res.push({icon:'🧾',label:b.id+' · '+(b.customer||''),sub:fdDmy(b.date)+' · '+FD_M(billCalc(b).total),run:()=>fdGoTab('billing',{kind:'bill',id:b.id})}));}

@@ -55,7 +55,17 @@ function billCollSync(sid,bills){
     if(f){if(seen.has(day)){changed++;return;}seen.add(day);if(r.source!=='billing'||sig(r)!==sig(f))changed++;out.push(f);return;}
     if(r&&r.source==='billing'){changed++;return;}out.push(r);});
   fresh.forEach(f=>{if(!seen.has(f.invoiceDate)&&!locked(f)){out.push(f);changed++;}});
-  if(changed)safeLocalSet(k,JSON.stringify(out));return changed;}
+  if(changed)safeLocalSet(k,JSON.stringify(out));
+  // Daily Sales & Exp sales columns (Cash / Card / UPI) from Billing too; days filled here are remembered, so a
+  // day whose bills are all cancelled is cleared again. Locked months are left as they are.
+  try{const dk=outletKey('salonos_daily_sales_collection_data',sid),mk=outletKey('salonos_dse_from_billing',sid);let ds={},mine={};
+    try{ds=JSON.parse(cachedLocalGet(dk)||'{}')||{};}catch(e){}try{mine=JSON.parse(cachedLocalGet(mk)||'{}')||{};}catch(e){}
+    const D=billCollDays(bills||(typeof fdBills==='function'?fdBills(sid):[]));let n=0;const lockedIso=iso=>locked({invoiceDate:iso.split('-').reverse().join('/')});
+    Object.keys(D).forEach(iso=>{if(lockedIso(iso))return;const d=D[iso];const cur=ds[iso]||{};const want={...cur,0:d.cash,1:d.card,2:d.upi+d.wallet};
+      if(Number(cur[0])!==want[0]||Number(cur[1])!==want[1]||Number(cur[2])!==want[2]){ds[iso]=want;n++;}mine[iso]=1;});
+    Object.keys(mine).forEach(iso=>{if(D[iso]||lockedIso(iso))return;if(ds[iso]){const c={...ds[iso]};delete c[0];delete c[1];delete c[2];if(Object.keys(c).length)ds[iso]=c;else delete ds[iso];n++;}delete mine[iso];});
+    if(n){safeLocalSet(dk,JSON.stringify(ds));}safeLocalSet(mk,JSON.stringify(mine));changed+=n;}catch(e){}
+  return changed;}
 function fdBillText(sid,b){
   const t=billCalc(b);const salon=getSalonRecordById(sid)||{};const nm=String(salon.name||'').split('—')[0].trim();
   return'Thank you for visiting '+nm+'!\nBill '+b.id+' · '+b.date.split('-').reverse().join('/')+'\n'+(b.items||[]).map(it=>'• '+it.name+(Number(it.qty)>1?' ×'+it.qty:'')+' — '+FD_M((Number(it.qty)||0)*(Number(it.rate)||0))).join('\n')

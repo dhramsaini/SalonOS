@@ -417,10 +417,41 @@ async function fsIdbDelete(key){
 
 // Row index of the Cradlee report's heading row (the one with Center Name and InvoiceDate) in the first
 // 30 rows of a sheet read as arrays, or -1.
+// Column names of other billing software (Zenoti, Salonist, Dingg, POS exports …) → the Cradlee names the import reads.
+const COLL_ALIASES={'Center Name':['centername','centrename','center','centre','branch','branchname','location','locationname','outlet','outletname','store','storename','salon','salonname'],
+  'InvoiceDate':['invoicedate','date','billdate','invoicedt','transactiondate','txndate','saledate','salesdate','businessdate','day'],
+  'Cash':['cash','cashamount','cashsale','cashsales','cashcollection','cashreceived'],
+  'Card':['card','cards','cardamount','cardsale','cardsales','cardpayment','creditcard','debitcard','creditdebitcard','ccdc','swipe','pos','edc'],
+  'UPI':['upi','upiamount','upisale','upisales','upipayment','gpay','googlepay','phonepe','paytm','bhim','qr','qrcode'],
+  'Wallet':['wallet','wallets','ewallet'],'Online':['online','onlinepayment','netbanking','banktransfer','neft'],
+  'Total':['total','grandtotal','totalamount','totalcollection','nettotal','totalsale','totalsales','amountcollected']};
+const COLL_ALIAS_OF=(()=>{const m={};Object.keys(COLL_ALIASES).forEach(c=>COLL_ALIASES[c].forEach(a=>{m[a]=c;}));['District','Luzo'].forEach(c=>{m[c.toLowerCase()]=c;});return m;})();
+function collCanon(h){return COLL_ALIAS_OF[String(h==null?'':h).toLowerCase().replace(/[^a-z]/g,'')]||'';}
 function findCradleeHeaderRow(raw){
   const n=v=>String(v==null?'':v).toLowerCase().replace(/[^a-z]/g,'');
   for(let i=0;i<Math.min(30,(raw||[]).length);i++){const cells=(raw[i]||[]).map(n);if(cells.includes('centername')&&cells.includes('invoicedate'))return i;}
+  // Another software's export: a date column and at least one payment column.
+  for(let i=0;i<Math.min(30,(raw||[]).length);i++){const c=(raw[i]||[]).map(collCanon);if(c.includes('InvoiceDate')&&c.some(x=>['Cash','Card','UPI','Total'].includes(x)))return i;}
   return -1;
+}
+// Rows of any billing software's export → rows with the Cradlee column names. Several columns of one mode
+// (e.g. Credit Card + Debit Card, GPay + PhonePe) are added up; no centre column → the outlet's name; a bill-wise
+// export of another software is added up to one row per centre and day.
+function collNormalizeRows(json,sid){
+  if(!json||!json.length)return json;const heads=Object.keys(json[0]);const canon={};heads.forEach(h=>{const c=collCanon(h);if(c)(canon[c]=canon[c]||[]).push(h);});
+  if(heads.some(h=>String(h).trim()==='Center Name')&&heads.some(h=>String(h).trim()==='InvoiceDate'))return json; // Cradlee's own file
+  if(!canon['InvoiceDate'])return json;
+  const sn=(typeof SALONS!=='undefined'&&SALONS||[]).find(x=>String(x.id)===String(sid))||{};const centre=String(sn.name||'').split('—')[0].trim();
+  const num=v=>typeof v==='number'?v:(parseFloat(String(v==null?'':v).replace(/[,₹\s]/g,''))||0);
+  const rows=json.map(r=>{const o={};Object.keys(canon).forEach(c=>{const cols=canon[c];
+      if(c==='Center Name'||c==='InvoiceDate'){const k=cols.find(k=>String(r[k]==null?'':r[k]).trim()!=='');o[c]=k?r[k]:'';}
+      else o[c]=cols.length===1?r[cols[0]]:cols.reduce((t,k)=>t+num(r[k]),0);});
+    if(!canon['Center Name'])o['Center Name']=centre;return o;});
+  if(!(typeof billSoftIsOther==='function'&&billSoftIsOther(sn)))return rows;
+  const by=new Map();const day=v=>v instanceof Date?localIsoOf(v):String(v==null?'':v).trim();
+  rows.forEach(o=>{const k=String(o['Center Name']||'').toLowerCase()+'|'+day(o['InvoiceDate']);const g=by.get(k);
+    if(!g){by.set(k,{...o});return;}['Cash','Card','UPI','Wallet','Online','Total','District','Luzo'].forEach(c=>{if(c in o||c in g)g[c]=num(g[c])+num(o[c]);});});
+  return[...by.values()];
 }
 // Append an import to the collection rows. Exact same row → skipped (dup). A centre + day that appears once in the
 // file and once in what is saved, with other figures → replaced in place (updated). Anything else → added.
@@ -989,10 +1020,11 @@ function CollectionReco({salon,onNavTab,period}={}){
       // wherever Center Name and InvoiceDate appear (first 30 rows), not necessarily row 1.
       const hi=Math.max(0,findCradleeHeaderRow(raw));
       const headerRow=(raw[hi]||[]).map(h=>String(h||'').trim());
-      const json=raw.slice(hi+1)
+      let json=raw.slice(hi+1)
         .map(r=>{const obj={};headerRow.forEach((h,ci)=>{if(h)obj[h]=r[ci]!==undefined?r[ci]:'';});return obj;})
         .filter(o=>Object.values(o).some(v=>String(v).trim()!==''));
       if(!json.length)throw new Error('The selected file has no data rows.');
+      json=collNormalizeRows(json,salonId); // another billing software's column names
       const headers=Object.keys(json[0]);
       const missing=MANDATORY.filter(h=>!headers.some(x=>String(x).trim().toLowerCase()===h.toLowerCase()));
       if(missing.length)throw new Error('Missing required columns: '+missing.join(', '));
@@ -1828,6 +1860,7 @@ function CollectionSheetView({salon,onNavTab,period}={}){
         json=XLSX.utils.sheet_to_json(ws,{defval:'',raw:true});
       }
       if(!json.length)throw new Error('The selected file has no data rows.');
+      json=collNormalizeRows(json,salonId); // another billing software's column names
       const headers=Object.keys(json[0]);
       const missing=MANDATORY.filter(h=>!headers.some(x=>String(x).trim().toLowerCase()===h.toLowerCase()));
       if(missing.length)throw new Error('Missing required columns: '+missing.join(', '));

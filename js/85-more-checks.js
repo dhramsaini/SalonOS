@@ -66,7 +66,7 @@ function VendorFillButton({sid,vendors,setVendors}){
 // ═════════ #5 Payments due ═════════
 function dueBalanceOf(inv){const paid=(inv.payments||[]).reduce((t,p)=>t+(Number(p.paidAmount)||0),0);return Math.round(((Number(inv.amount)||0)-paid)*100)/100;}
 function duePlan(sid){
-  const today=localTodayIso();const in7=(()=>{const d=new Date();d.setDate(d.getDate()+7);return d.toISOString().slice(0,10);})();
+  const today=localTodayIso();const in7=(()=>{const d=new Date();d.setDate(d.getDate()+7);return localIsoOf(d);})();
   const vendors=loadVendors(sid)||[];const vOf=id=>vendors.find(v=>v.id===id)||{};
   const open=loadVendorInvoices(sid).filter(i=>i.docNature!=='Performa Invoice'&&i.docNature!=='Credit Note'&&i.docNature!=='Debit Note'&&dueBalanceOf(i)>0.5);
   const iso=d=>tallyIsoOf(d)||'';

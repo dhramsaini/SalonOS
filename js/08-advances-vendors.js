@@ -1831,7 +1831,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     // ══════════════════════════════════
     tab==='invoices'&&React.createElement('div',null,
       // Controls → vpUnlinkedNudge: bank payments older than 7 days still not linked to a bank statement line.
-      (()=>{if(nudgeHidden||!controlOn('vpUnlinkedNudge',salonId))return null;const cut=new Date(Date.now()-7*864e5).toISOString().slice(0,10);let n=0,a=0;
+      (()=>{if(nudgeHidden||!controlOn('vpUnlinkedNudge',salonId))return null;const cut=localIsoOf(new Date(Date.now()-7*864e5));let n=0,a=0;
         invoices.forEach(i=>{if(isPI(i)||isReducingNote(i))return;(i.payments||[]).forEach(p=>{if(!(Number(p.paidAmount)>0)||p.mode==='TDS'||p.mode==='Cash'||String(p.linkId||'').startsWith('bank-'))return;const d=toISO(p.paidDate);if(d&&d<cut){n++;a+=Number(p.paidAmount);}});});
         if(!n)return null;
         return React.createElement('div',{'data-inv-nudge':n,style:{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',background:'rgba(255,170,0,0.1)',border:'1px solid rgba(255,170,0,0.4)',borderRadius:'var(--r)',padding:'8px 12px',marginBottom:12,fontSize:12.5}},

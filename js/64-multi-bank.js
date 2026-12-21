@@ -117,14 +117,14 @@ function MbMasterAccounts({sid,outlet,onPrimary}){
     const clean={...(raw.find(a=>a.id===f.id)||{}),id:f.id||('ba'+Date.now().toString(36)),bank,accountNo:no,last4:l4,ifsc:String(f.ifsc||'').toUpperCase().trim(),branch:String(f.branch||'').trim(),
       holder:String(f.holder||'').trim(),type:f.type||'Current',label:String(f.label||'').trim()||bank+' '+(f.type||'Current'),settle:f.settle!==false,payFormat:f.payFormat||'',payLayout:f.payFormat==='Custom layout'?(f.payLayout||null):null};
     if(f.id==='primary'&&onPrimary){onPrimary({bankName:bank,bankAccountNo:no,bankIFSC:clean.ifsc,bankBranch:clean.branch,bankAccountHolder:clean.holder});
-      setExtra('primary',{type:clean.type,label:clean.label,settle:clean.settle,payFormat:clean.payFormat||'',payLayout:clean.payLayout||null});setForm(null);setMsg('Saved '+mbLabel(clean)+' — click Save on the outlet to keep the bank details.');return;}
+      setExtra('primary',{type:clean.type,label:clean.label,settle:clean.settle,payFormat:clean.payFormat||'',payLayout:clean.payLayout||null});setForm(null);setMsg('Saved '+mbLabel(clean)+'.');return;}
     put(f.id?(raw.some(a=>a.id===f.id)?raw.map(a=>a.id===f.id?clean:a):[...raw,clean]):[...raw,clean]);setForm(null);setMsg('Saved '+mbLabel(clean)+'.');
   };
   const remove=(a)=>{
     const n=(typeof loadBankStatementRows==='function'?loadBankStatementRows(sid):[]).filter(r=>a.primary?(!r.acct||r.acct===a.id):r.acct===a.id).length;
     if(n){window.alert(mbLabel(a)+' has '+n+' statement line'+(n===1?'':'s')+' in Bank Statement. Remove those lines first (filter by this bank there), then remove the account.');return;}
-    if(!window.confirm('Remove '+mbLabel(a)+' from this outlet?'+(a.id==='primary'?'\n\nIt is the Primary account: its bank details are cleared from the outlet when you click Save on the outlet.':'')))return;
-    if(a.id==='primary'){if(onPrimary)onPrimary({bankName:'',bankAccountNo:'',bankIFSC:'',bankBranch:'',bankAccountHolder:''});put(raw.filter(x=>x.id!=='primary'));setMsg('Saved — Primary removed. Click Save on the outlet to keep it.');return;}
+    if(!window.confirm('Remove '+mbLabel(a)+' from this outlet?'+(a.id==='primary'?'\n\nIt is the Primary account: its bank details are cleared from the outlet.':'')))return;
+    if(a.id==='primary'){if(onPrimary)onPrimary({bankName:'',bankAccountNo:'',bankIFSC:'',bankBranch:'',bankAccountHolder:''});put(raw.filter(x=>x.id!=='primary'));setMsg('Saved — Primary removed.');return;}
     put(raw.filter(x=>x.id!==a.id));
   };
   const lookup=async()=>{if(!form||!form.ifsc||typeof fetchIfscDetails!=='function')return;try{const d=await fetchIfscDetails(form.ifsc);if(d)setForm(f=>({...f,bank:f.bank||d.BANK||'',branch:f.branch||((d.BRANCH||'')+(d.CITY?', '+d.CITY:''))}));}catch(e){}};

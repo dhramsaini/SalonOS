@@ -1040,6 +1040,7 @@ function loadAuditLog(salonId){
 // per-outlet feature, add it here too, or its data will survive a delete and can leak into a
 // future outlet that happens to reuse the same numeric id.
 const SALON_SCOPED_KEY_BASES=[
+  'salonos_ledger_openings','salonos_ledger_stock','salonos_ledger_group_nature','salonos_dse_from_billing',
   'salonos_sal_manual','salonos_bank_accounts','salonos_vendor_month_locks','salonos_bank_deleted','salonos_vendor_bin','salonos_bill_history','salonos_pnl_line_notes',
   'salonos_salary_template','salonos_emp_update_requests',
   'salonos_final_snap',
@@ -2243,7 +2244,9 @@ function tallyExtraLedgers(invoices,bankRows,vendors,vendorLedgerNameFor,map,gst
   if((payItems||[]).some(g=>g.kind==='cash'))add(PL.cash,'Cash-in-Hand','System','Cash paid to suppliers');
   if((payItems||[]).some(g=>g.kind==='tds'))add(PL.tds,'Duties & Taxes','System','TDS deducted from supplier invoices');
   if((payroll||[]).length){const used=new Set();payroll.forEach(e=>e.lines.forEach(l=>used.add(l[0])));
-    Object.keys(TALLY_PAYROLL_LEDGERS).forEach(k=>{const n=tallyPayrollLedger(map,k);if(used.has(n))add(n,TALLY_PAYROLL_LEDGERS[k][1],'System','Salary / Incentive journal');});}
+    Object.keys(TALLY_PAYROLL_LEDGERS).forEach(k=>{const n=tallyPayrollLedger(map,k);if(used.has(n))add(n,TALLY_PAYROLL_LEDGERS[k][1],'System','Salary / Incentive journal');});
+    // The books' own journals (js/90) bring each ledger's group.
+    payroll.forEach(e=>{if(e.ledgerGroups)Object.keys(e.ledgerGroups).forEach(n=>add(n,e.ledgerGroups[n],'System',e.src||'Journal'));});}
   // Your own ledgers for loans, capital and assets (js/71 — Tally Export → Ledgers), even before a bank line uses them.
   ((map&&map.ownLedgers)||[]).forEach(l=>{if(l&&l.name)add(String(l.name).trim(),l.group||'Unsecured Loans','Own ledger','Created in SalonOS');});
   return out;
