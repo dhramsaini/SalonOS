@@ -1041,16 +1041,29 @@
         eq('Daily Sales and Exp: Full page button opens the sheet over the whole window and back',[before,on,off],[[true,''],['🗗 Exit full page','fixed','1'],['','0']]);
       }catch(err){results.push({name:'Daily Sales full page',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
-        // Tally Integration: the bank ledger is picked from the ledgers read from Tally (bank ledgers first); an old saved name stays visible.
+        // Tally Integration: the bank ledger is a search box over Tally's ledgers (bank ledgers first); the saved name shows; a click picks.
         const L=[{name:'Rent',parent:'Indirect Expenses'},{name:'HDFC Bank - CA',parent:'Bank Accounts'},{name:'Axis OD',parent:'Bank OD A/c'}];
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);let picked='';
         ReactDOM.flushSync(()=>root.render(React.createElement(TallyBankLedgerSelect,{value:'Old Bank',ledgers:L,onChange:v=>{picked=v;}})));
-        const sel=host.querySelector('select');const groups=[...sel.querySelectorAll('optgroup')].map(g=>g.label+':'+[...g.querySelectorAll('option')].map(o=>o.value).join('|'));
-        const oldShown=[...sel.options].some(o=>o.value==='Old Bank'&&/not in Tally/.test(o.textContent));
+        const inp=host.querySelector('input');const shownVal=inp.value;
+        ReactDOM.flushSync(()=>{inp.focus();inp.dispatchEvent(new FocusEvent('focusin',{bubbles:true}));});
+        const order=[...host.querySelectorAll('[role=option]')].map(o=>o.firstChild.textContent);
+        const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+        ReactDOM.flushSync(()=>{set.call(inp,'hdfc');inp.dispatchEvent(new Event('input',{bubbles:true}));});
+        ReactDOM.flushSync(()=>host.querySelector('[role=option]').dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true})));
         ReactDOM.flushSync(()=>root.render(React.createElement(TallyBankLedgerSelect,{value:'',ledgers:[],onChange:()=>{}})));
-        const empty=host.querySelector('select').options[0].textContent;root.unmount();host.remove();
-        eq('Tally: bank ledger is a dropdown of Tally ledgers, bank ledgers first',[sel.tagName,groups,oldShown,empty],['SELECT',['Bank ledgers:Axis OD|HDFC Bank - CA','Other ledgers:Rent'],true,'— Read ledgers from Tally first —']);
+        const empty=host.querySelector('input').placeholder;root.unmount();host.remove();
+        eq('Tally: bank ledger is a searchable list of Tally ledgers, bank ledgers first',[shownVal,order,picked,empty],['Old Bank',['Axis OD','HDFC Bank - CA','Rent'],'HDFC Bank - CA','— Read ledgers from Tally first —']);
       }catch(err){results.push({name:'Tally bank ledger dropdown',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
+        // Reading Tally's ledgers: a company saved as “Name - (from 1-Apr-24)” is retried as “Name”; nothing open lists what is open.
+        const oS=tallySend,oC=tallyConnectorCall;const asked=[];
+        tallySend=async(c,x)=>{asked.push(c.company);return c.company==='Cheris Ent'?'<ENVELOPE><LEDGER NAME="Cash"><PARENT>Cash-in-Hand</PARENT></LEDGER></ENVELOPE>':'<ENVELOPE></ENVELOPE>';};
+        tallyConnectorCall=async()=>'<ENVELOPE><COMPANY NAME="Cheris Ent"/><COMPANY NAME="Other Co"/></ENVELOPE>';
+        let r1,r2;try{r1=await tallyReadLedgersFor({company:'Cheris Ent - (from 1-Apr-24)'});r2=await tallyReadLedgersFor({company:'Missing Co'});}finally{tallySend=oS;tallyConnectorCall=oC;}
+        eq('Tally company: “- (from …)” ending retried without it; a company not open lists the open ones',
+          [r1.company,r1.ledgers.length,r2.ledgers.length,r2.companies,/Open in Tally now: “Cheris Ent”, “Other Co”/.test(tallyNotOpenMsg('Missing Co',r2.companies))],['Cheris Ent',1,0,['Cheris Ent','Other Co'],true]);
+      }catch(err){results.push({name:'Tally company retry',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;

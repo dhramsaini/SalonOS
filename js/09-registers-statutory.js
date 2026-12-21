@@ -5,14 +5,11 @@ function tallyIsBankLedger(l){const p=String((l&&l.parent)||'');return /bank|o\.
 function TallyBankLedgerSelect({value,onChange,ledgers,width}){
   const h=React.createElement;const all=Array.isArray(ledgers)?ledgers:[];const v=value||'';
   const byName=(a,b)=>String(a.name).localeCompare(String(b.name));
-  const bank=all.filter(tallyIsBankLedger).sort(byName),other=all.filter(l=>!tallyIsBankLedger(l)).sort(byName);
-  const known=v&&all.some(l=>String(l.name).toLowerCase()===v.toLowerCase());
-  return h('select',{className:'form-control',style:{width:width||300},value:v,onChange:e=>onChange(e.target.value),
-      title:all.length?'Ledgers read from Tally':'Click ⟳ Read ledgers from Tally to fill this list'},
-    h('option',{value:''},all.length?'— Select bank ledger from Tally —':'— Read ledgers from Tally first —'),
-    v&&!known&&h('option',{value:v},v+' (not in Tally’s list)'),
-    bank.length>0&&h('optgroup',{label:'Bank ledgers'},bank.map(l=>h('option',{key:'b'+l.name,value:l.name},l.name))),
-    other.length>0&&h('optgroup',{label:bank.length?'Other ledgers':'All ledgers'},other.map(l=>h('option',{key:'o'+l.name,value:l.name},l.name+(l.parent?' · '+l.parent:'')))));
+  const list=[...all.filter(tallyIsBankLedger).sort(byName),...all.filter(l=>!tallyIsBankLedger(l)).sort(byName)];
+  if(typeof TallyLedgerCombo!=='function')return h('select',{className:'form-control',style:{width:width||300},value:v,onChange:e=>onChange(e.target.value)},h('option',{value:''},'—'),v&&h('option',{value:v},v),list.filter(l=>l.name!==v).map(l=>h('option',{key:l.name,value:l.name},l.name)));
+  return h('div',{style:{display:'flex',gap:4,alignItems:'center'}},
+    h(TallyLedgerCombo,{ledgers:list,value:v,width:width||300,label:'Bank ledger in Tally',placeholder:'🔍 Search bank ledger ('+list.length+' in Tally)',onPick:l=>onChange(l.name)}),
+    v&&h('button',{type:'button',className:'btn btn-ghost btn-sm',title:'Clear',style:{padding:'2px 7px'},onClick:()=>onChange('')},'✕'));
 }
 
 
@@ -237,8 +234,10 @@ function TallyExportSheet({salon,onNavTab}={}){
   const fetchLedgersFromTally=async(quiet)=>{
     setBusy('fetch');
     try{
-      const ledgers=parseTallyLedgersDetailed(await tallySend(conn,buildTallyLedgerListRequestXml(conn.company)));
-      const cache={ledgers,company:conn.company||'',fetchedAt:new Date().toISOString()};
+      const rr=await tallyReadLedgersFor(conn);const ledgers=rr.ledgers;
+      if(rr.ledgers.length&&rr.company!==(conn.company||''))updateConn({company:rr.company});
+      if(!ledgers.length){if(!quiet)tallyErr(tallyNotOpenMsg(conn.company,rr.companies)+' Choose the company below.');setBusy('');return null;}
+      const cache={ledgers,company:rr.company||'',fetchedAt:new Date().toISOString()};
       saveTallyLedgerCache(salonId,cache);setLedgerCache(cache);
       if(!quiet){if(ledgers.length)success('Read '+ledgers.length+' ledgers from Tally'+(conn.company?' ('+conn.company+')':'')+'.');else tallyErr('Tally answered but sent no ledgers — check the right company is open.');}
       setBusy('');return cache;

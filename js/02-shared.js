@@ -1650,6 +1650,25 @@ function buildTallyCompanyListXml(){
   return '<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>SalonOS Companies</ID></HEADER>'
     +'<BODY><DESC><TDL><TDLMESSAGE><COLLECTION NAME="SalonOS Companies" ISINITIALIZE="Yes"><TYPE>Company</TYPE><FETCH>NAME</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>';
 }
+// Reads Tally's ledgers for cfg.company. Tally lists a company as “Name - (from 1-Apr-24)” but answers
+// only to its own name, so when nothing comes back it tries the name without that ending and any open
+// company with the same base name. → {ledgers, company (the name that answered), companies (open now)}.
+function tallyBaseCompanyName(n){return String(n||'').replace(/\s*-?\s*\(\s*from\s+[^)]*\)\s*$/i,'').trim();}
+async function tallyReadLedgersFor(cfg){
+  const c=cfg||{};const ask=async co=>parseTallyLedgersDetailed(await tallySend({...c,company:co},buildTallyLedgerListRequestXml(co)));
+  let L=await ask(c.company||'');if(L.length)return{ledgers:L,company:c.company||'',companies:[]};
+  let companies=[];try{companies=parseTallyCompanies(await tallyConnectorCall(c,'/tally',buildTallyCompanyListXml()));}catch(e){}
+  if(c.company){
+    const base=tallyBaseCompanyName(c.company).toLowerCase();
+    const tries=[tallyBaseCompanyName(c.company),...companies.filter(x=>tallyBaseCompanyName(x).toLowerCase()===base),...companies.filter(x=>x.toLowerCase()===String(c.company).toLowerCase())];
+    for(const co of Array.from(new Set(tries.filter(Boolean)))){if(co===c.company)continue;try{L=await ask(co);}catch(e){L=[];}if(L.length)return{ledgers:L,company:co,companies};}
+  }
+  return{ledgers:[],company:c.company||'',companies};
+}
+function tallyNotOpenMsg(company,companies){
+  const open=(companies||[]).length?' Open in Tally now: '+companies.map(x=>'“'+x+'”').join(', ')+'.':' No company is open in Tally.';
+  return(company?'Tally answered, but the company “'+company+'” is not open.':'Tally answered, but no company is open.')+open;
+}
 function parseTallyCompanies(xmlText){
   try{const doc=new DOMParser().parseFromString(xmlText,'text/xml');
     return Array.from(new Set(Array.from(doc.getElementsByTagName('COMPANY')).map(el=>(el.getAttribute('NAME')||((el.getElementsByTagName('NAME')[0]||{}).textContent)||'').trim()).filter(Boolean)));

@@ -116,8 +116,9 @@ function TallyBankSendModal({sid,onClose}){
     setConn({state:'checking',msg:'Looking for the SalonOS Tally Connector…'});
     try{const f=await tallyFindConnector(c);if(f.url!==String(c.url||'').replace(/\/+$/,'')){c={...c,url:f.url};saveTallyConnectorCfg(c);}setCfg(c);
       if(!f.status.tallyReachable){setConn({state:'off',msg:'The connector is running, but Tally is not answering — open Tally and your company, then ↻ Read again.'});return;}
-      const L=parseTallyLedgersDetailed(await tallySend(c,buildTallyLedgerListRequestXml(c.company)));
-      if(!L.length){setConn({state:'off',msg:c.company?'Tally answered, but the company “'+c.company+'” is not open.':'Tally answered, but no company is open — open your company in Tally.'});return;}
+      const rr=await tallyReadLedgersFor(c);const L=rr.ledgers;
+      if(!L.length){setConn({state:'off',msg:tallyNotOpenMsg(c.company,rr.companies)+' Choose the company in Tally Integration.'});return;}
+      if(rr.company!==(c.company||'')){c={...c,company:rr.company};saveTallyConnectorCfg(c);setCfg(c);}
       const cache={ledgers:L,company:c.company||'',fetchedAt:new Date().toISOString()};saveTallyLedgerCache(sid,cache);setLedgers(L);setLedgersAt(cache.fetchedAt);
       setConn({state:'ok',msg:'Connected to Tally'+(c.company?' — '+c.company:'')+' · '+L.length+' ledgers read just now'});
     }catch(e){setConn({state:'off',msg:e.notRunning?'The SalonOS Tally Connector is not running on this computer — set it up once in Tally Export → Settings, open Tally, then ↻ Read again.':(e.message||String(e))});}
