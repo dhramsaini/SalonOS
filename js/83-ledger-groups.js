@@ -127,27 +127,46 @@ function accVendorTallySave(sid,id,v){if(!v||v.tallyLedger===undefined||!id)retu
 // groups get the GST applicability block. Sent straight to Tally through the connector.
 const TL_PARTY=/sundry (creditors|debtors)/i;
 const TL_STATES=['Andaman & Nicobar Islands','Andhra Pradesh','Arunachal Pradesh','Assam','Bihar','Chandigarh','Chhattisgarh','Dadra & Nagar Haveli and Daman & Diu','Delhi','Goa','Gujarat','Haryana','Himachal Pradesh','Jammu & Kashmir','Jharkhand','Karnataka','Kerala','Ladakh','Lakshadweep','Madhya Pradesh','Maharashtra','Manipur','Meghalaya','Mizoram','Nagaland','Odisha','Puducherry','Punjab','Rajasthan','Sikkim','Tamil Nadu','Telangana','Tripura','Uttar Pradesh','Uttarakhand','West Bengal'];
-function tlBlank(p){p=p||{};const gst=String(p.gst||'').trim().toUpperCase();const days=String(p.terms||'').match(/\d+/);
-  return{name:p.name||'',alias:'',group:p.group||'Sundry Creditors',billWise:true,creditDays:days?days[0]:'',mailName:p.name||'',address:p.address||'',state:p.state||'',country:'India',pincode:(String(p.address||'').match(/\b\d{6}\b/)||[''])[0],
+// What Tally asks for under each kind of group.
+function tlKind(g){g=String(g||'');if(TL_PARTY.test(g))return'party';if(/duties\s*&?\s*(and\s*)?taxes/i.test(g))return'tax';if(/^bank (accounts|od a\/c)|bank od/i.test(g))return'bank';
+  if(/purchase accounts|sales accounts/i.test(g))return'trade';if(/direct expenses|indirect expenses|direct incomes|indirect incomes|fixed assets/i.test(g))return'expense';return'other';}
+function tlBlank(p){p=p||{};const gst=String(p.gst||'').trim().toUpperCase();const days=String(p.terms||'').match(/\d+/);const g=p.group||'Sundry Creditors';const k=tlKind(g);
+  return{name:p.name||'',alias:'',group:g,billWise:true,creditDays:days?days[0]:'',inventory:k==='trade',
+    mailName:p.name||'',address:p.address||'',state:p.state||'',country:'India',pincode:(String(p.address||'').match(/\b\d{6}\b/)||[''])[0],
     bank:!!(p.accountNo||p.ifsc),accountHolder:p.accountHolder||p.name||'',accountNo:p.accountNo||'',ifsc:String(p.ifsc||'').toUpperCase(),bankName:p.bankName||'',
     pan:String(p.pan||(gst.length===15?gst.slice(2,12):'')).toUpperCase(),regType:gst?'Regular':'Unregistered',gstin:gst,
-    gstApplicable:'Not Applicable',supply:'Services',openBal:'',openDrCr:'Cr'};}
-function tlLedgerXml(f,groupXml){const E=escapeTallyXml;const party=TL_PARTY.test(f.group);const lines=String(f.address||'').split(/\n|,(?=\s*\S)/).map(x=>x.trim()).filter(Boolean).slice(0,5);
-  const ob=Math.round((Number(f.openBal)||0)*100)/100;
+    gstApplicable:k==='trade'?'Applicable':'Not Applicable',gstDetails:false,taxability:'Taxable',igstRate:'',hsn:'',hsnDesc:'',supply:k==='trade'?'Goods':'Services',
+    dutyType:'GST',taxHead:'Integrated Tax',taxPct:'',openBal:'',openDrCr:'Cr'};}
+function tlLedgerXml(f,groupXml){const E=escapeTallyXml;const k=tlKind(f.group);const lines=String(f.address||'').split(/\n|,(?=\s*\S)/).map(x=>x.trim()).filter(Boolean).slice(0,5);
+  const ob=Math.round((Number(f.openBal)||0)*100)/100;const R=n=>Math.round((Number(n)||0)*100)/100;
   let x='<LEDGER NAME="'+E(f.name)+'" ACTION="Create"><NAME.LIST><NAME>'+E(f.name)+'</NAME>'+(f.alias?'<NAME>'+E(f.alias)+'</NAME>':'')+'</NAME.LIST><PARENT>'+E(f.group)+'</PARENT>';
-  if(party){x+='<ISBILLWISEON>'+(f.billWise?'Yes':'No')+'</ISBILLWISEON>'+(f.billWise&&Number(f.creditDays)>0?'<BILLCREDITPERIOD>'+Number(f.creditDays)+' Days</BILLCREDITPERIOD>':'')
-      +'<MAILINGNAME.LIST><MAILINGNAME>'+E(f.mailName||f.name)+'</MAILINGNAME></MAILINGNAME.LIST>'+(lines.length?'<ADDRESS.LIST>'+lines.map(l=>'<ADDRESS>'+E(l)+'</ADDRESS>').join('')+'</ADDRESS.LIST>':'')
-      +(f.state?'<LEDSTATENAME>'+E(f.state)+'</LEDSTATENAME>':'')+'<COUNTRYNAME>'+E(f.country||'India')+'</COUNTRYNAME>'+(f.pincode?'<PINCODE>'+E(f.pincode)+'</PINCODE>':'')
-      +(f.pan?'<INCOMETAXNUMBER>'+E(f.pan)+'</INCOMETAXNUMBER>':'')+'<GSTREGISTRATIONTYPE>'+E(f.regType||'Unregistered')+'</GSTREGISTRATIONTYPE>'+(f.gstin&&f.regType!=='Unregistered'?'<PARTYGSTIN>'+E(f.gstin)+'</PARTYGSTIN>':'')
-      +(f.bank&&f.accountNo?'<PAYMENTDETAILS.LIST><IFSCODE>'+E(f.ifsc)+'</IFSCODE><BANKNAME>'+E(f.bankName)+'</BANKNAME><ACCOUNTNUMBER>'+E(f.accountNo)+'</ACCOUNTNUMBER><PAYMENTFAVOURING>'+E(f.accountHolder||f.name)+'</PAYMENTFAVOURING><DEFAULTTRANSACTIONTYPE>NEFT</DEFAULTTRANSACTIONTYPE></PAYMENTDETAILS.LIST>':'');}
-  else x+='<GSTAPPLICABLE>'+E(f.gstApplicable)+'</GSTAPPLICABLE>'+(f.gstApplicable==='Applicable'?'<GSTTYPEOFSUPPLY>'+E(f.supply)+'</GSTTYPEOFSUPPLY>':'');
+  if(k==='party')x+='<ISBILLWISEON>'+(f.billWise?'Yes':'No')+'</ISBILLWISEON>'+(f.billWise&&Number(f.creditDays)>0?'<BILLCREDITPERIOD>'+Number(f.creditDays)+' Days</BILLCREDITPERIOD>':'');
+  if(k==='trade')x+='<AFFECTSSTOCK>'+(f.inventory?'Yes':'No')+'</AFFECTSSTOCK>';
+  if(k==='tax'){x+='<TAXTYPE>'+E(f.dutyType==='GST'?'GST':'Others')+'</TAXTYPE>'+(f.dutyType==='GST'?'<GSTDUTYHEAD>'+E(f.taxHead)+'</GSTDUTYHEAD>':'')+(Number(f.taxPct)>0?'<RATEOFTAXCALCULATION>'+R(f.taxPct)+'</RATEOFTAXCALCULATION>':'');}
+  if(k==='trade'||k==='expense'||k==='other'){x+='<GSTAPPLICABLE>'+E(f.gstApplicable)+'</GSTAPPLICABLE>';
+    if(f.gstApplicable==='Applicable'){x+='<GSTTYPEOFSUPPLY>'+E(f.supply)+'</GSTTYPEOFSUPPLY>';
+      if(f.gstDetails){const r=R(f.igstRate),half=Math.round(r/2*1000)/1000;
+        x+='<GSTDETAILS.LIST><APPLICABLEFROM>20170701</APPLICABLEFROM>'+(f.hsn?'<HSNCODE>'+E(f.hsn)+'</HSNCODE>':'')+(f.hsnDesc?'<HSN>'+E(f.hsnDesc)+'</HSN>':'')+'<TAXABILITY>'+E(f.taxability)+'</TAXABILITY>'
+          +(f.taxability==='Taxable'&&r?'<STATEWISEDETAILS.LIST><STATENAME>Any</STATENAME>'
+            +'<RATEDETAILS.LIST><GSTRATEDUTYHEAD>Integrated Tax</GSTRATEDUTYHEAD><GSTRATEVALUATIONTYPE>Based on Value</GSTRATEVALUATIONTYPE><GSTRATE>'+r+'</GSTRATE></RATEDETAILS.LIST>'
+            +'<RATEDETAILS.LIST><GSTRATEDUTYHEAD>Central Tax</GSTRATEDUTYHEAD><GSTRATEVALUATIONTYPE>Based on Value</GSTRATEVALUATIONTYPE><GSTRATE>'+half+'</GSTRATE></RATEDETAILS.LIST>'
+            +'<RATEDETAILS.LIST><GSTRATEDUTYHEAD>State Tax</GSTRATEDUTYHEAD><GSTRATEVALUATIONTYPE>Based on Value</GSTRATEVALUATIONTYPE><GSTRATE>'+half+'</GSTRATE></RATEDETAILS.LIST>'
+            +'</STATEWISEDETAILS.LIST>':'')+'</GSTDETAILS.LIST>';}}}
+  // Right side, as in Tally Prime: mailing, banking and tax registration details for any ledger.
+  if(f.mailName||lines.length||f.state)x+='<MAILINGNAME.LIST><MAILINGNAME>'+E(f.mailName||f.name)+'</MAILINGNAME></MAILINGNAME.LIST>'+(lines.length?'<ADDRESS.LIST>'+lines.map(l=>'<ADDRESS>'+E(l)+'</ADDRESS>').join('')+'</ADDRESS.LIST>':'')
+    +(f.state?'<LEDSTATENAME>'+E(f.state)+'</LEDSTATENAME>':'')+'<COUNTRYNAME>'+E(f.country||'India')+'</COUNTRYNAME>'+(f.pincode?'<PINCODE>'+E(f.pincode)+'</PINCODE>':'');
+  if(f.pan)x+='<INCOMETAXNUMBER>'+E(f.pan)+'</INCOMETAXNUMBER>';
+  if(k==='party')x+='<GSTREGISTRATIONTYPE>'+E(f.regType||'Unregistered')+'</GSTREGISTRATIONTYPE>'+(f.gstin&&f.regType!=='Unregistered'&&f.regType!=='Consumer'?'<PARTYGSTIN>'+E(f.gstin)+'</PARTYGSTIN>':'');
+  if(k==='bank'&&f.accountNo)x+='<BANKDETAILS>'+E(f.accountNo)+'</BANKDETAILS><IFSCODE>'+E(f.ifsc)+'</IFSCODE><BANKINGCONFIGBANK>'+E(f.bankName)+'</BANKINGCONFIGBANK>';
+  else if(f.bank&&f.accountNo)x+='<PAYMENTDETAILS.LIST><IFSCODE>'+E(f.ifsc)+'</IFSCODE><BANKNAME>'+E(f.bankName)+'</BANKNAME><ACCOUNTNUMBER>'+E(f.accountNo)+'</ACCOUNTNUMBER><PAYMENTFAVOURING>'+E(f.accountHolder||f.name)+'</PAYMENTFAVOURING><DEFAULTTRANSACTIONTYPE>NEFT</DEFAULTTRANSACTIONTYPE></PAYMENTDETAILS.LIST>';
   // Tally: a Dr opening balance is negative, Cr positive.
   if(ob)x+='<OPENINGBALANCE>'+(f.openDrCr==='Dr'?-ob:ob)+'</OPENINGBALANCE>';
   x+='</LEDGER>';
   return tallyEnvelope('All Masters','<TALLYMESSAGE xmlns:UDF="TallyUDF">'+(groupXml||[]).join('')+x+'</TALLYMESSAGE>');}
 function TallyLedgerCreateWindow({sid,prefill,onCreated,onClose}){
   const h=React.createElement;const [f,setF]=useState(()=>tlBlank(prefill));const [busy,setBusy]=useState(false);const [err,setErr]=useState('');
-  const set=(k,v)=>setF(o=>({...o,[k]:v}));const party=TL_PARTY.test(f.group);
+  const set=(k,v)=>setF(o=>({...o,[k]:v}));const kind=tlKind(f.group);const party=kind==='party';
+  const setGroup=g=>setF(o=>{const k=tlKind(g);return{...o,group:g,inventory:k==='trade'?o.inventory||true:false,gstApplicable:k==='trade'?'Applicable':o.gstApplicable,supply:k==='trade'?'Goods':o.supply};});
   const ledgers=typeof blTallyLedgers==='function'?blTallyLedgers(sid):[];const soft=accSoftOf(sid);
   const tallyGroups=[...new Set(ledgers.map(l=>l.parent).filter(Boolean))].sort();const secs=accGroupSections(sid);const mine=accCustomGroups(sid).filter(g=>!g.soft||g.soft===soft);
   const all=[...tallyGroups,...[].concat(...secs.map(x=>x[1])),...mine.map(g=>g.name)];
@@ -155,6 +174,7 @@ function TallyLedgerCreateWindow({sid,prefill,onCreated,onClose}){
     if(!name){setErr('Enter the ledger name.');return;}if(!f.group){setErr('Choose the group it is Under.');return;}
     if(ledgers.some(l=>String(l.name).trim().toLowerCase()===name.toLowerCase())){setErr('“'+name+'” already exists in Tally — close this and pick it from the list.');return;}
     if(party&&f.regType!=='Unregistered'&&f.regType!=='Consumer'&&!/^\d{2}[A-Z]{5}\d{4}[A-Z][0-9A-Z]Z[0-9A-Z]$/.test(f.gstin)){setErr('GSTIN/UIN does not look right (15 characters, e.g. 29ABCDE1234F1Z5) — or set Registration type to Unregistered.');return;}
+    if(f.pan&&!/^[A-Z]{5}\d{4}[A-Z]$/.test(f.pan)){setErr('PAN/IT no. does not look right (e.g. ABCDE1234F).');return;}
     let c=loadTallyConnectorCfg();if(c.disconnected){setErr('Tally is not connected on this computer — Tally Export → Settings → Connect.');return;}
     setBusy(true);
     try{const fc=await tallyFindConnector(c);if(fc.url!==String(c.url||'').replace(/\/+$/,'')){c={...c,url:fc.url};saveTallyConnectorCfg(c);}
@@ -166,49 +186,58 @@ function TallyLedgerCreateWindow({sid,prefill,onCreated,onClose}){
       if(typeof blReadTallyLedgers==='function')await blReadTallyLedgers(sid);
       setBusy(false);onCreated&&onCreated(name,f.group);onClose&&onClose();}
     catch(e){setBusy(false);setErr('Could not create it in Tally: '+(e.message||e));}};
-  const row=(label,ctl)=>h('div',{style:{display:'grid',gridTemplateColumns:'150px 1fr',alignItems:'center',gap:8,marginBottom:6}},h('span',{style:{fontSize:12.5,color:'var(--text2)'}},label),ctl);
-  const inp=(k,extra)=>h('input',{className:'form-control',value:f[k]||'',onChange:e=>set(k,e.target.value),style:{padding:'4px 8px',fontSize:13},...(extra||{})});
-  const yn=k=>h('select',{className:'form-control',value:f[k]?'Yes':'No',onChange:e=>set(k,e.target.value==='Yes'),style:{padding:'4px 8px',fontSize:13,width:90}},h('option',null,'Yes'),h('option',null,'No'));
-  const sel=(k,opts,w)=>h('select',{className:'form-control',value:f[k]||'',onChange:e=>set(k,e.target.value),style:{padding:'4px 8px',fontSize:13,...(w?{width:w}:{})}},opts.map(o=>h('option',{key:o,value:o},o||'—')));
+  const S={padding:'4px 8px',fontSize:13};
+  const row=(label,ctl,key)=>h('div',{key,style:{display:'grid',gridTemplateColumns:'170px 1fr',alignItems:'center',gap:8,marginBottom:6}},h('span',{style:{fontSize:12.5,color:'var(--text2)'}},label),ctl);
+  const inp=(k,extra)=>h('input',{className:'form-control',value:f[k]||'',onChange:e=>set(k,e.target.value),style:S,...(extra||{})});
+  const up=(k,w)=>inp(k,{onChange:e=>set(k,e.target.value.toUpperCase().trim()),style:{...S,...(w?{width:w}:{})}});
+  const yn=k=>h('select',{className:'form-control',value:f[k]?'Yes':'No',onChange:e=>set(k,e.target.value==='Yes'),style:{...S,width:90}},h('option',null,'Yes'),h('option',null,'No'));
+  const sel=(k,opts,w)=>h('select',{className:'form-control',value:f[k]||'',onChange:e=>set(k,e.target.value),style:{...S,...(w?{width:w}:{})}},opts.map(o=>h('option',{key:o,value:o},o||'—')));
   const head=t=>h('div',{style:{fontSize:11.5,fontWeight:700,letterSpacing:'.04em',textTransform:'uppercase',color:'var(--accent)',borderBottom:'1px solid var(--border)',padding:'8px 0 4px',margin:'4px 0 8px'}},t);
+  const gstBlock=()=>h(React.Fragment,null,
+    head('Statutory details'),
+    row('Is GST applicable',sel('gstApplicable',['Applicable','Not Applicable'],160)),
+    f.gstApplicable==='Applicable'?h(React.Fragment,null,
+      row('Set/Alter GST details',yn('gstDetails')),
+      f.gstDetails?h('div',{style:{border:'1px dashed var(--border2)',borderRadius:8,padding:'8px 10px',margin:'2px 0 8px'}},
+        row('HSN/SAC',inp('hsn',{style:{...S,width:140}})),
+        row('Description',inp('hsnDesc')),
+        row('Taxability',sel('taxability',['Taxable','Exempt','Nil Rated'],160)),
+        f.taxability==='Taxable'?row('IGST rate',h('div',{style:{display:'flex',gap:6,alignItems:'center'}},
+          h('select',{className:'form-control',value:f.igstRate,onChange:e=>set('igstRate',e.target.value),style:{...S,width:90}},['','0','0.25','3','5','12','18','28'].map(r=>h('option',{key:r,value:r},r===''?'—':r+'%'))),
+          f.igstRate?h('span',{style:{fontSize:11.5,color:'var(--text3)'}},'CGST '+(Number(f.igstRate)/2)+'% + SGST/UTGST '+(Number(f.igstRate)/2)+'%'):null)):null):null,
+      row('Type of supply',sel('supply',['Goods','Services','Capital Goods'],160))):null);
+  const left=[
+    row('Under',h('select',{className:'form-control',value:f.group,onChange:e=>setGroup(e.target.value),style:S},
+      tallyGroups.length?h('optgroup',{label:'Groups in your Tally'},tallyGroups.map(g=>h('option',{key:g,value:g},g))):null,
+      secs.map(([hd,gs])=>h('optgroup',{key:hd,label:hd},gs.filter(g=>!tallyGroups.includes(g)).map(g=>h('option',{key:g,value:g},g)))),
+      mine.length?h('optgroup',{label:'Your own groups'},mine.filter(g=>!tallyGroups.includes(g.name)).map(g=>h('option',{key:g.name,value:g.name},g.name))):null,
+      f.group&&!all.includes(f.group)?h('option',{value:f.group},f.group):null),'under'),
+    party?h(React.Fragment,{key:'p'},row('Maintain balances bill-by-bill',yn('billWise')),
+      f.billWise?row('Default credit period',h('div',{style:{display:'flex',gap:6,alignItems:'center'}},inp('creditDays',{type:'number',style:{...S,width:90}}),h('span',{style:{fontSize:12}},'Days'))):null):null,
+    kind==='trade'?h(React.Fragment,{key:'t'},row('Inventory values are affected',yn('inventory')),gstBlock()):null,
+    kind==='expense'||kind==='other'?h(React.Fragment,{key:'e'},gstBlock()):null,
+    kind==='tax'?h(React.Fragment,{key:'x'},head('Statutory details'),row('Type of duty/tax',sel('dutyType',['GST','Others'],160)),
+      f.dutyType==='GST'?row('Tax type',sel('taxHead',['Integrated Tax','Central Tax','State Tax','Cess'],180)):null,
+      row('Percentage of calculation',h('div',{style:{display:'flex',gap:6,alignItems:'center'}},inp('taxPct',{type:'number',style:{...S,width:90}}),h('span',{style:{fontSize:12}},'%')))):null,
+    kind==='bank'?h(React.Fragment,{key:'b'},head('Bank account details'),row('A/c holder’s name',inp('accountHolder')),row('A/c no.',inp('accountNo')),row('IFS code',up('ifsc',160)),row('Bank name',inp('bankName'))):null];
+  const right=[head('Mailing details'),row('Name',inp('mailName'),'mn'),
+    row('Address',h('textarea',{className:'form-control',rows:3,value:f.address,onChange:e=>set('address',e.target.value),style:S}),'ad'),
+    row('State',sel('state',['',...TL_STATES]),'st'),row('Country',inp('country'),'co'),row('Pincode',inp('pincode',{style:{...S,width:120}}),'pc'),
+    kind!=='bank'?h(React.Fragment,{key:'bk'},head('Banking details'),row('Provide bank details',yn('bank')),
+      f.bank?h(React.Fragment,null,row('A/c holder’s name',inp('accountHolder')),row('A/c no.',inp('accountNo')),row('IFS code',up('ifsc',160)),row('Bank name',inp('bankName'))):null):null,
+    head('Tax registration details'),row('PAN/IT no.',up('pan',160),'pan'),
+    party?h(React.Fragment,{key:'g'},row('Registration type',sel('regType',['Regular','Composition','Consumer','Unregistered'],160)),
+      f.regType!=='Unregistered'&&f.regType!=='Consumer'?row('GSTIN/UIN',up('gstin')):null):null];
   return h('div',{className:'modal-overlay',style:{zIndex:4500}},
-    h('div',{className:'modal','data-tally-ledger-create':'1',style:{maxWidth:900,width:'96vw',maxHeight:'92vh',overflowY:'auto'}},
+    h('div',{className:'modal','data-tally-ledger-create':'1',style:{maxWidth:960,width:'96vw',maxHeight:'94vh',overflowY:'auto'}},
       h('div',{className:'modal-header'},h('div',{className:'modal-title'},'Ledger Creation',h('span',{style:{fontSize:12,fontWeight:400,color:'var(--text3)',marginLeft:10}},'as in Tally Prime')),h('button',{className:'btn btn-ghost btn-sm',disabled:busy,onClick:onClose},'✕')),
       row('Name',inp('name',{autoFocus:true,'data-tl':'name'})),
       row('(alias)',inp('alias')),
-      h('div',{style:{display:'grid',gridTemplateColumns:'minmax(0,1fr) minmax(0,1fr)',gap:22,marginTop:6}},
-        h('div',null,
-          row('Under',h('select',{className:'form-control',value:f.group,onChange:e=>set('group',e.target.value),style:{padding:'4px 8px',fontSize:13}},
-            tallyGroups.length?h('optgroup',{label:'Groups in your Tally'},tallyGroups.map(g=>h('option',{key:g,value:g},g))):null,
-            secs.map(([hd,gs])=>h('optgroup',{key:hd,label:hd},gs.filter(g=>!tallyGroups.includes(g)).map(g=>h('option',{key:g,value:g},g)))),
-            mine.length?h('optgroup',{label:'Your own groups'},mine.filter(g=>!tallyGroups.includes(g.name)).map(g=>h('option',{key:g.name,value:g.name},g.name))):null,
-            f.group&&!all.includes(f.group)?h('option',{value:f.group},f.group):null)),
-          party?h(React.Fragment,null,
-            row('Maintain balances bill-by-bill',yn('billWise')),
-            f.billWise?row('Default credit period',h('div',{style:{display:'flex',gap:6,alignItems:'center'}},inp('creditDays',{type:'number',style:{padding:'4px 8px',fontSize:13,width:90}}),h('span',{style:{fontSize:12}},'Days'))):null,
-            head('Banking details'),
-            row('Provide bank details',yn('bank')),
-            f.bank?h(React.Fragment,null,row('A/c holder’s name',inp('accountHolder')),row('A/c no.',inp('accountNo')),row('IFS code',inp('ifsc',{onChange:e=>set('ifsc',e.target.value.toUpperCase())})),row('Bank name',inp('bankName'))):null)
-          :h(React.Fragment,null,
-            head('Statutory details'),
-            row('GST applicability',sel('gstApplicable',['Applicable','Not Applicable'])),
-            f.gstApplicable==='Applicable'?row('Type of supply',sel('supply',['Goods','Services'])):null)),
-        h('div',null,
-          party?h(React.Fragment,null,
-            head('Mailing details'),
-            row('Name',inp('mailName')),
-            row('Address',h('textarea',{className:'form-control',rows:3,value:f.address,onChange:e=>set('address',e.target.value),style:{padding:'4px 8px',fontSize:13}})),
-            row('State',sel('state',['',...TL_STATES])),
-            row('Country',inp('country')),
-            row('Pincode',inp('pincode',{style:{padding:'4px 8px',fontSize:13,width:120}})),
-            head('Tax registration details'),
-            row('PAN/IT no.',inp('pan',{onChange:e=>set('pan',e.target.value.toUpperCase())})),
-            row('Registration type',sel('regType',['Regular','Composition','Consumer','Unregistered'])),
-            f.regType!=='Unregistered'&&f.regType!=='Consumer'?row('GSTIN/UIN',inp('gstin',{onChange:e=>set('gstin',e.target.value.toUpperCase().trim())})):null)
-          :h('div',{style:{fontSize:12,color:'var(--text3)',marginTop:34}},'No mailing or tax details for a ledger under '+(f.group||'this group')+' — Tally asks for them only on party ledgers (Sundry Creditors / Debtors).'))),
+      h('div',{style:{display:'grid',gridTemplateColumns:'minmax(0,1fr) minmax(0,1fr)',gap:24,marginTop:6}},
+        h('div',{'data-tl-left':'1'},left),h('div',{'data-tl-right':'1',style:{borderLeft:'1px solid var(--border)',paddingLeft:18}},right)),
       h('div',{style:{display:'flex',gap:10,alignItems:'center',justifyContent:'flex-end',borderTop:'1px solid var(--border)',marginTop:10,paddingTop:10}},
         h('span',{style:{fontSize:12.5,color:'var(--text2)'}},'Opening Balance'),
-        h('input',{type:'number',className:'form-control',value:f.openBal,onChange:e=>set('openBal',e.target.value),placeholder:'0.00',style:{width:130,padding:'4px 8px',fontSize:13,textAlign:'right'}}),
+        h('input',{type:'number',className:'form-control',value:f.openBal,onChange:e=>set('openBal',e.target.value),placeholder:'0.00',style:{...S,width:130,textAlign:'right'}}),
         sel('openDrCr',['Cr','Dr'],70)),
       err?h('div',{style:{color:'var(--red)',fontSize:12.5,marginTop:8}},err):null,
       h('div',{style:{display:'flex',gap:8,justifyContent:'flex-end',marginTop:12}},

@@ -1209,6 +1209,16 @@
           ['AACFZ3389D','Regular','30','560001','HDFC0001',true,true,true,true,true,true,true,false,true,true]);
       }catch(err){results.push({name:'Ledger Creation window',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Ledger Creation window for a purchase / expense / tax ledger: inventory, GST rate details, HSN, duty head; mailing + PAN for any ledger.
+        const has=(s,k)=>s.indexOf(k)>=0;
+        const p=tlLedgerXml({...tlBlank({name:'Purchase of Cosmetic',group:'Purchase Accounts'}),gstDetails:true,hsn:'3304',igstRate:'18',pan:'ABCDE1234F',state:'Karnataka'});
+        const d=tlLedgerXml({...tlBlank({name:'CGST Input',group:'Duties & Taxes'}),taxHead:'Central Tax',taxPct:'9'});
+        eq('Ledger Creation window: purchase and tax ledgers',[tlKind('Purchase Accounts'),tlKind('Indirect Expenses'),tlKind('Duties & Taxes'),tlKind('Bank Accounts'),tlKind('Sundry Debtors'),
+          has(p,'<AFFECTSSTOCK>Yes'),has(p,'<GSTAPPLICABLE>Applicable'),has(p,'<HSNCODE>3304'),has(p,'<GSTRATE>18'),has(p,'<GSTRATE>9'),has(p,'<GSTTYPEOFSUPPLY>Goods'),has(p,'<INCOMETAXNUMBER>ABCDE1234F'),has(p,'<LEDSTATENAME>Karnataka'),has(p,'<PARTYGSTIN>'),
+          has(d,'<TAXTYPE>GST'),has(d,'<GSTDUTYHEAD>Central Tax'),has(d,'<RATEOFTAXCALCULATION>9')],
+          ['trade','expense','tax','bank','party',true,true,true,true,true,true,true,true,false,true,true,true]);
+      }catch(err){results.push({name:'Ledger Creation full',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);
