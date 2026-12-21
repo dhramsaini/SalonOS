@@ -1063,6 +1063,16 @@
         eq('Pop-ups: outside click does not close; Save inside works; quick search still closes',[closed,saved,qs],[0,1,1]);
       }catch(err){results.push({name:'Pop-up outside click',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Your ledgers for Tally: link one of yours to an existing Tally ledger; it takes Tally's name and group and its bank lines follow.
+        const sid=947;saveTallyLedgerMap({ownLedgers:[{name:'Income Tax Refund',group:'Indirect Income'}]},sid);
+        saveBankStatementRows([{id:1,nature:'Other',tallyLedger:'Income Tax Refund'},{id:2,nature:'Other',tallyLedger:'Rent'}],sid);
+        const opts=blGroupOptions('Indirect Income')[0];
+        blLinkToTally(sid,'Income Tax Refund',{name:'IT Refund Receivable',parent:'Current Assets'});
+        eq('Tally ledgers: own ledger linked to an existing Tally ledger (name, group, bank lines); odd group kept in the list',
+          [opts,blOwn(sid).map(l=>l.name+'|'+l.group),(loadBankStatementRows(sid)||[]).map(r=>r.tallyLedger)],
+          ['Indirect Income',['IT Refund Receivable|Current Assets'],['IT Refund Receivable','Rent']]);
+      }catch(err){results.push({name:'Tally own ledger link',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Recording an advance needs a generated month-wise Deduction Plan that adds up to the Amount.
         const p=(a,m,s)=>advancePlanProblem(a,m,s)===''?'ok':'blocked';
         eq('Advance: Deduction Plan must be generated (no monthly deduction / no plan / plan ≠ amount are blocked)',

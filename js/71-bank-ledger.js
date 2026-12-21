@@ -60,6 +60,29 @@ function blOwnAdd(sid,name,group){
 }
 function blOwnRemove(sid,name){const m=loadTallyLedgerMap(sid)||{};saveTallyLedgerMap({...m,ownLedgers:(m.ownLedgers||[]).filter(l=>String(l.name).toLowerCase()!==String(name).toLowerCase())},sid);}
 function blUsedBy(sid,name){const n=String(name||'').toLowerCase();return(loadBankStatementRows(sid)||[]).filter(r=>r&&String(r.tallyLedger||'').toLowerCase()===n).length;}
+// Tally's own ledgers (read in Tally Integration → Ledgers), for picking an existing one instead of
+// creating a new one. blLinkToTally renames a ledger of yours to the chosen Tally ledger (taking its
+// group) and moves the bank lines that used the old name to it.
+function blTallyLedgers(sid){try{const c=typeof loadTallyLedgerCache==='function'?loadTallyLedgerCache(sid):null;return((c&&c.ledgers)||[]).filter(l=>l&&l.name).slice().sort((a,b)=>String(a.name).localeCompare(String(b.name)));}catch(e){return[];}}
+function blGroupOptions(cur){return cur&&!BL_GROUPS.some(g=>g.toLowerCase()===String(cur).toLowerCase())?[cur,...BL_GROUPS]:BL_GROUPS;}
+function blLinkToTally(sid,oldName,tl){
+  if(!tl||!tl.name)return false;const m=loadTallyLedgerMap(sid)||{};const list=Array.isArray(m.ownLedgers)?m.ownLedgers.slice():[];
+  const lo=String(oldName).trim().toLowerCase(),ln=String(tl.name).trim().toLowerCase();
+  const i=list.findIndex(l=>l&&String(l.name).trim().toLowerCase()===lo);if(i<0)return false;
+  const grp=tl.parent||list[i].group;const j=list.findIndex((l,k)=>k!==i&&l&&String(l.name).trim().toLowerCase()===ln);
+  if(j>=0){list[j]={...list[j],group:grp};list.splice(i,1);}else list[i]={...list[i],name:tl.name,group:grp};
+  saveTallyLedgerMap({...m,ownLedgers:list},sid);
+  if(lo!==ln){const rows=loadBankStatementRows(sid)||[];let n=0;const next=rows.map(r=>r&&String(r.tallyLedger||'').trim().toLowerCase()===lo?(n++,{...r,tallyLedger:tl.name}):r);if(n)saveBankStatementRows(next,sid);}
+  return true;
+}
+function BlTallyPick({sid,value,onPick,width,label}){
+  const h=React.createElement;const tl=blTallyLedgers(sid);
+  return h('select',{className:'form-control',style:{width:width||'auto',maxWidth:260,fontSize:11.5,padding:'2px 6px'},'aria-label':label||'Tally ledger',value:'',
+      title:tl.length?'Pick the existing ledger in Tally':'Read ledgers from Tally first (Tally Integration → Ledgers → ⟳ Read ledgers from Tally)',
+      onChange:e=>{const l=tl.find(x=>x.name===e.target.value);if(l)onPick(l);}},
+    h('option',{value:''},tl.length?(value?'Tally ledger: link to existing…':'— Pick from Tally ledgers —'):'— Read ledgers from Tally first —'),
+    tl.map(l=>h('option',{key:l.name,value:l.name},l.name+(l.parent?' · '+l.parent:''))));
+}
 // "+ New ledger": name and group; returns the name through onDone.
 function BlNewLedger({sid,nature,defName,onDone,onClose}){
   const h=React.createElement;const [name,setName]=useState(defName||'');const [group,setGroup]=useState(BL_GROUP[nature]||(nature==='Other'?'Indirect Expenses':'Unsecured Loans'));
@@ -67,8 +90,10 @@ function BlNewLedger({sid,nature,defName,onDone,onClose}){
   return h('div',{className:'modal-overlay',style:{zIndex:4000},onClick:e=>{e.stopPropagation();onClose&&onClose();}},
     h('div',{className:'modal',style:{maxWidth:420},onClick:e=>e.stopPropagation()},
       h('div',{className:'modal-title'},'📒 New ledger for Tally'),
+      h('div',{className:'form-group'},h('label',null,'Existing ledger in Tally'),h(BlTallyPick,{sid,width:'100%',label:'Existing ledger in Tally',onPick:l=>{setName(l.name);if(l.parent)setGroup(l.parent);}}),
+        h('div',{style:{fontSize:11,color:'var(--text3)',marginTop:3}},'Pick one to use it as it is in Tally, or type a new name below.')),
       h('div',{className:'form-group'},h('label',{htmlFor:'bl-nm'},'Ledger name'),h('input',{id:'bl-nm',className:'form-control',autoFocus:true,value:name,placeholder:'e.g. Nisha Yadav',onChange:e=>setName(e.target.value),onKeyDown:e=>{if(e.key==='Enter')save();}})),
-      h('div',{className:'form-group'},h('label',{htmlFor:'bl-gr'},'Under (Tally group)'),h('select',{id:'bl-gr',className:'form-control',value:group,onChange:e=>setGroup(e.target.value)},BL_GROUPS.map(g=>h('option',{key:g,value:g},g)))),
+      h('div',{className:'form-group'},h('label',{htmlFor:'bl-gr'},'Under (Tally group)'),h('select',{id:'bl-gr',className:'form-control',value:group,onChange:e=>setGroup(e.target.value)},blGroupOptions(group).map(g=>h('option',{key:g,value:g},g)))),
       h('div',{style:{fontSize:11.5,color:'var(--text3)',marginBottom:12}},'Created in Tally under this group the next time ledgers are created or vouchers are sent (Tally Export).'),
       h('div',{style:{display:'flex',gap:8,justifyContent:'flex-end'}},h('button',{className:'btn btn-ghost btn-sm',onClick:()=>onClose&&onClose()},'Cancel'),h('button',{className:'btn btn-primary btn-sm',onClick:save},'Create ledger'))));
 }
@@ -88,14 +113,15 @@ function BlLedgerManager({sid,inTally,onChanged}){
   return h('div',{className:'card',style:{marginBottom:14}},
     h('div',{style:{display:'flex',alignItems:'center',gap:8,marginBottom:8}},h('b',{style:{fontSize:13}},'📒 Your ledgers for Tally'),
       h('button',{className:'btn btn-primary btn-sm',style:{marginLeft:'auto'},onClick:()=>setAdding(true)},'+ New ledger')),
-    h('div',{style:{fontSize:11.5,color:'var(--text3)',marginBottom:8}},'Lenders, partners, owners, assets — or any ledger under any group. Choose them on bank lines mapped as a loan, capital, drawings, fixed asset or Other. Missing ones are created in Tally with the other ledgers.'),
+    h('div',{style:{fontSize:11.5,color:'var(--text3)',marginBottom:8}},'Lenders, partners, owners, assets — or any ledger under any group. Choose them on bank lines mapped as a loan, capital, drawings, fixed asset or Other. Pick a ledger from Tally’s list to use the one already there; missing ones are created in Tally with the other ledgers.'),
     !list.length&&h('div',{style:{fontSize:12,color:'var(--text3)'}},'None yet.'),
     Object.keys(by).sort().map(g=>h('div',{key:g,style:{marginBottom:8}},h('div',{style:{fontSize:11,fontWeight:700,color:'var(--text2)',textTransform:'uppercase',letterSpacing:'0.05em',marginBottom:4}},g),
       by[g].map(l=>{const it=inTally?inTally(l.name):null;const used=blUsedBy(sid,l.name);return h('div',{key:l.name,style:{display:'flex',alignItems:'center',gap:10,padding:'4px 0',fontSize:12.5,flexWrap:'wrap'}},
         h('span',{style:{minWidth:200}},l.name),
         it!==null&&h('span',{style:{fontSize:11,color:it?'var(--green)':'var(--orange)'}},it?'✓ in Tally':'will be created'),
         h('span',{style:{fontSize:11,color:'var(--text3)'}},used?used+' bank line(s)':''),
-        h('select',{className:'form-control',style:{width:'auto',fontSize:11.5,padding:'2px 6px',marginLeft:'auto'},'aria-label':'Group of '+l.name,value:l.group,onChange:e=>{blOwnAdd(sid,l.name,e.target.value);ch();}},BL_GROUPS.map(x=>h('option',{key:x,value:x},x))),
+        h('select',{className:'form-control',style:{width:'auto',fontSize:11.5,padding:'2px 6px',marginLeft:'auto'},'aria-label':'Group of '+l.name,value:l.group,onChange:e=>{blOwnAdd(sid,l.name,e.target.value);ch();}},blGroupOptions(l.group).map(x=>h('option',{key:x,value:x},x))),
+        h(BlTallyPick,{sid,value:it?l.name:'',label:'Tally ledger for '+l.name,onPick:tl=>{if(String(tl.name).toLowerCase()===String(l.name).toLowerCase()&&tl.parent===l.group)return;if(!window.confirm('Use Tally’s ledger “'+tl.name+'”'+(tl.parent?' ('+tl.parent+')':'')+' in place of “'+l.name+'”?'+(used?'\n'+used+' bank line(s) move to it.':'')+'\nNo new ledger is created in Tally for it.'))return;blLinkToTally(sid,l.name,tl);ch();}}),
         h('button',{className:'btn btn-ghost btn-sm',style:{color:'var(--red)'},onClick:()=>{if(used){window.alert(l.name+' is used on '+used+' bank line(s) — change those lines first.');return;}if(window.confirm('Remove '+l.name+' from this list?')){blOwnRemove(sid,l.name);ch();}}},'Remove'));}))),
     adding&&h(BlNewLedger,{sid,nature:'Unsecured Loan',onDone:ch,onClose:()=>setAdding(false)}));
 }
