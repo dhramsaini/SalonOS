@@ -1144,6 +1144,11 @@
         eq('Bank mapping window column search',[m({}),m({narr:'pratiksha'}),m({amt:'8,277'}),m({date:'cr'}),m({map:'pf payment'}),m({sugg:'salary'},{label:'Salary · Pratiksha',conf:'high',why:''}),m({date:'02/11',map:'no nature'})],[2,1,1,1,1,1,0]);
       }catch(err){results.push({name:'Bank mapping column search',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Controls: “Ask for the invoice when a bank line is mapped to a vendor” exists, is on by default and is listed under Bank mapping.
+        const d=CONTROL_DEFS.find(c=>c.id==='askInvoiceOnVendor');
+        eq('Controls: ask for the invoice on vendor mapping (on by default)',[!!d,d&&d.group,d&&d.def,controlOn('askInvoiceOnVendor',951)],[true,'Bank mapping',true,true]);
+      }catch(err){results.push({name:'Ask invoice control',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);
