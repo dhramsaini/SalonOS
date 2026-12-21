@@ -1274,6 +1274,21 @@
         eq('More bank templates',[P.cols.map(c=>c.field).join(','),MB_PAY_FORMATS.includes('Yes Bank'),bankPresetLayout('No Such Bank')],['name,account,ifsc,amount,paymentType,debit,dateDmy,remarks',true,null]);
       }catch(err){results.push({name:'More bank templates',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Financial statements from ledgers: balanced books, Schedule III and Tally-style.
+        SALONS.push({id:950,name:'Books — T',status:'Active',gst:'29ABCDE1234F1Z5'});
+        saveTallyLedgerMap({bankLedger:'HDFC Bank',cashLedger:'Cash',vendors:{},categories:{}},950);
+        saveTallyLedgerCache(950,{ledgers:[{name:'HDFC Bank',parent:'Bank Accounts'},{name:'Cash',parent:'Cash-in-Hand'},{name:'Rent',parent:'Rent & Utilities'},{name:'Capital A/c',parent:'Capital Account'}],company:'T'});
+        lbSaveOpenings(950,{asOf:'2026-10-01',rows:[{ledger:'Capital A/c',group:'Capital Account',amt:-100000},{ledger:'HDFC Bank',group:'Bank Accounts',amt:80000},{ledger:'Cash',group:'Cash-in-Hand',amt:20000}]});
+        safeLocalSet(outletKey('salonos_cradlee_collection_rows',950),JSON.stringify([{invoiceDate:'05/10/2026',cash:1050,card:2100,upi:0}]));
+        saveVendors([{id:'V1',name:'Landlord'}],950);
+        saveVendorInvoices([{id:'I1',vendorId:'V1',invoiceNo:'R-10',invoiceDate:'06/10/2026',category:'Rent',amount:10000,taxable:10000,docNature:'Tax Invoice',payments:[]}],950);
+        saveBankStatementRows([{id:1,transactionDate:'07/10/2026',description:'RENT OCT',debit:10000,credit:0,linkedInvoice:'V1|I1'},{id:2,transactionDate:'08/10/2026',description:'CARD SETTLEMENT',debit:0,credit:2100,nature:'Card Settlement'}],950);
+        const B=lbBooks(950,'2026-10-01','2026-10-31');const S=lbBalanceSheet(B,'sch3'),ST=lbBalanceSheet(B,'tally'),P=lbPnlSchedule(B),PT=lbPnlTally(B),C=lbCashFlow(B);
+        const st=lbMappingStatus(950,B.slots);
+        eq('Financial statements from ledgers',[P.totalIncome,P.totalExpenses,P.pbt,PT.netProfit,S.totalA,S.totalL,S.diff,ST.diff,C.A,C.net,C.openCash,C.closeCash,st.filter(s=>!s.mapped).map(s=>s.id).join(';'),B.ledgers.find(x=>x.name==='Landlord').closing,B.ledgers.find(x=>x.name==='Rent').group],
+          [3000,10000,-7000,-7000,93150,93150,0,0,-6850,-6850,100000,93150,'lbSales|cgst;lbSales|sgst;lbSales|sales;natures|Card Settlement;vendors|V1',0,'Rent & Utilities']);
+      }catch(err){results.push({name:'Financial statements from ledgers',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);

@@ -248,7 +248,7 @@ const SALON_TAB_GROUP_COLORS_RGB={
 // Owner / Reviewer: reports-only accounts — only these outlet sheets (also used by Help & Guide to
 // decide which training videos a person sees).
 const REPORTS_ONLY_ROLES=['Owner','Reviewer'];
-const REPORTS_ONLY_TAB_IDS=['outlet-dashboard','outlet-pnl','previous-pnl','reports','collection','collection-sheet','due-dates','audit-log'];
+const REPORTS_ONLY_TAB_IDS=['outlet-dashboard','outlet-pnl','previous-pnl','fin-statements','reports','collection','collection-sheet','due-dates','audit-log'];
 // Sheets of one outlet — salon-only / restaurant-only sheets (biz) appear only on that kind of outlet.
 // Billing done in another software (Master → outlet → Software used for Billing): no Appointments, Billing or Clients here.
 const BILL_SOFT_TABS=['appointments','billing','clients'];
@@ -288,6 +288,7 @@ const SALON_TABS=[
   {id:'bank-payment',label:'Bank Payment Template',icon:'🏧',group:'Bank'},
   {id:'outlet-pnl',label:'P&L (Monthly)',icon:'📈',group:'Reports'},
   {id:'previous-pnl',label:'Previous Months P&L',icon:'🗂️',group:'Reports'},
+  {id:'fin-statements',label:'Financial Statements',icon:'📑',group:'Reports'},
   {id:'reports',label:'Reports',icon:'📇',group:'Reports'},
   {id:'tally-export',label:'Tally Export',icon:'🔄',group:'Tools'},
   {id:'import-center',label:'Import Center',icon:'📥',group:'Tools'},
@@ -305,7 +306,7 @@ const SALON_SHEET_GROUPS=[
   {id:'g-collection',label:'Collection',icon:'📥',section:'Money',tabs:['collection','collection-sheet','collection-checks']},
   {id:'g-vendors',label:'Vendors',icon:'🏭',section:'Money',tabs:['vendors','vendor-checks','recurring-expenses','fixed-assets']},
   {id:'g-bank',label:'Bank',icon:'🏦',section:'Bank',tabs:['bank-upload','bank-statement','bank-payment']},
-  {id:'g-pnl',label:'P&L',icon:'📈',section:'Reports',tabs:['outlet-pnl','previous-pnl']},
+  {id:'g-pnl',label:'P&L',icon:'📈',section:'Reports',tabs:['outlet-pnl','previous-pnl','fin-statements']},
   {id:'g-reports',label:'Reports',icon:'📇',section:'Reports',tabs:['reports','due-dates']},
   {id:'g-tools',label:'Tools',icon:'🧰',section:'Tools',tabs:['tally-export','import-center','audit-log']},
 ];
@@ -1106,6 +1107,7 @@ function App(){
     'vendors':VendorSheet,
     'due-dates':DueDateSheet,
     'outlet-pnl':OutletPnLSheet,
+    'fin-statements':p=>typeof LedgerStatementsSheet==='function'?React.createElement(LedgerStatementsSheet,p):null,
     'collection':CollectionReco,
     'collection-sheet':CollectionSheetView,
     'collection-checks':p=>typeof CollectionChecksTab==='function'?React.createElement(CollectionChecksTab,p):null,

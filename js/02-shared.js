@@ -2118,7 +2118,7 @@ function tallyVoucherEntries(o){
   const dmy=s=>{const i=tallyIsoOf(s);return i?i.split('-').reverse().join('-'):'';};
   const out=[];
   (o.invoices||[]).filter(inv=>inv.docNature!=='Performa Invoice').forEach(inv=>{
-    const vendor=o.vName(inv.vendorId),cat=o.cName(inv.category)||'Purchase Accounts';
+    const vendor=o.vName(inv.vendorId),cat=inv.tallyLedger||o.cName(inv.category)||'Purchase Accounts';
     const total=Number(inv.amount)||0,lines=[];
     if(o.gstBlocked)lines.push([cat,total]);
     else{
