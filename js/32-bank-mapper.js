@@ -290,6 +290,15 @@ function bankSuggestionsFor(sid,list,rows){
 }
 
 // ═══ The pop-up ═══
+// Bank mapping window: a search box under each column (date, narration, amount, suggestion, map it).
+function bmColMatch(x,cf,s){
+  if(!cf)return true;const txt=(v,q)=>!q||String(v==null?'':v).toLowerCase().includes(String(q).trim().toLowerCase());
+  const d=String(cf.amt||'').replace(/[^0-9.]/g,'').replace(/\.0+$/,'');const a=Number(x.debit||x.credit)||0;
+  return txt(x.date+' '+(x.side==='Debit'?'DR':'CR'),cf.date)&&txt(x.description,cf.narr)
+    &&(!d||String(Math.round(a*100)/100).includes(d)||String(Math.round(a)).includes(d))
+    &&txt(s?[s.label,(typeof BMAP_CONF_LABEL!=='undefined'?BMAP_CONF_LABEL[s.conf]:''),s.why].join(' '):'',cf.sugg)
+    &&txt([x.nature,x.vendorOverride&&x.vendorOverride!=='__none__'?x.vendorOverride:'',x.problem].join(' '),cf.map);
+}
 function UnmappedLinesPopup({sid,getList,getRows,title,intro,onClose,onNavTab,onMap,onMapped,onInvoicesChanged,month:monthCtx,startView}){
   // ⛶ Full screen (remembered on this device).
   const [bmFull,setBmFull]=useState(()=>{try{return localStorage.getItem('salonos_bmap_full')==='1';}catch(e){return false;}});
@@ -302,7 +311,7 @@ function UnmappedLinesPopup({sid,getList,getRows,title,intro,onClose,onNavTab,on
   const [ticked,setTicked]=useState(()=>new Set());const [linkPlan,setLinkPlan]=useState(null);const [payPlan,setPayPlan]=useState(null);const [advPlan,setAdvPlan]=useState(null);
   const [advDeduct,setAdvDeduct]=useState('Salary');const [advOver,setAdvOver]=useState(false);const [payYM,setPayYM]=useState('auto');const [splitOld,setSplitOld]=useState(false);
   const [bulk,setBulk]=useState({nature:'',vendor:'',dateMode:'setdt',date:''});const [msg,setMsg]=useState(null); // {text, kind:'ok'|'warn'}
-  const [q,setQ]=useState('');const [minA,setMinA]=useState('');const [maxA,setMaxA]=useState('');const [missing,setMissing]=useState('All');
+  const [q,setQ]=useState('');const [bmF,setBmF]=useState({});const [minA,setMinA]=useState('');const [maxA,setMaxA]=useState('');const [missing,setMissing]=useState('All');
   const [grouped,setGrouped]=useState(false);const [openGroups,setOpenGroups]=useState(()=>new Set());
   const [cur,setCur]=useState(0);const [showKeys,setShowKeys]=useState(false);const [showRules,setShowRules]=useState(false);const [showJournal,setShowJournal]=useState(true);
   const [rulePrompt,setRulePrompt]=useState(null);const [newRule,setNewRule]=useState(null);const [inclMid,setInclMid]=useState(false);
@@ -340,7 +349,8 @@ function UnmappedLinesPopup({sid,getList,getRows,title,intro,onClose,onNavTab,on
   const shownAll=list.filter(x=>(side==='All'||x.side===side)
     &&(!qn||(x.description||'').toLowerCase().includes(qn)||String(x.date).includes(qn)||String(Math.round(x.debit||x.credit)).includes(qn.replace(/[^0-9]/g,'')||'¤'))
     &&(minA===''||(x.debit||x.credit)>=Number(minA))&&(maxA===''||(x.debit||x.credit)<=Number(maxA))
-    &&(missing==='All'||(missing==='Suggested'?!!sugg[x.id]:missing==='Duplicate'?!!dups[x.id]:x.problem===missing)));
+    &&(missing==='All'||(missing==='Suggested'?!!sugg[x.id]:missing==='Duplicate'?!!dups[x.id]:x.problem===missing))
+    &&bmColMatch(x,bmF,sugg[x.id]));
   const shown=shownAll.slice(0,pageN);
   const rowNow=id=>(getRows?getRows():bankRowsFor(sid)).find(r=>r.id===id);
   const sideOk=(x,n)=>x.side==='Credit'?BANK_CREDIT_NATURES.has(n):!/Settlement$|^Collection$|^Interest$/.test(n);
@@ -1096,7 +1106,11 @@ function UnmappedLinesPopup({sid,getList,getRows,title,intro,onClose,onNavTab,on
               :h('div',{style:{border:'1px solid var(--border2)',borderRadius:10,overflow:'auto',maxHeight:'52vh'}},h('table',{style:{width:'100%',borderCollapse:'separate',borderSpacing:0,fontSize:12.5}},
                 h('thead',null,h('tr',null,
                   h('th',{style:{...C.th,width:30}},h('input',{type:'checkbox',title:'Tick every line shown',checked:shown.length>0&&shown.every(x=>ticked.has(x.id)),onChange:e=>setTicked(p=>{const n=new Set(p);shown.forEach(x=>{if(e.target.checked)n.add(x.id);else n.delete(x.id);});return n;})})),
-                  ['Date','Narration','Amount','Suggestion','Map it'].map((t,i)=>h('th',{key:i,style:{...C.th,textAlign:i===2?'right':'left'}},t)))),
+                  ['Date','Narration','Amount','Suggestion','Map it'].map((t,i)=>h('th',{key:i,style:{...C.th,textAlign:i===2?'right':'left'}},t))),
+                h('tr',null,h('th',{style:{...C.th,width:30}},Object.values(bmF).some(Boolean)?h('button',{type:'button',className:'btn btn-ghost btn-sm',style:{fontSize:11,padding:'1px 5px'},title:'Clear the column searches',onClick:()=>setBmF({})},'✕'):null),
+                  [['date','dd/mm · DR/CR'],['narr',shownAll.length+' line(s)'],['amt','',1],['sugg',''],['map','type, vendor…']].map(c=>h('th',{key:c[0],style:{...C.th,padding:'4px 6px'}},
+                    h('input',{className:'form-control','data-bm-colf':c[0],value:bmF[c[0]]||'',placeholder:c[1],title:'Search this column',onChange:e=>{const v=e.target.value;setBmF(o=>({...o,[c[0]]:v}));setCur(0);},
+                      style:{fontSize:11.5,padding:'3px 7px',fontWeight:400,textTransform:'none',letterSpacing:0,minWidth:c[2]?70:0,textAlign:c[2]?'right':'left'}}))))),
                 h('tbody',null,groups?groups.flatMap(g=>[groupHead(g),...(openGroups.has(g.k)?g.items.map((x,i)=>rowEl(x,i)):[])]):shown.map((x,i)=>rowEl(x,i))))),
               shown.length<list.length&&h('div',{style:{fontSize:12,color:'var(--text3)',marginTop:6,display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}},'Showing '+shown.length+' of '+list.length+(shownAll.length>shown.length?'':' — clear the search / filters to see the rest.'),shownAll.length>shown.length&&h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setPageN(n=>n+150)},'Show '+Math.min(150,shownAll.length-shown.length)+' more'))),
             drawer&&!narrow&&h('div',{style:{width:430,flexShrink:0,position:'sticky',top:0,border:'1px solid var(--border2)',borderRadius:12,padding:14,background:'var(--bg2)',boxShadow:'0 10px 30px rgba(0,0,0,0.12)',maxHeight:'60vh',overflowY:'auto'}},

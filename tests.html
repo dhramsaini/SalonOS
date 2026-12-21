@@ -1137,6 +1137,13 @@
         eq('Reconcile panels: column search (text, amounts, element cells)',[m({}),m({1:'card'}),m({0:'29/11'}),m({4:'26860'}),m({3:'9,603'}),m({5:'short'}),m({0:'29/11',1:'upi'})],[3,1,2,1,1,1,1]);
       }catch(err){results.push({name:'Reconcile panel search',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Bank mapping window: search box per column.
+        const A={date:'02/11/2026',side:'Debit',debit:8277,credit:0,description:'NEFT/IDFB/PRATIKSHA RAI/SBIN',nature:'PF Payment',problem:'Mapped as PF Payment'};
+        const B={date:'03/11/2026',side:'Credit',debit:0,credit:420,description:'UPI/CR/GOPALAKR',nature:'',problem:'No nature'};
+        const m=(cf,sa)=>[A,B].filter(x=>bmColMatch(x,cf,x===A?sa:null)).length;
+        eq('Bank mapping window column search',[m({}),m({narr:'pratiksha'}),m({amt:'8,277'}),m({date:'cr'}),m({map:'pf payment'}),m({sugg:'salary'},{label:'Salary · Pratiksha',conf:'high',why:''}),m({date:'02/11',map:'no nature'})],[2,1,1,1,1,1,0]);
+      }catch(err){results.push({name:'Bank mapping column search',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);
