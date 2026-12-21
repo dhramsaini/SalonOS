@@ -122,6 +122,100 @@ function accVendorTallySave(sid,id,v){if(!v||v.tallyLedger===undefined||!id)retu
   try{const m=loadTallyLedgerMap(sid)||{};m.vendors={...(m.vendors||{})};if(nm)m.vendors[id]=nm;else delete m.vendors[id];saveTallyLedgerMap(m,sid);
     try{logAuditEvent(sid,{entity:'Vendor',entityId:String(id),action:'Tally ledger',summary:(o.name||id)+' → '+(nm||'(own name)')});}catch(e){}}catch(e){}
   return o;}
+// ── Ledger Creation window, laid out like Tally Prime's own (Gateway of Tally → Create → Ledger) ──
+// Party groups (Sundry Creditors / Debtors) get Mailing, Banking and Tax registration details; other
+// groups get the GST applicability block. Sent straight to Tally through the connector.
+const TL_PARTY=/sundry (creditors|debtors)/i;
+const TL_STATES=['Andaman & Nicobar Islands','Andhra Pradesh','Arunachal Pradesh','Assam','Bihar','Chandigarh','Chhattisgarh','Dadra & Nagar Haveli and Daman & Diu','Delhi','Goa','Gujarat','Haryana','Himachal Pradesh','Jammu & Kashmir','Jharkhand','Karnataka','Kerala','Ladakh','Lakshadweep','Madhya Pradesh','Maharashtra','Manipur','Meghalaya','Mizoram','Nagaland','Odisha','Puducherry','Punjab','Rajasthan','Sikkim','Tamil Nadu','Telangana','Tripura','Uttar Pradesh','Uttarakhand','West Bengal'];
+function tlBlank(p){p=p||{};const gst=String(p.gst||'').trim().toUpperCase();const days=String(p.terms||'').match(/\d+/);
+  return{name:p.name||'',alias:'',group:p.group||'Sundry Creditors',billWise:true,creditDays:days?days[0]:'',mailName:p.name||'',address:p.address||'',state:p.state||'',country:'India',pincode:(String(p.address||'').match(/\b\d{6}\b/)||[''])[0],
+    bank:!!(p.accountNo||p.ifsc),accountHolder:p.accountHolder||p.name||'',accountNo:p.accountNo||'',ifsc:String(p.ifsc||'').toUpperCase(),bankName:p.bankName||'',
+    pan:String(p.pan||(gst.length===15?gst.slice(2,12):'')).toUpperCase(),regType:gst?'Regular':'Unregistered',gstin:gst,
+    gstApplicable:'Not Applicable',supply:'Services',openBal:'',openDrCr:'Cr'};}
+function tlLedgerXml(f,groupXml){const E=escapeTallyXml;const party=TL_PARTY.test(f.group);const lines=String(f.address||'').split(/\n|,(?=\s*\S)/).map(x=>x.trim()).filter(Boolean).slice(0,5);
+  const ob=Math.round((Number(f.openBal)||0)*100)/100;
+  let x='<LEDGER NAME="'+E(f.name)+'" ACTION="Create"><NAME.LIST><NAME>'+E(f.name)+'</NAME>'+(f.alias?'<NAME>'+E(f.alias)+'</NAME>':'')+'</NAME.LIST><PARENT>'+E(f.group)+'</PARENT>';
+  if(party){x+='<ISBILLWISEON>'+(f.billWise?'Yes':'No')+'</ISBILLWISEON>'+(f.billWise&&Number(f.creditDays)>0?'<BILLCREDITPERIOD>'+Number(f.creditDays)+' Days</BILLCREDITPERIOD>':'')
+      +'<MAILINGNAME.LIST><MAILINGNAME>'+E(f.mailName||f.name)+'</MAILINGNAME></MAILINGNAME.LIST>'+(lines.length?'<ADDRESS.LIST>'+lines.map(l=>'<ADDRESS>'+E(l)+'</ADDRESS>').join('')+'</ADDRESS.LIST>':'')
+      +(f.state?'<LEDSTATENAME>'+E(f.state)+'</LEDSTATENAME>':'')+'<COUNTRYNAME>'+E(f.country||'India')+'</COUNTRYNAME>'+(f.pincode?'<PINCODE>'+E(f.pincode)+'</PINCODE>':'')
+      +(f.pan?'<INCOMETAXNUMBER>'+E(f.pan)+'</INCOMETAXNUMBER>':'')+'<GSTREGISTRATIONTYPE>'+E(f.regType||'Unregistered')+'</GSTREGISTRATIONTYPE>'+(f.gstin&&f.regType!=='Unregistered'?'<PARTYGSTIN>'+E(f.gstin)+'</PARTYGSTIN>':'')
+      +(f.bank&&f.accountNo?'<PAYMENTDETAILS.LIST><IFSCODE>'+E(f.ifsc)+'</IFSCODE><BANKNAME>'+E(f.bankName)+'</BANKNAME><ACCOUNTNUMBER>'+E(f.accountNo)+'</ACCOUNTNUMBER><PAYMENTFAVOURING>'+E(f.accountHolder||f.name)+'</PAYMENTFAVOURING><DEFAULTTRANSACTIONTYPE>NEFT</DEFAULTTRANSACTIONTYPE></PAYMENTDETAILS.LIST>':'');}
+  else x+='<GSTAPPLICABLE>'+E(f.gstApplicable)+'</GSTAPPLICABLE>'+(f.gstApplicable==='Applicable'?'<GSTTYPEOFSUPPLY>'+E(f.supply)+'</GSTTYPEOFSUPPLY>':'');
+  // Tally: a Dr opening balance is negative, Cr positive.
+  if(ob)x+='<OPENINGBALANCE>'+(f.openDrCr==='Dr'?-ob:ob)+'</OPENINGBALANCE>';
+  x+='</LEDGER>';
+  return tallyEnvelope('All Masters','<TALLYMESSAGE xmlns:UDF="TallyUDF">'+(groupXml||[]).join('')+x+'</TALLYMESSAGE>');}
+function TallyLedgerCreateWindow({sid,prefill,onCreated,onClose}){
+  const h=React.createElement;const [f,setF]=useState(()=>tlBlank(prefill));const [busy,setBusy]=useState(false);const [err,setErr]=useState('');
+  const set=(k,v)=>setF(o=>({...o,[k]:v}));const party=TL_PARTY.test(f.group);
+  const ledgers=typeof blTallyLedgers==='function'?blTallyLedgers(sid):[];const soft=accSoftOf(sid);
+  const tallyGroups=[...new Set(ledgers.map(l=>l.parent).filter(Boolean))].sort();const secs=accGroupSections(sid);const mine=accCustomGroups(sid).filter(g=>!g.soft||g.soft===soft);
+  const all=[...tallyGroups,...[].concat(...secs.map(x=>x[1])),...mine.map(g=>g.name)];
+  const create=async()=>{setErr('');const name=String(f.name||'').trim().replace(/\s+/g,' ');
+    if(!name){setErr('Enter the ledger name.');return;}if(!f.group){setErr('Choose the group it is Under.');return;}
+    if(ledgers.some(l=>String(l.name).trim().toLowerCase()===name.toLowerCase())){setErr('“'+name+'” already exists in Tally — close this and pick it from the list.');return;}
+    if(party&&f.regType!=='Unregistered'&&f.regType!=='Consumer'&&!/^\d{2}[A-Z]{5}\d{4}[A-Z][0-9A-Z]Z[0-9A-Z]$/.test(f.gstin)){setErr('GSTIN/UIN does not look right (15 characters, e.g. 29ABCDE1234F1Z5) — or set Registration type to Unregistered.');return;}
+    let c=loadTallyConnectorCfg();if(c.disconnected){setErr('Tally is not connected on this computer — Tally Export → Settings → Connect.');return;}
+    setBusy(true);
+    try{const fc=await tallyFindConnector(c);if(fc.url!==String(c.url||'').replace(/\/+$/,'')){c={...c,url:fc.url};saveTallyConnectorCfg(c);}
+      if(!fc.status.tallyReachable)throw new Error('the connector is running but Tally is not answering — open Tally and the company');
+      ACC_GROUP_SID=sid;let gx=[];try{gx=typeof accTallyGroupXml==='function'?accTallyGroupXml([f.group]):[];}catch(e){}
+      const res=parseTallyImportResult(await tallySend(c,tlLedgerXml({...f,name},gx)));
+      if(res.errors||res.exceptions)throw new Error('Tally refused it'+(res.lineErrors&&res.lineErrors.length?': '+res.lineErrors.join('; '):''));
+      try{logAuditEvent(sid,{entity:'Tally ledger',entityId:name,action:'Created in Tally',summary:name+' under '+f.group});}catch(e){}
+      if(typeof blReadTallyLedgers==='function')await blReadTallyLedgers(sid);
+      setBusy(false);onCreated&&onCreated(name,f.group);onClose&&onClose();}
+    catch(e){setBusy(false);setErr('Could not create it in Tally: '+(e.message||e));}};
+  const row=(label,ctl)=>h('div',{style:{display:'grid',gridTemplateColumns:'150px 1fr',alignItems:'center',gap:8,marginBottom:6}},h('span',{style:{fontSize:12.5,color:'var(--text2)'}},label),ctl);
+  const inp=(k,extra)=>h('input',{className:'form-control',value:f[k]||'',onChange:e=>set(k,e.target.value),style:{padding:'4px 8px',fontSize:13},...(extra||{})});
+  const yn=k=>h('select',{className:'form-control',value:f[k]?'Yes':'No',onChange:e=>set(k,e.target.value==='Yes'),style:{padding:'4px 8px',fontSize:13,width:90}},h('option',null,'Yes'),h('option',null,'No'));
+  const sel=(k,opts,w)=>h('select',{className:'form-control',value:f[k]||'',onChange:e=>set(k,e.target.value),style:{padding:'4px 8px',fontSize:13,...(w?{width:w}:{})}},opts.map(o=>h('option',{key:o,value:o},o||'—')));
+  const head=t=>h('div',{style:{fontSize:11.5,fontWeight:700,letterSpacing:'.04em',textTransform:'uppercase',color:'var(--accent)',borderBottom:'1px solid var(--border)',padding:'8px 0 4px',margin:'4px 0 8px'}},t);
+  return h('div',{className:'modal-overlay',style:{zIndex:4500}},
+    h('div',{className:'modal','data-tally-ledger-create':'1',style:{maxWidth:900,width:'96vw',maxHeight:'92vh',overflowY:'auto'}},
+      h('div',{className:'modal-header'},h('div',{className:'modal-title'},'Ledger Creation',h('span',{style:{fontSize:12,fontWeight:400,color:'var(--text3)',marginLeft:10}},'as in Tally Prime')),h('button',{className:'btn btn-ghost btn-sm',disabled:busy,onClick:onClose},'✕')),
+      row('Name',inp('name',{autoFocus:true,'data-tl':'name'})),
+      row('(alias)',inp('alias')),
+      h('div',{style:{display:'grid',gridTemplateColumns:'minmax(0,1fr) minmax(0,1fr)',gap:22,marginTop:6}},
+        h('div',null,
+          row('Under',h('select',{className:'form-control',value:f.group,onChange:e=>set('group',e.target.value),style:{padding:'4px 8px',fontSize:13}},
+            tallyGroups.length?h('optgroup',{label:'Groups in your Tally'},tallyGroups.map(g=>h('option',{key:g,value:g},g))):null,
+            secs.map(([hd,gs])=>h('optgroup',{key:hd,label:hd},gs.filter(g=>!tallyGroups.includes(g)).map(g=>h('option',{key:g,value:g},g)))),
+            mine.length?h('optgroup',{label:'Your own groups'},mine.filter(g=>!tallyGroups.includes(g.name)).map(g=>h('option',{key:g.name,value:g.name},g.name))):null,
+            f.group&&!all.includes(f.group)?h('option',{value:f.group},f.group):null)),
+          party?h(React.Fragment,null,
+            row('Maintain balances bill-by-bill',yn('billWise')),
+            f.billWise?row('Default credit period',h('div',{style:{display:'flex',gap:6,alignItems:'center'}},inp('creditDays',{type:'number',style:{padding:'4px 8px',fontSize:13,width:90}}),h('span',{style:{fontSize:12}},'Days'))):null,
+            head('Banking details'),
+            row('Provide bank details',yn('bank')),
+            f.bank?h(React.Fragment,null,row('A/c holder’s name',inp('accountHolder')),row('A/c no.',inp('accountNo')),row('IFS code',inp('ifsc',{onChange:e=>set('ifsc',e.target.value.toUpperCase())})),row('Bank name',inp('bankName'))):null)
+          :h(React.Fragment,null,
+            head('Statutory details'),
+            row('GST applicability',sel('gstApplicable',['Applicable','Not Applicable'])),
+            f.gstApplicable==='Applicable'?row('Type of supply',sel('supply',['Goods','Services'])):null)),
+        h('div',null,
+          party?h(React.Fragment,null,
+            head('Mailing details'),
+            row('Name',inp('mailName')),
+            row('Address',h('textarea',{className:'form-control',rows:3,value:f.address,onChange:e=>set('address',e.target.value),style:{padding:'4px 8px',fontSize:13}})),
+            row('State',sel('state',['',...TL_STATES])),
+            row('Country',inp('country')),
+            row('Pincode',inp('pincode',{style:{padding:'4px 8px',fontSize:13,width:120}})),
+            head('Tax registration details'),
+            row('PAN/IT no.',inp('pan',{onChange:e=>set('pan',e.target.value.toUpperCase())})),
+            row('Registration type',sel('regType',['Regular','Composition','Consumer','Unregistered'])),
+            f.regType!=='Unregistered'&&f.regType!=='Consumer'?row('GSTIN/UIN',inp('gstin',{onChange:e=>set('gstin',e.target.value.toUpperCase().trim())})):null)
+          :h('div',{style:{fontSize:12,color:'var(--text3)',marginTop:34}},'No mailing or tax details for a ledger under '+(f.group||'this group')+' — Tally asks for them only on party ledgers (Sundry Creditors / Debtors).'))),
+      h('div',{style:{display:'flex',gap:10,alignItems:'center',justifyContent:'flex-end',borderTop:'1px solid var(--border)',marginTop:10,paddingTop:10}},
+        h('span',{style:{fontSize:12.5,color:'var(--text2)'}},'Opening Balance'),
+        h('input',{type:'number',className:'form-control',value:f.openBal,onChange:e=>set('openBal',e.target.value),placeholder:'0.00',style:{width:130,padding:'4px 8px',fontSize:13,textAlign:'right'}}),
+        sel('openDrCr',['Cr','Dr'],70)),
+      err?h('div',{style:{color:'var(--red)',fontSize:12.5,marginTop:8}},err):null,
+      h('div',{style:{display:'flex',gap:8,justifyContent:'flex-end',marginTop:12}},
+        h('span',{style:{fontSize:11,color:'var(--text3)',marginRight:'auto',alignSelf:'center'}},'Created straight in Tally Prime through the SalonOS Tally Connector.'),
+        h('button',{type:'button',className:'btn btn-ghost',disabled:busy,onClick:onClose},'Cancel'),
+        h('button',{type:'button','data-tl':'create',className:'btn btn-primary'+(busy?' btn-loading':''),disabled:busy,onClick:create},'Accept — create in Tally'))));
+}
 // party: a vendor ledger (GSTIN, bill-wise on); otherwise a plain ledger (an expense ledger for bills).
 function accVendorLedgerXml(name,group,gst,party){if(party===undefined)party=true;
   let grp=[];try{grp=typeof accTallyGroupXml==='function'?accTallyGroupXml([group]):[];}catch(e){}
@@ -130,9 +224,9 @@ function accVendorLedgerXml(name,group,gst,party){if(party===undefined)party=tru
     +'</LEDGER></TALLYMESSAGE>');}
 // "Ledger as per Tally Prime": search Tally's ledgers, or create one in Tally (through the connector).
 // value: the linked Tally name ('' = none) · onSet(name, group) · own: the name used when nothing is linked.
-function AccTallyLedgerField({sid,value,onSet,own,defGroup,gst,party,label,hint,style}){
+function AccTallyLedgerField({sid,value,onSet,own,defGroup,gst,party,label,hint,style,prefill}){
   const h=React.createElement;const soft=accSoftOf(sid);const [,bump]=useState(0);const [msg,setMsg]=useState(null);const [busy,setBusy]=useState('');
-  const [nw,setNw]=useState(null);
+  const [nw,setNw]=useState(null);const [win,setWin]=useState(false);
   const ledgers=typeof blTallyLedgers==='function'?blTallyLedgers(sid):[];
   const val=value||'';const hit=val?ledgers.find(l=>String(l.name).trim().toLowerCase()===val.trim().toLowerCase()):null;
   const def=defGroup||accVendorDefault(sid)||'Sundry Creditors';const secs=accGroupSections(sid);const mine=accCustomGroups(sid).filter(g=>!g.soft||g.soft===soft);
@@ -175,13 +269,16 @@ function AccTallyLedgerField({sid,value,onSet,own,defGroup,gst,party,label,hint,
           val?(hit?h('span',{style:{color:'var(--green)'}},'✓ In Tally · under '+(hit.parent||'—')):h('span',{style:{color:'#b26a00'}},'“'+val+'” is not in Tally yet — created at the next Send to Tally / Tally Export'))
             :h('span',{style:{color:'var(--text3)'}},'Not linked — Tally uses '+(own?'“'+own+'”':'the name in SalonOS')+'.'),
           val?h('a',{href:'#',onClick:e=>{e.preventDefault();onSet('',null);}},'✕ unlink'):null,
-          h('a',{href:'#','data-vt-new':'1',onClick:e=>{e.preventDefault();setMsg(null);setNw({name:val&&!hit?val:(own||''),group:def});}},'＋ New ledger in Tally'),
+          h('a',{href:'#','data-vt-new':'1',onClick:e=>{e.preventDefault();setMsg(null);setWin(true);}},'＋ New ledger in Tally'),
           h('a',{href:'#',onClick:e=>{e.preventDefault();if(!busy)read();}},busy==='read'?'Reading…':'⟳ Read ledgers from Tally')),
         hint?h('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:3}},hint):null),
-    msg?h('div',{style:{fontSize:11,marginTop:4,color:msg.ok?'var(--green)':'#b26a00'}},msg.t):null);
+    msg?h('div',{style:{fontSize:11,marginTop:4,color:msg.ok?'var(--green)':'#b26a00'}},msg.t):null,
+    win?h(TallyLedgerCreateWindow,{sid,prefill:{...(prefill||{}),name:(val&&!hit?val:(own||'')),group:def,gst:party!==false?gst:''},onClose:()=>setWin(false),
+      onCreated:(n,g)=>{onSet(n,g);setMsg({ok:true,t:'✓ Ledger “'+n+'” created in Tally under '+g+'.'});bump(x=>x+1);}}):null);
 }
 function VendorTallyLedgerField({sid,form,setForm}){const soft=accSoftOf(sid);
   return React.createElement(AccTallyLedgerField,{sid,value:accVendorTallyName(sid,form),own:form.name||'',defGroup:form.ledgerGroup||accVendorDefault(sid),gst:form.gst,party:true,
+    prefill:{address:form.address,state:form.state,pan:form.pan,terms:form.terms,accountNo:form.accountNo,ifsc:form.ifsc,accountHolder:form.accountHolder,bankName:form.bankName},
     onSet:(n,g)=>setForm(f=>({...f,tallyLedger:n,...(g?{ledgerGroup:g,ledgerSoftware:soft}:{})}))});}
 // Bills: the expense ledger ("Rent") ↔ its Tally ledger, kept per outlet in map.categories[ledger]; saved with the bill (accFillGroup).
 function accCatTallyName(sid,form,cat){if(form&&form.__tallyCat!==undefined)return form.__tallyCat||'';try{const m=loadTallyLedgerMap(sid)||{};return(cat&&m.categories&&m.categories[cat])||'';}catch(e){return'';}}
@@ -231,6 +328,20 @@ function BillLedgerField({sid,form,setForm,cats,onCategory,fixedCat}){
   (cats||[]).forEach(c=>{const g=accCatDefault(sid,c);(by[g]=by[g]||[]).push(c);});
   const groups=Object.keys(by).sort((a,b)=>{const i=order.indexOf(a),j=order.indexOf(b);return(i<0?99:i)-(j<0?99:j);});
   const pick=val=>{if(onCategory)onCategory(val);setMove(false);setForm(f=>({...f,ledgerGroup:val?accCatDefault(sid,val):'',ledgerSoftware:soft,__catAuto:false,__catAutoNote:''}));};
+  // Books in Tally: one field — the Tally ledger. The SalonOS ledger (P&L head) follows it when the names match, else it is picked in the small line under it.
+  if(!fixedCat&&accTallyOn(sid)&&typeof TallyLedgerCombo==='function'&&typeof AccTallyLedgerField==='function'){
+    const tm=(()=>{try{return(loadTallyLedgerMap(sid)||{}).categories||{};}catch(e){return{};}})();
+    const catFor=n=>{const k=String(n||'').trim().toLowerCase();return(cats||[]).find(c=>String(tm[c]||'').trim().toLowerCase()===k)||(cats||[]).find(c=>String(c).trim().toLowerCase()===k)||'';};
+    return h('div',{style:{gridColumn:'1 / -1'}},
+      h(AccTallyLedgerField,{sid,value:cat?accCatTallyName(sid,form,cat):(form.__tallyCat||''),own:cat,defGroup:grp||(cat?accCatDefault(sid,cat):'Indirect Expenses'),party:false,
+        hint:cat?'Every “'+cat+'” bill of this outlet posts to this Tally ledger.':null,
+        onSet:(n,g)=>{const c=n?catFor(n):'';if(c&&c!==cat&&onCategory)onCategory(c);setForm(f=>({...f,__tallyCat:n,...(g?{ledgerGroup:g,ledgerSoftware:soft}:{}),__catAuto:false,__catAutoNote:''}));}}),
+      h('div',{style:{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',fontSize:12,margin:'-4px 0 10px'}},
+        h('span',{style:{color:'var(--text3)'}},'P&L head in SalonOS *'),
+        h('select',{className:'form-control','data-bill-plhead':'1',value:cat,onChange:e=>{const v=e.target.value;if(onCategory)onCategory(v);setForm(f=>({...f,ledgerGroup:f.__tallyCat?f.ledgerGroup:(v?accCatDefault(sid,v):''),ledgerSoftware:soft,__catAuto:false,__catAutoNote:''}));},style:{width:'auto',minWidth:200,padding:'3px 8px',fontSize:12,borderColor:cat?undefined:'var(--red)'}},
+          h('option',{value:''},'— choose —'),groups.map(g=>h('optgroup',{key:g,label:g},by[g].map(c=>h('option',{key:c,value:c},c))))),
+        form.__catAuto&&form.__catAutoNote?h('span',{style:{color:'var(--green)',fontWeight:600}},'✨ '+form.__catAutoNote):null));
+  }
   return h('div',{className:'form-group',style:{gridColumn:'1 / -1'}},
     h('label',null,accFieldLabel(sid)),
     fixedCat?h('input',{className:'form-control',disabled:true,style:{opacity:.75},value:grp+'  ›  '+fixedCat})

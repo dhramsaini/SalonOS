@@ -1201,6 +1201,14 @@
         eq('Bills list: Tally ledger of a bill',[accCatTallyLedgerOf(97404,''),typeof AccTallyLedgerLine],['','function']);
       }catch(err){results.push({name:'Bills list Tally ledger',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Ledger Creation window (Tally style): prefill from the vendor, party XML with mailing, PAN, GSTIN, bank; Cr opening balance positive.
+        const f=tlBlank({name:'28 South Ventures',gst:'29AACFZ3389D1ZT',terms:'30 days',address:'12 MG Road, Bengaluru 560001',state:'Karnataka',accountNo:'1234',ifsc:'hdfc0001'});
+        const x=tlLedgerXml({...f,openBal:'500',openDrCr:'Cr'});const e=tlLedgerXml({...tlBlank({name:'Rent Paid',group:'Indirect Expenses'}),openBal:'200',openDrCr:'Dr'});
+        const has=(s,k)=>s.indexOf(k)>=0;
+        eq('Ledger Creation window: Tally ledger',[f.pan,f.regType,f.creditDays,f.pincode,f.ifsc,has(x,'<PARENT>Sundry Creditors'),has(x,'<PARTYGSTIN>29AACFZ3389D1ZT'),has(x,'<INCOMETAXNUMBER>AACFZ3389D'),has(x,'<BILLCREDITPERIOD>30 Days'),has(x,'<LEDSTATENAME>Karnataka'),has(x,'<OPENINGBALANCE>500'),has(x,'<ACCOUNTNUMBER>1234'),has(e,'<PARTYGSTIN>'),has(e,'<GSTAPPLICABLE>Not Applicable'),has(e,'<OPENINGBALANCE>-200')],
+          ['AACFZ3389D','Regular','30','560001','HDFC0001',true,true,true,true,true,true,true,false,true,true]);
+      }catch(err){results.push({name:'Ledger Creation window',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);

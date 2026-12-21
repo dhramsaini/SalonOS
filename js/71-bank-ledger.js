@@ -116,7 +116,7 @@ async function blReadTallyLedgers(sid){
 }
 // "+ New ledger": name and group; returns the name through onDone.
 function BlNewLedger({sid,nature,defName,onDone,onClose}){
-  const h=React.createElement;const [name,setName]=useState(defName||'');const [group,setGroup]=useState(BL_GROUP[nature]||(nature==='Other'?'Indirect Expenses':'Unsecured Loans'));
+  const h=React.createElement;const [name,setName]=useState(defName||'');const [win,setWin]=useState(false);const [group,setGroup]=useState(BL_GROUP[nature]||(nature==='Other'?'Indirect Expenses':'Unsecured Loans'));
   const save=()=>{const nm=blOwnAdd(sid,name,group);if(!nm){window.alert('Type the ledger name.');return;}onDone&&onDone(nm);onClose&&onClose();};
   return h('div',{className:'modal-overlay',style:{zIndex:4000},onClick:e=>{e.stopPropagation();onClose&&onClose();}},
     h('div',{className:'modal',style:{maxWidth:420},onClick:e=>e.stopPropagation()},
@@ -125,7 +125,9 @@ function BlNewLedger({sid,nature,defName,onDone,onClose}){
         h('div',{style:{fontSize:11,color:'var(--text3)',marginTop:3}},'Pick one to use it as it is in Tally, or type a new name below.')),
       h('div',{className:'form-group'},h('label',{htmlFor:'bl-nm'},'Ledger name'),h('input',{id:'bl-nm',className:'form-control',autoFocus:true,value:name,placeholder:'e.g. Nisha Yadav',onChange:e=>setName(e.target.value),onKeyDown:e=>{if(e.key==='Enter')save();}})),
       h('div',{className:'form-group'},h('label',{htmlFor:'bl-gr'},'Under (Tally group)'),h('select',{id:'bl-gr',className:'form-control',value:group,onChange:e=>setGroup(e.target.value)},blGroupOptions(group).map(g=>h('option',{key:g,value:g},g)))),
-      h('div',{style:{fontSize:11.5,color:'var(--text3)',marginBottom:12}},'Created in Tally under this group the next time ledgers are created or vouchers are sent (Tally Export).'),
+      h('div',{style:{fontSize:11.5,color:'var(--text3)',marginBottom:12}},'Created in Tally under this group the next time ledgers are created or vouchers are sent (Tally Export)',
+        typeof TallyLedgerCreateWindow==='function'?h(React.Fragment,null,' — or ',h('a',{href:'#','data-bl-tallywin':'1',onClick:e=>{e.preventDefault();setWin(true);}},'create it in Tally now (Ledger Creation)'),'.'):'.'),
+      win?h(TallyLedgerCreateWindow,{sid,prefill:{name,group},onClose:()=>setWin(false),onCreated:(n,g)=>{const nm=blOwnAdd(sid,n,g);onDone&&onDone(nm||n);onClose&&onClose();}}):null,
       h('div',{style:{display:'flex',gap:8,justifyContent:'flex-end'}},h('button',{className:'btn btn-ghost btn-sm',onClick:()=>onClose&&onClose()},'Cancel'),h('button',{className:'btn btn-primary btn-sm',onClick:save},'Create ledger'))));
 }
 // 📒 Ledgers button (bank mapping window): the same list in a window.
