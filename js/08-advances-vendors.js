@@ -1772,12 +1772,12 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
               invFilters.TH(INV_FILTER_COLS[0]),invFilters.TH(INV_FILTER_COLS[1]),invFilters.TH(INV_FILTER_COLS[2]),invFilters.TH(INV_FILTER_COLS[6]),
               React.createElement('th',{key:'desc','data-label':'Description'},'Description',React.createElement('span',{className:'fgrid-count'},' '+invFilters.filteredRows.length+' Record(s)')),
               invFilters.TH(INV_FILTER_COLS[3]),invFilters.TH(INV_FILTER_COLS[4]),invFilters.TH(INV_FILTER_COLS[5]),invFilters.TH(INV_FILTER_COLS[7]),
-              React.createElement('th',{key:'paid'},'Total Paid'),React.createElement('th',{key:'bal'},'Balance'),React.createElement('th',{key:'attach'},'Attach'),React.createElement('th',{key:'status'},'Status'),React.createElement('th',{key:'actions'},invBoxOn.length?React.createElement('button',{type:'button',className:'fgrid-clear',onClick:()=>setInvBox({})},'Clear boxes'):'Actions')
+              React.createElement('th',{key:'paid'},'Total Paid'),React.createElement('th',{key:'bal'},'Balance'),React.createElement('th',{key:'attach'},'Attach'),React.createElement('th',{key:'markpaid'},'Mark as Paid'),React.createElement('th',{key:'banklink'},'Link with Bank'),React.createElement('th',{key:'status'},'Status'),React.createElement('th',{key:'actions'},invBoxOn.length?React.createElement('button',{type:'button',className:'fgrid-clear',onClick:()=>setInvBox({})},'Clear boxes'):'Actions')
             ),
-            React.createElement('tr',{className:'fgrid-filters','data-filter-row':''},[null,'invoiceNo','docNature','vendor','cat','desc','invoiceDate','dueDate','amount','pnl','paid','balance',null,'status',null].map((k,ci)=>
+            React.createElement('tr',{className:'fgrid-filters','data-filter-row':''},[null,'invoiceNo','docNature','vendor','cat','desc','invoiceDate','dueDate','amount','pnl','paid','balance',null,'markpaid','banklink','status',null].map((k,ci)=>
               React.createElement('th',{key:k||'x'+ci},k&&React.createElement('input',{type:'search',value:invBox[k]||'','aria-label':'Filter '+k,onChange:e=>{const v=e.target.value;setInvBox(p=>({...p,[k]:v}));}}))))),
             invFilters.filteredRows.length===0
-              ?React.createElement('tbody',null,React.createElement('tr',null,React.createElement('td',{colSpan:15,style:{padding:0}},(()=>{
+              ?React.createElement('tbody',null,React.createElement('tr',null,React.createElement('td',{colSpan:17,style:{padding:0}},(()=>{
                 const on=[filterVendor&&'vendor: '+getVendorName(filterVendor),filterCat&&'ledger: '+filterCat,search&&'search: “'+search+'”',invView!=='all'&&'showing: '+({month:'invoices of '+viewMonthLabel,pending:'pending — all months',pendingMonth:'pending — '+viewMonthLabel}[invView]||invView),invFilters.hasActiveFilters&&'column filters'].filter(Boolean);
                 return typeof PresEmpty==='function'?React.createElement(PresEmpty,{icon:'🧾',title:on.length?'No invoices match these filters':'No invoices yet',text:on.length?'Filters on — '+on.join(' · '):'Add the first invoice with “+ Add Invoice”.',
                   actionLabel:on.length?'Clear all filters':null,onAction:()=>{setFilterVendor('');setFilterCat('');setSearch('');setInvView('all');if(invFilters.clearAll)invFilters.clearAll();}}):'No invoices found.';})())))
@@ -1858,6 +1858,17 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                         '📎 Attach'
                       )
                   ),
+                  // Mark as Paid: date + mode of payment (no bank line) · Link with Bank: pick the bank debit
+                  (()=>{const P=(inv.payments||[]).filter(p=>Number(p.paidAmount)>0&&p.mode!=='TDS');const last=P[P.length-1];const can=!pi&&!cleared&&!isReducingNote(inv);const appr=can&&invoiceNeedsApproval(inv,salonId);
+                    const bankP=P.filter(p=>String(p.linkId||'').startsWith('bank-'));
+                    return[React.createElement('td',{key:'mp'},
+                      can&&!appr?React.createElement('button',{className:'btn btn-sm','data-inv-markpaid':inv.id,title:'Record this payment with its date and mode (Cash, UPI, NEFT, Cheque…)',style:{background:'rgba(76,175,125,0.12)',border:'1px solid rgba(76,175,125,0.4)',color:'var(--green)',padding:'4px 9px',whiteSpace:'nowrap'},onClick:()=>openPayFor(inv,'paid')},'✓ Mark as Paid')
+                      :last?React.createElement('div',{style:{fontSize:11.5,color:'var(--text2)',whiteSpace:'nowrap'}},'✓ '+(last.paidDate?String(toISO(last.paidDate)||last.paidDate).split('-').reverse().join('/'):'')+' · '+(last.mode||'—'))
+                      :React.createElement('span',{style:{color:'var(--text3)'}},appr?'Needs approval':'—')),
+                    React.createElement('td',{key:'bl'},
+                      bankP.length?React.createElement('span',{style:{fontSize:11.5,color:'var(--green)',whiteSpace:'nowrap'},title:bankP.length+' payment(s) linked to the bank statement'},'🔗 Linked'+(bankP.length>1?' ('+bankP.length+')':''))
+                      :can&&!appr?React.createElement('button',{className:'btn btn-sm btn-ghost','data-inv-banklink':inv.id,title:'Pick the bank statement debit that paid this invoice',style:{padding:'4px 9px',whiteSpace:'nowrap'},onClick:()=>openPayFor(inv,'bank')},'🔗 Link with Bank')
+                      :React.createElement('span',{style:{fontSize:11.5,color:'var(--text3)'},title:P.length?'Paid without a bank statement line':''},P.length?'Not linked':'—'))];})(),
                   // Status badge
                   React.createElement('td',null,
                     pi
