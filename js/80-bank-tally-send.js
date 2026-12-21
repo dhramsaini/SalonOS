@@ -99,6 +99,21 @@ function tnsDownloadExcel(sid,rows,ym){
   XLSX.writeFile(buildTallyVouchersWorkbook(entries,tag.slice(0,6).toUpperCase()),'Tally_Bank_'+tag+'_'+ym+'.xlsx');
   try{logAuditEvent(sid,{action:'Downloaded bank lines Excel for Tally',period:ym,lines:rows.length});}catch(e){}
 }
+// Re-map in the software: the chosen bank lines (by id) as the Bank mapping window lists them, so their
+// type / vendor can be changed there with the usual approvals, journal and undo.
+function tnsRemapList(sid,ids){
+  const want=new Set(ids||[]);
+  return(bankRowsFor(sid)||[]).filter(r=>r&&want.has(r.id)).map(r=>{const credit=Number(r.credit)>0;
+    return{id:r.id,date:r.transactionDate,description:r.description||'',credit:credit?Number(r.credit)||0:0,debit:credit?0:Number(r.debit)||0,side:credit?'Credit':'Debit',
+      nature:String(r.nature||'').trim(),cradleeDate:r.cradleeDate||'',vendorOverride:r.vendorOverride||'',problem:'Mapped as '+(String(r.nature||'').trim()||'—')+' — change it here'};});
+}
+function tnsOpenRemap(sid,ids,label,onDone){
+  if(typeof UnmappedLinesPopup!=='function'){window.alert('The Bank mapping window is not available here — re-map the lines in Bank Statement.');return;}
+  const el=document.createElement('div');document.body.appendChild(el);const root=ReactDOM.createRoot(el);
+  const close=()=>{root.unmount();el.remove();onDone&&onDone();};
+  root.render(React.createElement(UnmappedLinesPopup,{sid,getList:()=>tnsRemapList(sid,ids),title:'✏ Re-map in the software — '+label,
+    intro:'Change the type or vendor of these '+ids.length+' bank line'+(ids.length===1?'':'s')+'. Close this window to go back to Send to Tally; the name check is refreshed.',onClose:close,onNavTab:null}));
+}
 function TallyBankSendModal({sid,onClose}){
   const h=React.createElement;const {toast}=useToast();
   const prevYm=(()=>{const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');})();
@@ -202,16 +217,20 @@ function TallyBankSendModal({sid,onClose}){
               h('td',{style:{padding:'5px 6px'}},n.lines),
               h('td',{style:{padding:'5px 6px'}},picker(n))),
               openKey===n.key&&(n.rows||[]).length?h('tr',null,h('td',{colSpan:4,style:{padding:'2px 6px 10px 24px'}},
+                n.kind!=='bank'&&n.kind!=='bankAcct'?h('div',{style:{display:'flex',gap:8,alignItems:'center',margin:'2px 0 6px'}},
+                  h('button',{type:'button',className:'btn btn-ghost btn-sm','data-tns-remap':n.key,disabled:!!busy,title:'Change the type or vendor of these lines in the software (Bank mapping window)',onClick:()=>tnsOpenRemap(sid,n.rows.map(r=>r.id),n.name||'',()=>setTick(x=>x+1))},'✏ Re-map these '+n.rows.length+' line'+(n.rows.length===1?'':'s')+' in the software'),
+                  h('span',{style:{fontSize:11,color:'var(--text3)'}},'or ✏ one line below')):null,
                 h('div',{style:{maxHeight:300,overflowY:'auto',border:'1px solid var(--border)',borderRadius:8}},h('table',{'data-no-mcards':'','data-tns-lines':n.key,style:{width:'100%',fontSize:11.5,borderCollapse:'collapse'}},
-                  h('thead',null,h('tr',null,['Date','Description','Type','Debit','Credit'].map((x,i)=>h('th',{key:i,style:{textAlign:i>2?'right':'left',padding:'4px 8px',fontSize:11,position:'sticky',top:0,background:'var(--bg2)'}},x)))),
+                  h('thead',null,h('tr',null,['Date','Description','Type','Debit','Credit',''].map((x,i)=>h('th',{key:i,style:{textAlign:i>2&&i<5?'right':'left',padding:'4px 8px',fontSize:11,position:'sticky',top:0,background:'var(--bg2)'}},x)))),
                   h('tbody',null,n.rows.slice().sort((a,b)=>String(tallyIsoOf(a.transactionDate)).localeCompare(String(tallyIsoOf(b.transactionDate)))).map((r,i)=>h('tr',{key:r.id||i,style:{borderTop:'1px solid var(--border)'}},
                     h('td',{style:{padding:'3px 8px',whiteSpace:'nowrap'}},r.transactionDate||''),
                     h('td',{style:{padding:'3px 8px'}},r.description||''),
                     h('td',{style:{padding:'3px 8px',color:'var(--text3)'}},r.nature||''),
                     h('td',{style:{padding:'3px 8px',textAlign:'right'}},Number(r.debit)>0?money(Number(r.debit)):''),
-                    h('td',{style:{padding:'3px 8px',textAlign:'right'}},Number(r.credit)>0?money(Number(r.credit)):'')))),
+                    h('td',{style:{padding:'3px 8px',textAlign:'right'}},Number(r.credit)>0?money(Number(r.credit)):''),
+                    h('td',{style:{padding:'3px 4px',whiteSpace:'nowrap'}},n.kind!=='bank'&&n.kind!=='bankAcct'?h('button',{type:'button',className:'btn btn-ghost btn-sm',style:{fontSize:11,padding:'1px 6px'},disabled:!!busy,title:'Re-map this line in the software',onClick:()=>tnsOpenRemap(sid,[r.id],r.description||'',()=>setTick(x=>x+1))},'✏ Re-map'):null)))),
                   h('tfoot',null,h('tr',{style:{borderTop:'1px solid var(--border)',fontWeight:700}},h('td',{colSpan:3,style:{padding:'4px 8px'}},n.rows.length+' line'+(n.rows.length===1?'':'s')),
-                    h('td',{style:{padding:'4px 8px',textAlign:'right'}},money(n.rows.reduce((t,r)=>t+(Number(r.debit)||0),0))),h('td',{style:{padding:'4px 8px',textAlign:'right'}},money(n.rows.reduce((t,r)=>t+(Number(r.credit)||0),0))))))))):null)))):null),
+                    h('td',{style:{padding:'4px 8px',textAlign:'right'}},money(n.rows.reduce((t,r)=>t+(Number(r.debit)||0),0))),h('td',{style:{padding:'4px 8px',textAlign:'right'}},money(n.rows.reduce((t,r)=>t+(Number(r.credit)||0),0))),h('td',null))))))):null)))):null),
         result?h('div',{style:{marginTop:12,padding:'8px 12px',borderRadius:8,background:result.error||result.failed&&result.failed.length?'rgba(220,38,38,.07)':'rgba(22,163,74,.08)',fontSize:12.5}},
           result.error?result.error:h('div',null,h('b',null,result.sent+' line'+(result.sent===1?'':'s')+' sent to Tally'+(result.ledgersCreated?', '+result.ledgersCreated+' ledger(s) created':'')),
             result.failed.length?h('div',null,result.failed.length+' rejected by Tally:',result.failed.slice(0,10).map((f,i)=>h('div',{key:i},'• '+f))):null)):null,

@@ -1087,6 +1087,12 @@
         eq('Send to Tally: a software name carries its own bank lines (UPI 2, bank 3)',[upi&&upi.name,upi&&upi.rows.map(r=>r.id),bank&&bank.rows.length],['UPI Settlement Receivable',['a','b'],3]);
       }catch(err){results.push({name:'Send to Tally name lines',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Re-map in the software: the chosen lines are listed for the Bank mapping window with their current type.
+        const sid=948;saveBankStatementRows([{id:'a',transactionDate:'02/11/2026',description:'UPI SETTL 1',credit:500,debit:0,nature:'UPI Settlement'},{id:'b',transactionDate:'05/11/2026',description:'INCENTIVE',credit:0,debit:900,nature:'Incentive Payable'}],sid);
+        const L=tnsRemapList(sid,['b']);
+        eq('Send to Tally: Re-map lists just the chosen lines, with their current type',[L.length,L[0].id,L[0].side,L[0].debit,L[0].nature,/Mapped as Incentive Payable/.test(L[0].problem)],[1,'b','Debit',900,'Incentive Payable',true]);
+      }catch(err){results.push({name:'Send to Tally re-map list',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);
