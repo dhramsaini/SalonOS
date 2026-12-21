@@ -1072,6 +1072,14 @@
           [r1.company,r1.ledgers.length,r2.ledgers.length,r2.companies,/Open in Tally now: “Cheris Ent”, “Other Co”/.test(tallyNotOpenMsg('Missing Co',r2.companies))],['Cheris Ent',1,0,['Cheris Ent','Other Co'],true]);
       }catch(err){results.push({name:'Tally company retry',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Tally replies with characters XML does not allow (&#4; in a name): the ledgers are still read.
+        const x='<ENVELOPE><LEDGER NAME="Cash"><PARENT>Cash-in-Hand</PARENT></LEDGER><LEDGER NAME="Nisha&#4; Yadav"><PARENT>Unsecured Loans</PARENT></LEDGER><LEDGER NAME="A &amp; B"><PARENT>Sundry Debtors</PARENT></LEDGER></ENVELOPE>';
+        const bad='<ENVELOPE><LEDGER NAME="Cash"><PARENT>Cash-in-Hand</PARENT></LEDGER><LEDGER NAME="R & D"><PARENT>Indirect Expenses</PARENT></LEDGER></ENVELOPE>';
+        eq('Tally ledgers: replies with control characters or a stray & are still read',
+          [parseTallyLedgersDetailed(x).map(l=>l.name+'|'+l.parent),parseTallyLedgersDetailed(bad).map(l=>l.name)],
+          [['A & B|Sundry Debtors','Cash|Cash-in-Hand','Nisha Yadav|Unsecured Loans'],['Cash','R & D']]);
+      }catch(err){results.push({name:'Tally XML clean',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);

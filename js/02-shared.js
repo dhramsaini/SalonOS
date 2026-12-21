@@ -1577,11 +1577,26 @@ function buildTallyLedgerListRequestXml(company){
     +'<BODY><DESC><STATICVARIABLES><SVCURRENTCOMPANY>'+(company?escapeTallyXml(company):'##SVCurrentCompany')+'</SVCURRENTCOMPANY></STATICVARIABLES>'
     +'<TDL><TDLMESSAGE><COLLECTION NAME="List of Ledgers" ISINITIALIZE="Yes"><TYPE>Ledger</TYPE><FETCH>NAME, PARENT</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>';
 }
+// Tally's XML can carry characters XML does not allow (control characters such as &#4; in ledger
+// names); one of them makes the browser reject the whole reply. Strip them before reading.
+function tallyCleanXml(x){
+  return String(x||'').replace(/&#(?:x0*([0-9a-f]+)|0*([0-9]+));/gi,(m,hx,dc)=>{const n=hx!=null?parseInt(hx,16):Number(dc);return(n<32&&n!==9&&n!==10&&n!==13)?'':m;})
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'');
+}
+function tallyXmlUnescape(t){return String(t||'').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&#(\d+);/g,(m,d)=>String.fromCharCode(Number(d))).replace(/&#x([0-9a-f]+);/gi,(m,h)=>String.fromCharCode(parseInt(h,16))).replace(/&amp;/g,'&');}
+// Last resort when the reply still does not parse: read <LEDGER NAME="…"> … <PARENT>…</PARENT> by pattern.
+function tallyLedgersByPattern(x){
+  const out=[],seen=new Set();const re=/<LEDGER\b([^>]*)>([\s\S]*?)<\/LEDGER>/gi;let m;
+  while((m=re.exec(x))){const a=/NAME="([^"]*)"/i.exec(m[1]);const nm=a?tallyXmlUnescape(a[1]).trim():(((/<NAME>([\s\S]*?)<\/NAME>/i.exec(m[2])||[])[1])?tallyXmlUnescape(/<NAME>([\s\S]*?)<\/NAME>/i.exec(m[2])[1]).trim():'');
+    if(!nm||seen.has(nm))continue;seen.add(nm);const p=/<PARENT[^>]*>([\s\S]*?)<\/PARENT>/i.exec(m[2]);out.push({name:nm,parent:p?tallyXmlUnescape(p[1]).trim():''});}
+  return out.sort((a,b)=>a.name.localeCompare(b.name));
+}
 // Ledgers with their Tally group — [{name,parent}].
 function parseTallyLedgersDetailed(xmlText){
   try{
+    xmlText=tallyCleanXml(xmlText);
     const doc=new DOMParser().parseFromString(xmlText,'text/xml');
-    if(doc.querySelector('parsererror'))return[];
+    if(doc.querySelector('parsererror'))return tallyLedgersByPattern(xmlText);
     const seen=new Set(),out=[];
     Array.from(doc.getElementsByTagName('LEDGER')).forEach(el=>{
       const name=(el.getAttribute('NAME')||'').trim()||((el.getElementsByTagName('NAME')[0]||{}).textContent||'').trim();
@@ -1674,7 +1689,7 @@ function tallyNotOpenMsg(company,companies){
   return(company?'Tally answered, but the company “'+company+'” is not open.':'Tally answered, but no company is open.')+open;
 }
 function parseTallyCompanies(xmlText){
-  try{const doc=new DOMParser().parseFromString(xmlText,'text/xml');
+  try{const doc=new DOMParser().parseFromString(tallyCleanXml(xmlText),'text/xml');
     return Array.from(new Set(Array.from(doc.getElementsByTagName('COMPANY')).map(el=>(el.getAttribute('NAME')||((el.getElementsByTagName('NAME')[0]||{}).textContent)||'').trim()).filter(Boolean)));
   }catch(e){return[];}
 }
@@ -1693,8 +1708,9 @@ function loadTallyLedgerCache(salonId){try{const v=JSON.parse(cachedLocalGet(out
 function saveTallyLedgerCache(salonId,v){safeLocalSet(outletKey('salonos_tally_ledgers',salonId),JSON.stringify(v));}
 function parseTallyLedgerListResponse(xmlText){
   try{
+    xmlText=tallyCleanXml(xmlText);
     const doc=new DOMParser().parseFromString(xmlText,'text/xml');
-    if(doc.querySelector('parsererror'))return[];
+    if(doc.querySelector('parsererror'))return tallyLedgersByPattern(xmlText).map(l=>l.name);
     const names=Array.from(doc.getElementsByTagName('LEDGER')).map(el=>el.getAttribute('NAME')||el.textContent.trim()).filter(Boolean);
     return Array.from(new Set(names)).sort();
   }catch(e){return[];}

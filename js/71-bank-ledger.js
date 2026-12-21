@@ -156,8 +156,7 @@ function BlLedgerManager({sid,inTally,onChanged}){
         h('span',{style:{minWidth:200}},l.name),
         it!==null&&h('span',{style:{fontSize:11,color:it?'var(--green)':'var(--orange)'}},it?'✓ in Tally':'will be created'),
         h('span',{style:{fontSize:11,color:'var(--text3)'}},used?used+' bank line(s)':''),
-        h('select',{className:'form-control',style:{width:'auto',fontSize:11.5,padding:'2px 6px',marginLeft:'auto'},'aria-label':'Group of '+l.name,value:l.group,onChange:e=>{blOwnAdd(sid,l.name,e.target.value);ch();}},blGroupOptions(l.group).map(x=>h('option',{key:x,value:x},x))),
-        h(BlTallyPick,{sid,value:it?l.name:'',label:'Tally ledger for '+l.name,onPick:tl=>{if(String(tl.name).toLowerCase()===String(l.name).toLowerCase()&&tl.parent===l.group)return;if(!window.confirm('Use Tally’s ledger “'+tl.name+'”'+(tl.parent?' ('+tl.parent+')':'')+' in place of “'+l.name+'”?'+(used?'\n'+used+' bank line(s) move to it.':'')+'\nNo new ledger is created in Tally for it.'))return;blLinkToTally(sid,l.name,tl);ch();}}),
+        h('div',{style:{marginLeft:'auto'}},h(BlTallyPick,{sid,value:it?l.name:'',label:'Tally ledger for '+l.name,onPick:tl=>{if(String(tl.name).toLowerCase()===String(l.name).toLowerCase()&&tl.parent===l.group)return;if(!window.confirm('Use Tally’s ledger “'+tl.name+'”'+(tl.parent?' ('+tl.parent+')':'')+' in place of “'+l.name+'”?'+(used?'\n'+used+' bank line(s) move to it.':'')+'\nNo new ledger is created in Tally for it.'))return;blLinkToTally(sid,l.name,tl);ch();}})),
         h('button',{className:'btn btn-ghost btn-sm',style:{color:'var(--red)'},onClick:()=>{if(used){window.alert(l.name+' is used on '+used+' bank line(s) — change those lines first.');return;}if(window.confirm('Remove '+l.name+' from this list?')){blOwnRemove(sid,l.name);ch();}}},'Remove'));}))),
     adding&&h(BlNewLedger,{sid,nature:'Unsecured Loan',onDone:ch,onClose:()=>setAdding(false)}));
 }
