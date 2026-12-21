@@ -84,7 +84,7 @@ function mbLatestBalance(sid,rows,asOfIso){
 
 // ── Master Sheet → Bank Details: other bank accounts (saved straight away) ──
 // Bulk payment file formats (Bank Payment). 'Custom layout' = the account's own columns (payLayout), e.g. read from the bank's sample file.
-const MB_PAY_FORMATS=['Generic','HDFC Bank','ICICI Bank','State Bank of India','IDFC First Bank','Axis Bank','Kotak Mahindra Bank','Custom layout'];
+const MB_PAY_FORMATS=['Generic','HDFC Bank','ICICI Bank','State Bank of India','IDFC First Bank','Axis Bank','Kotak Mahindra Bank',...(typeof BANK_PRESET_COLS!=='undefined'?Object.keys(BANK_PRESET_COLS):[]),'Custom layout'];
 // Bank's sample bulk-upload file → a custom layout: its header row, each column matched to a SalonOS field by name.
 const MB_HEAD_GUESS=[[/payment\s*type|txn\s*type|transaction\s*type|pay\s*mode|mode/i,'paymentType'],[/ifsc/i,'ifsc'],[/debit|remitter|from\s*a\/?c|corporate\s*a\/?c|source/i,'debit'],
   [/benef.*(a\/?c|acc|account)|credit\s*a\/?c|to\s*a\/?c|account\s*(no|number)|a\/c\s*no/i,'account'],[/benef.*name|payee|name/i,'name'],[/amount|amt/i,'amount'],[/e-?mail/i,'email'],

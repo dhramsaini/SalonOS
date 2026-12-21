@@ -1044,7 +1044,7 @@ function MasterSheet({onSelect,salons,setSalons,user}){
           React.createElement('div',{style:{fontSize:11.5,color:'var(--text3)',alignSelf:'center',lineHeight:1.5}},
             form.businessType==='Restaurant'?'Restaurant sheets: Swiggy & Zomato, Food Cost and Service Charge. Salon-only sheets (Appointments, Billing, Clients, Inventory, Incentive Working, Cradlee imports) are hidden.'
               :billSoftIsOther(form)?'Billing is done in '+billSoftOf(form)+': Appointments, Billing and Clients are hidden for this outlet, and collection figures are imported from '+billSoftOf(form)+'.'
-              :billSoftOf(form)===BILL_SOFT_SELF?'Billing is done in this software: Appointments, Billing and Clients are used.'
+              :billSoftOf(form)===BILL_SOFT_SELF?'Billing is done in this software: Appointments, Billing and Clients are used, and the day-wise Cash / Card / UPI collection is taken from Billing (no Cradlee import needed).'
               :'Salon sheets: Appointments, Billing, Clients, Inventory, Incentive Working and the Cradlee imports.')
         ),
         form.businessType==='Restaurant'&&React.createElement('div',{style:{background:'var(--bg3)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:'12px 14px',marginBottom:14}},

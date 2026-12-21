@@ -2809,6 +2809,35 @@ const BANK_LAYOUT_FIELDS={paymentType:'Payment Type',name:'Beneficiary Name',acc
   amount:'Amount',amount2:'Amount (2 decimals)',debit:'Debit Account Number',email:'Email',mobile:'Mobile',remarks:'Remarks',
   dateDmy:'Value Date (DD/MM/YYYY)',dateIso:'Value Date (YYYY-MM-DD)',code:'Employee / Vendor Code',blank:'(Blank column)',fixed:'(Fixed text)'};
 const BANK_LAYOUT_DEFAULT_COLS=['paymentType','name','account','ifsc','amount','debit','email','mobile','remarks'];
+// Ready templates for more banks: the column set commonly used in each bank's corporate bulk NEFT/RTGS upload.
+// Not checked against each bank's current spec: compare with the bank's sample before the first full run (or
+// upload the sample under Master → outlet → Bank accounts → Bank's own template).
+const BANK_PRESET_COLS={
+  'Yes Bank':['paymentType','debit','name','account','ifsc','amount','dateDmy','remarks','email','mobile'],
+  'IndusInd Bank':['paymentType','name','account','ifsc','amount','debit','dateDmy','remarks','email','mobile'],
+  'Federal Bank':['paymentType','name','account','ifsc','amount','debit','dateDmy','remarks','email','mobile'],
+  'RBL Bank':['paymentType','name','account','ifsc','amount','debit','dateDmy','remarks','email','mobile'],
+  'AU Small Finance Bank':['paymentType','name','account','ifsc','amount','debit','dateDmy','remarks','email','mobile'],
+  'Bandhan Bank':['paymentType','name','account','ifsc','amount','debit','dateDmy','remarks'],
+  'IDBI Bank':['name','account','ifsc','amount','paymentType','debit','dateDmy','remarks'],
+  'Bank of Baroda':['name','account','ifsc','amount','paymentType','debit','dateDmy','remarks'],
+  'Punjab National Bank':['name','account','ifsc','amount','paymentType','debit','dateDmy','remarks'],
+  'Canara Bank':['name','account','ifsc','amount','paymentType','debit','dateDmy','remarks'],
+  'Union Bank of India':['name','account','ifsc','amount','paymentType','debit','dateDmy','remarks'],
+  'Bank of India':['name','account','ifsc','amount','paymentType','debit','dateDmy','remarks'],
+  'Indian Bank':['name','account','ifsc','amount','paymentType','debit','dateDmy','remarks'],
+  'Central Bank of India':['name','account','ifsc','amount','paymentType','debit','dateDmy','remarks'],
+  'Indian Overseas Bank':['name','account','ifsc','amount','paymentType','debit','dateDmy','remarks'],
+  'UCO Bank':['name','account','ifsc','amount','paymentType','debit','dateDmy','remarks'],
+  'South Indian Bank':['paymentType','name','account','ifsc','amount','debit','dateDmy','remarks'],
+  'Karur Vysya Bank':['paymentType','name','account','ifsc','amount','debit','dateDmy','remarks'],
+  'City Union Bank':['paymentType','name','account','ifsc','amount','debit','dateDmy','remarks'],
+  'Standard Chartered':['paymentType','debit','name','account','ifsc','amount','dateDmy','remarks','email'],
+  'HSBC':['paymentType','debit','name','account','ifsc','amount','dateDmy','remarks','email'],
+  'DBS Bank':['paymentType','debit','name','account','ifsc','amount','dateDmy','remarks','email'],
+};
+function bankPresetLayout(bank){const c=BANK_PRESET_COLS[bank];if(!c)return null;
+  return{cols:c.map(f=>({field:f,header:BANK_LAYOUT_FIELDS[f].replace(' (DD/MM/YYYY)','')})),headerRow:true,sep:',',typeCodes:false,ext:'csv',preset:bank};}
 function BankLayoutEditor({layout,onChange}){
   const h=React.createElement;
   const cols=layout.cols;
@@ -2874,6 +2903,7 @@ function BankPaymentSheet({period,salon,onNavTab}={}){
     'Axis Bank':'No verified Axis-specific structural difference from the common Bulk NEFT/RTGS format \u2014 same caveat as always: confirm column order with Axis before a full batch.',
     'Kotak Mahindra Bank':'No verified Kotak-specific structural difference from the common Bulk NEFT/RTGS format \u2014 same caveat as always: confirm column order with Kotak before a full batch.',
     'Generic':'Uses the common Bulk NEFT/RTGS format most Indian banks\u2019 portals accept as a starting point. Column order and any extra header row your specific bank wants can vary \u2014 confirm before a full batch.',
+    ...Object.fromEntries(Object.keys(BANK_PRESET_COLS).map(b=>[b,'Ready template with the columns commonly used for '+b+' bulk NEFT/RTGS upload: '+bankPresetLayout(b).cols.map(c=>c.header).join(', ')+'. Not checked against '+b+'’s current file spec — compare with the bank’s sample before the first full run, or upload the sample in Master → outlet → Bank accounts.'])),
     'Custom layout':'Your own column layout, set below to match your bank’s bulk-upload sample exactly (columns, order, header names, separator, N/R/I codes). Saved for this outlet.',
   };
   const [paymentMode,setPaymentMode]=useState('Auto');
@@ -2998,7 +3028,9 @@ function BankPaymentSheet({period,salon,onNavTab}={}){
       const rtgs=rows.length-neft;
       return 'Auto — '+neft+' NEFT, '+rtgs+' RTGS (₹'+RTGS_THRESHOLD.toLocaleString('en-IN')+'+)';
     };
-    if(bankChoice==='Custom layout'){
+    const ownLayout=layout;
+    if(bankChoice==='Custom layout'||BANK_PRESET_COLS[bankChoice]){
+      const layout=BANK_PRESET_COLS[bankChoice]?bankPresetLayout(bankChoice):ownLayout;
       const sep=layout.sep==='tab'?'\t':layout.sep||',';
       const q=v=>{const s=String(v==null?'':v);return(s.indexOf(sep)!==-1||/["\n]/.test(s))?'"'+s.replace(/"/g,'""')+'"':s;};
       const dmy=valueDate?valueDate.split('-').reverse().join('/'):'';
@@ -3024,7 +3056,7 @@ function BankPaymentSheet({period,salon,onNavTab}={}){
       const lines=chosen.map(x=>layout.cols.map(c=>c.field==='fixed'?q(c.header):q(valueFor(x,c.field))).join(sep));
       if(layout.headerRow)lines.unshift(layout.cols.map(c=>c.field==='fixed'?'':q(c.header)).join(sep));
       downloadTextFile((layout.ext==='csv'?'﻿':'')+lines.join('\r\n'),'BankPayment_'+label+'_'+outletTag+'_'+valueDate+'.'+(layout.ext||'csv'),layout.ext==='csv'?'text/csv;charset=utf-8':'text/plain;charset=utf-8');
-      success(chosen.length+' payment(s) exported in your custom layout ('+modeSummary(chosen)+', total ₹'+chosen.reduce((s,x)=>s+(Math.round(Number(amtFor(x))||0)),0).toLocaleString('en-IN')+').'+(missingBank?' '+missingBank+' payee(s) were skipped — missing bank details.':''));
+      success(chosen.length+' payment(s) exported in '+(layout.preset?'the '+layout.preset+' template':'your custom layout')+' ('+modeSummary(chosen)+', total ₹'+chosen.reduce((s,x)=>s+(Math.round(Number(amtFor(x))||0)),0).toLocaleString('en-IN')+').'+(missingBank?' '+missingBank+' payee(s) were skipped — missing bank details.':''));
       return;
     }
     // IDFC FIRST Bank — the bank's own .xlsx template (headers + instruction row, data from row 3).

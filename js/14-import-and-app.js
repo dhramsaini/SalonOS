@@ -528,6 +528,7 @@ function App(){
   const closeSidebar=()=>setSidebarOpen(false);
   const [activePage,setActivePage]=useState('dashboard');
   const [selectedSalon,setSelectedSalon]=useState(null);
+  useEffect(()=>{if(selectedSalon&&typeof billCollSync==='function'){try{billCollSync(selectedSalon.id);}catch(e){}}},[selectedSalon&&selectedSalon.id]);
   // On-screen “Cradlee” follows the open outlet’s billing software; with no outlet open, the one all outlets share.
   if(typeof setBillSoftNow==='function'){const names=[...new Set((SALONS||[]).map(billSoftName))];setBillSoftNow(selectedSalon?billSoftName(SALONS.find(s=>s.id===selectedSalon.id)||selectedSalon):names.length===1?names[0]:'Cradlee');billSoftPatchExcel();}
   const [salonTab,setSalonTab]=useState('master-salary');

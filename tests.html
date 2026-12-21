@@ -1261,6 +1261,19 @@
           ['Staff Room Rent;Rent;Electricity Expenses;Telephone & Internet Expenses;Marketing;Other',true,false,false,true,'As per Zenoti ₹','SalonOS Billing','paymentType,name,account,ifsc,amount,debit,remarks']);
       }catch(err){results.push({name:'Billing software and bank template',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // SalonOS Billing → day-wise collection rows.
+        const B=[{date:'2026-11-02',status:'Paid',paymentMode:'Cash',noGst:true,items:[{name:'Cut',rate:500,qty:1}]},{date:'2026-11-02',status:'Paid',paymentMode:'Split',payments:[{mode:'Card',amount:300},{mode:'UPI',amount:200}],items:[]},
+          {date:'2026-11-02',status:'Cancelled',paymentMode:'Cash',total:999,items:[]},{date:'2026-11-03',status:'Paid',paymentMode:'Package',total:700,items:[]},
+          {date:'2026-11-03',status:'Unpaid',paymentMode:'Cash',total:400,items:[],receipts:[{date:'2026-11-05',mode:'UPI',amount:400}]}];
+        const D=billCollDays(B.map(b=>({...b,total:b.total})));
+        eq('Collection from SalonOS Billing',[JSON.stringify(D['2026-11-02']),D['2026-11-03']||null,JSON.stringify(D['2026-11-05'])],
+          [JSON.stringify({cash:500,card:300,upi:200,wallet:0}),null,JSON.stringify({cash:0,card:0,upi:400,wallet:0})]);
+      }catch(err){results.push({name:'Collection from SalonOS Billing',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
+        const P=bankPresetLayout('Bank of Baroda');
+        eq('More bank templates',[P.cols.map(c=>c.field).join(','),MB_PAY_FORMATS.includes('Yes Bank'),bankPresetLayout('No Such Bank')],['name,account,ifsc,amount,paymentType,debit,dateDmy,remarks',true,null]);
+      }catch(err){results.push({name:'More bank templates',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);

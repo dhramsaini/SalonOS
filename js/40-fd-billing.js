@@ -27,6 +27,35 @@ function fdDaySummary(sid,iso){
   let cr=null;try{if(typeof cradleeDayTotals==='function'){const T=cradleeDayTotals(sid)[iso.split('-').reverse().join('/')];if(T)cr={card:Math.round(T.card),upi:Math.round(T.upi)};}}catch(e){}
   return{bills:live.length,cancelled:L.length-live.length,gross:Math.round(gross),disc:Math.round(disc),gst:Math.round(gst),total:Math.round(total),modes,tips,cradlee:cr};
 }
+// ── Collection from SalonOS Billing (outlet's Software used for Billing = This Software) ──
+// Day-wise Cash / Card / UPI received in Billing, as collection rows (source:'billing') in the same store as
+// the Cradlee import, so Collection Reco, P&L, MTD and bank matching read them. Package / voucher redemptions
+// and unpaid bills are not money received; a later receipt counts on the day it is received.
+function billCollDays(bills){const D={};const add=(iso,mode,amt)=>{amt=Number(amt)||0;if(!iso||!amt)return;const d=D[iso]=D[iso]||{cash:0,card:0,upi:0,wallet:0};
+    const m=String(mode||'').toLowerCase();if(m==='package'||m==='voucher'||m==='unpaid'||m==='split')return;d[m==='cash'?'cash':m==='card'?'card':m==='upi'?'upi':'wallet']+=amt;};
+  (bills||[]).forEach(b=>{if(!b||b.status==='Cancelled'||!b.date)return;
+    if(b.status!=='Unpaid'){const t=typeof billCalc==='function'?billCalc(b):{total:Number(b.total)||0};
+      if(b.paymentMode==='Split')(b.payments||[]).forEach(p=>add(b.date,p.mode,p.amount));
+      else if(b.paymentMode!=='Package'&&b.paymentMode!=='Voucher')add(b.date,b.paymentMode,t.total-(Number(b.packagePaid)||0)-(Number(b.voucherPaid)||0));}
+    (b.receipts||[]).forEach(r=>add(r.date||b.date,r.mode,r.amount));});
+  Object.values(D).forEach(d=>{['cash','card','upi','wallet'].forEach(k=>{d[k]=Math.round(d[k]);});});return D;}
+function billCollRows(sid,bills){const sn=(typeof SALONS!=='undefined'&&SALONS||[]).find(s=>String(s.id)===String(sid))||{};const center=String(sn.name||'').split('—')[0].trim();const D=billCollDays(bills);
+  return Object.keys(D).sort().map(iso=>{const d=D[iso];const total=d.cash+d.card+d.upi+d.wallet;
+    return{id:'bill-'+iso,source:'billing',centerName:center,invoiceDate:iso.split('-').reverse().join('/'),cash:d.cash,card:d.card,upi:d.upi,wallet:d.wallet,district:0,luzo:0,online:0,total,calculatedTotal:total,fileTotal:null,isValid:true};});}
+// Puts Billing's days into the store: a day with bills replaces that day's row; a Billing row whose bills are
+// gone is removed. Locked months are left as they are. Returns the number of days changed.
+function billCollSync(sid,bills){
+  const sn=(typeof SALONS!=='undefined'&&SALONS||[]).find(s=>String(s.id)===String(sid));if(!sn||typeof billSoftOf!=='function'||billSoftOf(sn)!==BILL_SOFT_SELF)return 0;
+  const k=outletKey('salonos_cradlee_collection_rows',sid);let rows=[];try{rows=JSON.parse(cachedLocalGet(k)||'[]')||[];}catch(e){rows=[];}
+  const fresh=billCollRows(sid,bills||(typeof fdBills==='function'?fdBills(sid):[]));const byDay={};fresh.forEach(r=>{byDay[r.invoiceDate]=r;});
+  const locked=r=>typeof isCollectionMonthLockedFor==='function'&&typeof collMonthOf==='function'&&isCollectionMonthLockedFor(sid,collMonthOf(r));
+  const sig=r=>[r.cash,r.card,r.upi,r.wallet].map(x=>Number(x)||0).join('|');let changed=0;const seen=new Set();const out=[];
+  rows.forEach(r=>{const day=String(r&&r.invoiceDate||'');const f=byDay[day];
+    if(locked(r)){out.push(r);if(f)seen.add(day);return;}
+    if(f){if(seen.has(day)){changed++;return;}seen.add(day);if(r.source!=='billing'||sig(r)!==sig(f))changed++;out.push(f);return;}
+    if(r&&r.source==='billing'){changed++;return;}out.push(r);});
+  fresh.forEach(f=>{if(!seen.has(f.invoiceDate)&&!locked(f)){out.push(f);changed++;}});
+  if(changed)safeLocalSet(k,JSON.stringify(out));return changed;}
 function fdBillText(sid,b){
   const t=billCalc(b);const salon=getSalonRecordById(sid)||{};const nm=String(salon.name||'').split('—')[0].trim();
   return'Thank you for visiting '+nm+'!\nBill '+b.id+' · '+b.date.split('-').reverse().join('/')+'\n'+(b.items||[]).map(it=>'• '+it.name+(Number(it.qty)>1?' ×'+it.qty:'')+' — '+FD_M((Number(it.qty)||0)*(Number(it.rate)||0))).join('\n')
@@ -50,7 +79,7 @@ function fdPrintBill(sid,inv){
 function BillingSheet({salon}){
   const h=React.createElement;const {toast}=useToast();const sid=Number(salon&&salon.id)||1;
   const [invoices,setInvoices]=useState(()=>fdBills(sid));const [,setT0]=useState(0);const [regOpen,setRegOpen]=useState(false);const [cpnOpen,setCpnOpen]=useState(false);const [drawerOpen,setDrawerOpen]=useState(false);const [pettyOpen,setPettyOpen]=useState(false);const [tabsOpen,setTabsOpen]=useState(false);const [lim,setLim]=useState(100);const [corpOpen,setCorpOpen]=useState(false);
-  useEffect(()=>{safeLocalSet(outletKey('salonos_billing_invoices',sid),JSON.stringify(invoices));},[invoices,sid]);
+  useEffect(()=>{safeLocalSet(outletKey('salonos_billing_invoices',sid),JSON.stringify(invoices));try{billCollSync(sid,invoices);}catch(e){}},[invoices,sid]);
   const [search,setSearch]=useState('');const [fMode,setFMode]=useState('All');const [fStatus,setFStatus]=useState('All');const [fStaff,setFStaff]=useState('All');
   const [editor,setEditor]=useState(null);const [viewInv,setViewInv]=useState(null);const [impOpen,setImpOpen]=useState(false);const [duesOpen,setDuesOpen]=useState(false);const [vchOpen,setVchOpen]=useState(false);const [refundOf,setRefundOf]=useState(null);const [quickOpen,setQuickOpen]=useState(false);const [gstOpen,setGstOpen]=useState(false);const [archOpen,setArchOpen]=useState(false);const [menuOpen,setMenuOpen]=useState(false);const [dayOpen,setDayOpen]=useState(false);const [dayIso,setDayIso]=useState(fdTodayIso());const [insOpen,setInsOpen]=useState(false);
   // a bill started from an appointment (js/41) — picked up once
