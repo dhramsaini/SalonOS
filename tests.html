@@ -1080,6 +1080,13 @@
           [['A & B|Sundry Debtors','Cash|Cash-in-Hand','Nisha Yadav|Unsecured Loans'],['Cash','R & D']]);
       }catch(err){results.push({name:'Tally XML clean',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Send to Tally name check: each software name keeps the bank lines behind it, so clicking the name can list them.
+        const sid=948;saveTallyLedgerMap({bankLedger:'HDFC Bank'},sid);
+        const rows=[{id:'a',transactionDate:'02/11/2026',description:'UPI SETTL 1',credit:500,debit:0,nature:'UPI Settlement'},{id:'b',transactionDate:'05/11/2026',description:'UPI SETTL 2',credit:700,debit:0,nature:'UPI Settlement'},{id:'c',transactionDate:'06/11/2026',description:'CARD SETTL',credit:300,debit:0,nature:'Card Settlement'}];
+        const needs=tnsNeeds(sid,rows,loadTallyLedgerMap(sid));const upi=needs.find(n=>n.key==='n|UPI Settlement');const bank=needs.find(n=>n.kind==='bank');
+        eq('Send to Tally: a software name carries its own bank lines (UPI 2, bank 3)',[upi&&upi.name,upi&&upi.rows.map(r=>r.id),bank&&bank.rows.length],['UPI Settlement Receivable',['a','b'],3]);
+      }catch(err){results.push({name:'Send to Tally name lines',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);

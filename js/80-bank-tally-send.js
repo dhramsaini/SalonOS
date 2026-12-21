@@ -43,18 +43,18 @@ function tnsLines(sid,fromIso,toIso){
 function tnsNeeds(sid,rows,map){
   const vendors=loadVendors(sid)||[];const m=map||loadTallyLedgerMap(sid);
   const vName=id=>{const v=vendors.find(x=>x.id===id);return(m.vendors&&m.vendors[id])||(v?v.name:String(id));};
-  const by=new Map();const add=(key,o)=>{const e=by.get(key)||{key,...o,lines:0};e.lines++;by.set(key,e);};
+  const by=new Map();const add=(key,o,r)=>{const e=by.get(key)||{key,...o,lines:0,rows:[]};e.lines++;if(r)e.rows.push(r);by.set(key,e);};
   (rows||[]).forEach(r=>{
     const bl=(typeof tallyRowBankLedger==='function'?tallyRowBankLedger(m,r):'')||m.bankLedger||'';
-    if(r.acct&&r.acct!=='primary'&&m.bankLedgers&&m.bankLedgers[r.acct])add('acct|'+r.acct,{kind:'bankAcct',name:bl,parent:'Bank Accounts',acct:r.acct,sid});
-    else add('bank',{kind:'bank',name:bl,parent:'Bank Accounts',sid});
+    if(r.acct&&r.acct!=='primary'&&m.bankLedgers&&m.bankLedgers[r.acct])add('acct|'+r.acct,{kind:'bankAcct',name:bl,parent:'Bank Accounts',acct:r.acct,sid},r);
+    else add('bank',{kind:'bank',name:bl,parent:'Bank Accounts',sid},r);
     const parts=tallyBankSplitParts(r,vendors,vName,m)||[{...tallyBankCounterparty(r,vendors,vName,m),nature:r.nature}];
     const seen=new Set();parts.forEach(cp=>{let key,o;
       if(cp.kind==='vendor'){key='v|'+cp.vendorId;const v=vendors.find(x=>x.id===cp.vendorId);o={kind:'vendor',name:cp.ledger,parent:'Sundry Creditors',vendorId:cp.vendorId,label:v?v.name:''};}
       else if(cp.kind==='suspense'){key='suspense';o={kind:'suspense',name:cp.ledger,parent:cp.parent};}
       else if(cp.nature&&cp.ledger===tallyNatureLedgerName(m,cp.nature)){key='n|'+cp.nature;o={kind:'nature',name:cp.ledger,parent:cp.parent,nature:cp.nature};}
       else{key='own|'+String(cp.ledger).toLowerCase();o={kind:'own',name:cp.ledger,parent:cp.parent,nature:cp.nature};}
-      if(seen.has(key))return;seen.add(key);add(key,o);});
+      if(seen.has(key))return;seen.add(key);add(key,o,r);});
   });
   return[...by.values()];
 }
@@ -108,7 +108,7 @@ function TallyBankSendModal({sid,onClose}){
   const [ledgers,setLedgers]=useState(()=>{const c=loadTallyLedgerCache(sid);return c?c.ledgers:[];});
   const [ledgersAt,setLedgersAt]=useState(()=>{const c=loadTallyLedgerCache(sid);return c?c.fetchedAt:'';});
   const [choices,setChoices]=useState({});
-  const [showOk,setShowOk]=useState(false);
+  const [showOk,setShowOk]=useState(false);const [openKey,setOpenKey]=useState(null);
   const [busy,setBusy]=useState('');const [prog,setProg]=useState(null);const [result,setResult]=useState(null);const [tick,setTick]=useState(0);
   const read=async()=>{
     let c=loadTallyConnectorCfg();
@@ -195,11 +195,23 @@ function TallyBankSendModal({sid,onClose}){
           showOk?h('table',{'data-no-mcards':'',style:{width:'100%',fontSize:12,marginBottom:10}},h('tbody',null,ok.map(n=>h('tr',{key:n.key,style:{borderTop:'1px solid var(--border)'}},h('td',{style:{padding:'3px 6px',width:130,color:'var(--text3)'}},TNS_KIND[n.kind]),h('td',{style:{padding:'3px 6px'}},n.name),h('td',{style:{padding:'3px 6px'}},'= '+n.tally+(n.tallyParent?' · '+n.tallyParent:'')),h('td',{style:{padding:'3px 6px',textAlign:'right',color:'var(--text3)'}},n.lines+' line'+(n.lines===1?'':'s')))))):null,
           missing.length?h('table',{'data-no-mcards':'',style:{width:'100%',fontSize:12.5,borderCollapse:'collapse'}},
             h('thead',null,h('tr',null,['Type','Name in software','Lines','Name in Tally'].map((x,i)=>h('th',{key:i,style:{textAlign:'left',padding:'5px 6px',fontSize:11.5}},x)))),
-            h('tbody',null,missing.map(n=>h('tr',{key:n.key,style:{borderTop:'1px solid var(--border)',background:choices[n.key]?undefined:'rgba(220,38,38,.05)'}},
+            h('tbody',null,missing.map(n=>h(React.Fragment,{key:n.key},h('tr',{style:{borderTop:'1px solid var(--border)',background:choices[n.key]?undefined:'rgba(220,38,38,.05)'}},
               h('td',{style:{padding:'5px 6px',color:'var(--text3)'}},TNS_KIND[n.kind]+(n.nature&&n.kind!=='nature'?' · '+n.nature:'')),
-              h('td',{style:{padding:'5px 6px',fontWeight:600}},n.name||'(no bank ledger set)'),
+              h('td',{style:{padding:'5px 6px',fontWeight:600}},(n.rows||[]).length?h('button',{type:'button','data-tns-open':n.key,title:openKey===n.key?'Hide the lines':'Show the '+n.lines+' bank line'+(n.lines===1?'':'s')+' behind this name',onClick:()=>setOpenKey(k=>k===n.key?null:n.key),
+                  style:{background:'none',border:0,padding:0,font:'inherit',fontWeight:600,color:'var(--accent)',cursor:'pointer',textAlign:'left',textDecoration:'underline dotted'}},(openKey===n.key?'▾ ':'▸ ')+(n.name||'(no bank ledger set)')):(n.name||'(no bank ledger set)')),
               h('td',{style:{padding:'5px 6px'}},n.lines),
-              h('td',{style:{padding:'5px 6px'}},picker(n)))))):null),
+              h('td',{style:{padding:'5px 6px'}},picker(n))),
+              openKey===n.key&&(n.rows||[]).length?h('tr',null,h('td',{colSpan:4,style:{padding:'2px 6px 10px 24px'}},
+                h('div',{style:{maxHeight:300,overflowY:'auto',border:'1px solid var(--border)',borderRadius:8}},h('table',{'data-no-mcards':'','data-tns-lines':n.key,style:{width:'100%',fontSize:11.5,borderCollapse:'collapse'}},
+                  h('thead',null,h('tr',null,['Date','Description','Type','Debit','Credit'].map((x,i)=>h('th',{key:i,style:{textAlign:i>2?'right':'left',padding:'4px 8px',fontSize:11,position:'sticky',top:0,background:'var(--bg2)'}},x)))),
+                  h('tbody',null,n.rows.slice().sort((a,b)=>String(tallyIsoOf(a.transactionDate)).localeCompare(String(tallyIsoOf(b.transactionDate)))).map((r,i)=>h('tr',{key:r.id||i,style:{borderTop:'1px solid var(--border)'}},
+                    h('td',{style:{padding:'3px 8px',whiteSpace:'nowrap'}},r.transactionDate||''),
+                    h('td',{style:{padding:'3px 8px'}},r.description||''),
+                    h('td',{style:{padding:'3px 8px',color:'var(--text3)'}},r.nature||''),
+                    h('td',{style:{padding:'3px 8px',textAlign:'right'}},Number(r.debit)>0?money(Number(r.debit)):''),
+                    h('td',{style:{padding:'3px 8px',textAlign:'right'}},Number(r.credit)>0?money(Number(r.credit)):'')))),
+                  h('tfoot',null,h('tr',{style:{borderTop:'1px solid var(--border)',fontWeight:700}},h('td',{colSpan:3,style:{padding:'4px 8px'}},n.rows.length+' line'+(n.rows.length===1?'':'s')),
+                    h('td',{style:{padding:'4px 8px',textAlign:'right'}},money(n.rows.reduce((t,r)=>t+(Number(r.debit)||0),0))),h('td',{style:{padding:'4px 8px',textAlign:'right'}},money(n.rows.reduce((t,r)=>t+(Number(r.credit)||0),0))))))))):null)))):null),
         result?h('div',{style:{marginTop:12,padding:'8px 12px',borderRadius:8,background:result.error||result.failed&&result.failed.length?'rgba(220,38,38,.07)':'rgba(22,163,74,.08)',fontSize:12.5}},
           result.error?result.error:h('div',null,h('b',null,result.sent+' line'+(result.sent===1?'':'s')+' sent to Tally'+(result.ledgersCreated?', '+result.ledgersCreated+' ledger(s) created':'')),
             result.failed.length?h('div',null,result.failed.length+' rejected by Tally:',result.failed.slice(0,10).map((f,i)=>h('div',{key:i},'• '+f))):null)):null,
