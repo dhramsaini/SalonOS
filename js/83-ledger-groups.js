@@ -351,6 +351,16 @@ function BankSentButtons({sid,ids,rows,onDone}){
     sent.length>0&&h('button',{className:'btn btn-ghost btn-sm',onClick:unmark,title:'Only if they were deleted from '+soft+' — needs a reason'},'↩ Unmark sent ('+sent.length+')'));
 }
 
+// Vendor grids: "Ledger as per Tally Prime" — the Tally ledger each vendor posts to (books kept in Tally only).
+function accVendorTallyLedgerOf(sid,v){try{const m=loadTallyLedgerMap(sid)||{};return(v&&m.vendors&&m.vendors[v.id])||'';}catch(e){return'';}}
+function accVendorTallyCol(sid){
+  if(!accTallyOn(sid))return[];
+  const names=()=>{const L=typeof blTallyLedgers==='function'?blTallyLedgers(sid):[];return{n:L.length,set:new Set(L.map(l=>String(l.name).trim().toLowerCase()))};};
+  return[{key:'tallyLedger',label:'Ledger as per Tally Prime',width:190,get:v=>accVendorTallyLedgerOf(sid,v)||(v&&v.name)||'',
+    render:v=>{const t=accVendorTallyLedgerOf(sid,v);const nm=t||(v&&v.name)||'';const L=names();const inT=L.set.has(String(nm).trim().toLowerCase());const h=React.createElement;
+      if(!t)return h('span',{style:{color:'var(--text3)'},title:'Not linked — Tally uses the vendor name. Open the vendor to pick its Tally ledger.'},nm+(L.n&&inT?' ✓':''));
+      return h('span',{title:L.n?(inT?'In Tally':'Not in Tally yet — created at the next Send to Tally / Tally Export'):'Read ledgers from Tally to check'},nm,L.n?h('span',{style:{color:inT?'var(--green)':'#b26a00',marginLeft:4}},inT?'✓':'⚠'):null);}}];
+}
 // Vendor grids: "Ledger group" column in place of Category (saved group, else the default in grey).
 function accVendorGroupCol(sid){
   const lbl=accChosen(sid)?'Ledger group ('+accSoftLabel(sid)+')':'Ledger group';

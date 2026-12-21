@@ -1192,6 +1192,11 @@
         eq('Bill entry: Ledger as per Tally Prime',[o.__tallyCat===undefined,(loadTallyLedgerMap(sid).categories||{}).Rent,accCatTallyName(sid,{},'Rent'),/ISBILLWISEON|PARTYGSTIN/.test(x),x.includes("<PARENT>Indirect Expenses"+String.fromCharCode(60)+"/PARENT>")],[true,'Rent Paid - Koramangala','Rent Paid - Koramangala',false,true]);
       }catch(err){results.push({name:'Bill Tally ledger',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Vendor list: Ledger as per Tally Prime column reads the vendor-to-Tally link.
+        const sid=97403;saveTallyLedgerMap({vendors:{V7:'28 South Ventures LLP'}},sid);
+        eq('Vendor list: Tally ledger column',[accVendorTallyLedgerOf(sid,{id:'V7'}),accVendorTallyLedgerOf(sid,{id:'V8'}),Array.isArray(accVendorTallyCol(sid))],['28 South Ventures LLP','',true]);
+      }catch(err){results.push({name:'Vendor list Tally column',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);
