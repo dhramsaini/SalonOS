@@ -1156,6 +1156,10 @@
         eq('Bank reconcile: open invoices to ask for',[ob.map(b=>b.invoiceNo).join(','),rcBillBal(ob[0]),rcAskInvoiceFor(951,{id:'r',debit:0,credit:10},'X'),rcAskInvoiceFor(951,{id:'r',debit:10},'EMP:5'),rcAskInvoiceFor(951,{id:'r',debit:10},'')],['B1,B2',200,null,null,null]);
       }catch(err){results.push({name:'Reconcile invoice ask',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Ticked lines: the invoice window shows how many lines follow and offers Skip all.
+        eq('Ticked lines: invoice window takes a queue (more / Skip all)',[typeof RcInvoiceAsk,/more>0/.test(String(RcInvoiceAsk)),/Skip all/.test(String(RcInvoiceAsk))],['function',true,true]);
+      }catch(err){results.push({name:'Ticked invoice queue',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);

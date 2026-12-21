@@ -470,7 +470,7 @@ function rcAskInvoiceFor(sid,row,vendorName){
   if(!row||!(Number(row.debit)>0)||!vendorName||String(vendorName).startsWith('EMP:')||vendorName==='__none__')return null;
   if(typeof controlOn!=='function'||!controlOn('askInvoiceOnVendor',sid))return null;
   const v=(loadVendors(sid)||[]).find(x=>x&&x.name===vendorName);return v?{rowId:row.id,vendorId:v.id}:null;}
-function RcInvoiceAsk({sid,ask,onClose}){
+function RcInvoiceAsk({sid,ask,onClose,more,onSkipAll}){
   const h=React.createElement;const {toast}=useToast();
   const row=bankRowsFor(sid).find(r=>r.id===ask.rowId);const v=(loadVendors(sid)||[]).find(x=>String(x.id)===String(ask.vendorId));
   const bills=v?rcOpenBills(loadVendorInvoices(sid),v.id):[];const deb=row?Number(row.debit)||0:0;
@@ -488,6 +488,7 @@ function RcInvoiceAsk({sid,ask,onClose}){
   return h('div',{className:'modal-overlay'},
     h('div',{className:'modal','data-rc-invask':'1',style:{maxWidth:640,width:'94vw',maxHeight:'90vh',overflowY:'auto'}},
       h('div',{className:'modal-header'},h('div',{className:'modal-title'},'🧾 Against which invoice?'),h('button',{className:'btn btn-ghost btn-sm',onClick:()=>onClose(false)},'✕')),
+      more>0&&h('div',{style:{fontSize:12,color:'var(--accent)',fontWeight:600,marginBottom:6}},more+' more ticked line'+(more===1?'':'s')+' to link after this'),
       h('div',{style:{fontSize:12.5,marginBottom:8}},h('b',null,row.transactionDate),' · ',h('b',null,rupee0(deb)),' paid to ',h('b',null,v.name),
         h('div',{style:{fontSize:11.5,color:'var(--text3)',marginTop:2,wordBreak:'break-word'}},row.description)),
       bills.length?h('table',{className:'rc-table',style:{width:'100%'}},
@@ -510,7 +511,8 @@ function RcInvoiceAsk({sid,ask,onClose}){
       h('div',{style:{display:'flex',gap:8,marginTop:12,flexWrap:'wrap',alignItems:'center'}},
         bills.length>0&&!nb&&h('button',{className:'btn btn-primary btn-sm',onClick:link},'Link '+rupee0(tot)),
         !nb&&h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setNb({invoiceNo:'',invoiceDate:toISO(row.transactionDate)||'',amount:String(Math.max(0,Math.round((deb-tot)*100)/100)||deb),category:v.cat||defaultVendorCategoryFor(sid),gstRate:'0'})},'+ New invoice'),
-        h('button',{className:'btn btn-ghost btn-sm',style:{marginLeft:'auto'},title:'Keep the vendor on this line; link the invoice later',onClick:()=>onClose(false)},'Skip — link later'),
+        h('button',{className:'btn btn-ghost btn-sm',style:{marginLeft:'auto'},title:'Keep the vendor on this line; link the invoice later',onClick:()=>onClose(false)},more>0?'Skip this line':'Skip — link later'),
+        more>0&&onSkipAll&&h('button',{className:'btn btn-ghost btn-sm',title:'Keep the vendor on every remaining line; link invoices later',onClick:onSkipAll},'Skip all '+(more+1)),
         h('span',{style:{fontSize:11,color:'var(--text3)',width:'100%'}},'Turn this question off in Master Settings → Controls → Bank mapping.'))));
 }
 function BankReconcileSheet({salon,period,onNavTab}){
@@ -522,7 +524,7 @@ function BankReconcileSheet({salon,period,onNavTab}){
   const [view,setView]=useState(()=>{try{return localStorage.getItem('sos_rc_view')==='review'?'review':'classic';}catch(e){return'classic';}}); /* classic, or the For review layout (js/75) */
   const [typeF,setTypeF]=useState(null); // salary / vendor / settle / other
   const [panel,setPanel]=useState(null);const [checked,setChecked]=useState(()=>new Set());const [skipped,setSkipped]=useState(()=>new Set());
-  const [rule,setRule]=useState(null);const [invAsk,setInvAsk]=useState(null);const [busy,setBusy]=useState(false);const [showSet,setShowSet]=useState(false);const searchRef=useRef(null);const listRef=useRef(null);const touch=useRef(null);
+  const [rule,setRule]=useState(null);const [invQ,setInvQ]=useState([]);const [busy,setBusy]=useState(false);const [showSet,setShowSet]=useState(false);const searchRef=useRef(null);const listRef=useRef(null);const touch=useRef(null);
   const [phone,setPhone]=useState(()=>typeof matchMedia==='function'&&matchMedia('(max-width:640px)').matches);
   useEffect(()=>{if(typeof matchMedia!=='function')return;const mq=matchMedia('(max-width:640px)');const f=()=>setPhone(mq.matches);mq.addEventListener?mq.addEventListener('change',f):mq.addListener(f);return()=>{mq.removeEventListener?mq.removeEventListener('change',f):mq.removeListener(f);};},[]);
   const data=useMemo(()=>sid==null?null:rcBuild(sid,ym),[sid,ym,tick,storeVersion()]);
@@ -555,17 +557,19 @@ function BankReconcileSheet({salon,period,onNavTab}){
   const bal=rcBalanceCheck(data.all);const acc=rcAccuracy(sid);
   const refresh=()=>setTick(t=>t+1);
   const ok=(it,s)=>{if(!s)return;const e=rcApply(sid,it,s);if(e){toastErr(e);return false;}
-    if(s.apply&&s.apply.type==='patch'){const row=bankRowsFor(sid).find(r=>r.id===it.x.id);const ask=rcAskInvoiceFor(sid,row,(s.apply.patch||{}).vendorOverride);if(ask&&!(row&&row.linkedInvoice))setInvAsk(ask);}const r=rcRuleFor(sid,it,s);if(r)setRule(r);toast('Reconciled · '+s.label,'success');setOpen(null);refresh();return true;};
+    if(s.apply&&s.apply.type==='patch'){const row=bankRowsFor(sid).find(r=>r.id===it.x.id);const ask=rcAskInvoiceFor(sid,row,(s.apply.patch||{}).vendorOverride);if(ask&&!(row&&row.linkedInvoice))setInvQ([ask]);}const r=rcRuleFor(sid,it,s);if(r)setRule(r);toast('Reconciled · '+s.label,'success');setOpen(null);refresh();return true;};
   const applyMany=(L,what)=>{if(!L.length)return;if(locked){toastErr('This month is signed off — reopen it first.');return;}if(!window.confirm('Apply '+L.length+' '+what+'?'))return;setBusy(true);
     let n=0;const errs=[];L.forEach(it=>{const e=rcApply(sid,it,it.s);if(e)errs.push((it.x.date||'')+' '+M(it.x.debit||it.x.credit)+': '+e);else n++;});setBusy(false);setChecked(new Set());refresh();
     toast(n+' line'+(n===1?'':'s')+' reconciled'+(errs.length?' · '+errs.length+' skipped':''),errs.length?'warning':'success');if(errs.length)window.alert('Not applied:\n\n'+errs.slice(0,12).join('\n'));};
   const okAll=()=>applyMany(data.items.filter(i=>i.bucket==='sure'&&i.s&&!i.dup),'“Sure” matches');
   const mapAs=(it,nature,extra)=>{if(locked){toastErr('This month is signed off — reopen it first.');return;}const row=bankRowsFor(sid).find(r=>r.id===it.x.id);if(!row)return;journalBankMapping(sid,row,'Reconcile: '+nature);saveBankLineMapping(sid,row.id,{nature,aiTagged:false,...(extra||{})});
-    {const ask=rcAskInvoiceFor(sid,row,extra&&extra.vendorOverride);if(ask)setInvAsk(ask);}
+    {const ask=rcAskInvoiceFor(sid,row,extra&&extra.vendorOverride);if(ask)setInvQ([ask]);}
     if(it.s)try{noteBankFeedback(sid,it.x,typeof suggestionNature==='function'?(suggestionNature(it.s)||it.s.label):it.s.label,false);}catch(e){}toast('Mapped as '+nature,'success');setOpen(null);refresh();};
   const mapMany=(nature,extra,label,before)=>{const L=data.items.filter(i=>checked.has(i.x.id));if(!L.length||locked)return;const what=label||('as '+nature);if(!window.confirm('Map '+L.length+' ticked line'+(L.length===1?'':'s')+' '+what+'?'))return;
     if(before)before();
-    L.forEach(it=>{const row=bankRowsFor(sid).find(r=>r.id===it.x.id);if(!row)return;journalBankMapping(sid,row,'Reconcile: '+nature);saveBankLineMapping(sid,row.id,{nature,aiTagged:false,...(/Settlement$/.test(nature)?{cradleeDate:bmapPrevDay(row.transactionDate)}:{}),...(extra||{})});});
+    const asks=[];L.forEach(it=>{const row=bankRowsFor(sid).find(r=>r.id===it.x.id);if(!row)return;journalBankMapping(sid,row,'Reconcile: '+nature);saveBankLineMapping(sid,row.id,{nature,aiTagged:false,...(/Settlement$/.test(nature)?{cradleeDate:bmapPrevDay(row.transactionDate)}:{}),...(extra||{})});
+      const ask=!row.linkedInvoice&&rcAskInvoiceFor(sid,row,extra&&extra.vendorOverride);if(ask)asks.push(ask);});
+    if(asks.length)setInvQ(asks);
     toast(L.length+' line'+(L.length===1?'':'s')+' mapped '+what,'success');setChecked(new Set());refresh();};
   const mapManyTally=l=>{const r=typeof tnsResolveTallyPick==='function'?tnsResolveTallyPick(sid,l):{error:'Not available here.'};if(r.error){toastErr(r.error);return;}
     mapMany(r.nature,r.extra,r.how,r.own?()=>{if(typeof blOwnFind==='function'&&!blOwnFind(loadTallyLedgerMap(sid),r.own.name))blOwnAdd(sid,r.own.name,r.own.group);}:null);};
@@ -662,7 +666,7 @@ function BankReconcileSheet({salon,period,onNavTab}){
       h('span',{style:{flex:1}},'🔁 Always map payments to ',h('b',null,rule.payee),' as ',h('b',null,rule.nature+(rule.vendorOverride?' · '+rule.vendorOverride:'')),'?'),
       h('button',{className:'btn btn-primary btn-sm',onClick:()=>{addBankRule(sid,{side:'Debit',sig:'',contains:rule.payee,nature:rule.nature,vendorOverride:rule.vendorOverride||'',dateMode:'setdt'});setRule(null);toast('Rule added — new lines map by themselves on import','success');}},'Add rule'),
       h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setRule(null)},'Not now')),
-    invAsk&&h(RcInvoiceAsk,{key:invAsk.rowId,sid,ask:invAsk,onClose:()=>{setInvAsk(null);refresh();}}),
+    invQ.length>0&&h(RcInvoiceAsk,{key:invQ[0].rowId,sid,ask:invQ[0],more:invQ.length-1,onClose:()=>{setInvQ(q=>q.slice(1));refresh();},onSkipAll:()=>{setInvQ([]);refresh();}}),
     showSet&&h(RcPanel,{title:'Card / UPI settlements by sale day',onClose:()=>setShowSet(false)},
       (()=>{const S=data.settlements.reduce((t,g)=>t+g.sales,0),B=data.settlements.reduce((t,g)=>t+g.bank,0);if(!B)return null;const p=S>0?(S-B)/S*100:null;const okm=p!=null&&p>=-3&&p<=4.5;
         return h('div',{style:{fontSize:12.5,marginBottom:8,padding:'6px 10px',borderRadius:'var(--r)',background:okm?'rgba(46,160,90,0.08)':'rgba(224,165,48,0.12)'}},

@@ -329,7 +329,7 @@ function UnmappedLinesPopup({sid,getList,getRows,title,intro,onClose,onNavTab,on
     return()=>{window.removeEventListener('online',on);window.removeEventListener('offline',off);};},[]);
   const RO=bankMapReadOnly(sid);
   const [pullBusy,setPullBusy]=useState(false);const [pullPlan,setPullPlan]=useState(null);
-  const [crossPrompt,setCrossPrompt]=useState(null);const [quick,setQuick]=useState('');const [listening,setListening]=useState(false);
+  const [crossPrompt,setCrossPrompt]=useState(null);const [linkQ,setLinkQ]=useState([]);const [quick,setQuick]=useState('');const [listening,setListening]=useState(false);
   const [view,setView]=useState(startView||(bankMapReadOnly(sid)&&monthCtx?'review':'map'));const [revTicked,setRevTicked]=useState(()=>new Set());const [revPending,setRevPending]=useState(true);
   const [narrow,setNarrow]=useState(()=>typeof window!=='undefined'&&window.innerWidth<760);
   const rootRef=useRef(null);
@@ -393,6 +393,8 @@ function UnmappedLinesPopup({sid,getList,getRows,title,intro,onClose,onNavTab,on
     setAlloc(a);setLinkErr('');setNb(bills.length?null:{invoiceNo:'',invoiceDate:toISO(x.date)||'',amount:String(x.debit),category:v.cat||defaultVendorCategoryFor(sid),gstRate:'0'});setLinkFor({x,v});};
   // Controls → askInvoiceOnVendor: a payment line just given a vendor asks which invoice(s) it pays.
   const askInvoice=(x,vn)=>{if(x&&x.side==='Debit'&&vn&&typeof controlOn==='function'&&controlOn('askInvoiceOnVendor',sid))setTimeout(()=>startLink({...x,nature:'Vendor Payment',vendorOverride:vn}),0);};
+  // next ticked line waiting for its invoice once the link panel closes (linked, skipped or closed)
+  useEffect(()=>{if(!linkFor&&!payFor&&!advFor&&!splitFor&&!histFor&&linkQ.length){const nx=linkQ[0];setLinkQ(linkQ.slice(1));const rw=rowNow(nx.id)||{};if(!rw.linkedInvoice&&rw.nature==='Vendor Payment')startLink(nx);}},[linkFor,linkQ]);
   const doLink=()=>{const {x,v}=linkFor;if(!bankConflictOk(sid,x)||!dupOk(x)||!mapApprovalOk(sid,x,'Link invoices of '+v.name))return;const row=rowNow(x.id)||{id:x.id,debit:x.debit,transactionDate:x.date};
     const err=linkBankLineToBills(sid,row,v,Object.keys(alloc).map(id=>({id,amount:Number(alloc[id])||0})),onMap);if(err){setLinkErr(err);return;}
     journalBankMapping(sid,row,'Linked to invoices of '+v.name);closePanels();say('Linked to invoices of '+v.name+'.');refresh(true);};
@@ -468,6 +470,10 @@ function UnmappedLinesPopup({sid,getList,getRows,title,intro,onClose,onNavTab,on
   const applyBulk=()=>{const n=bulk.nature;if(!n){say('Choose the Nature to apply.','warn');return;}
     if(n==='Vendor Payment'&&!bulk.vendor&&!window.confirm('No vendor chosen — lines whose narration does not name a known vendor will stay unmapped. Continue?'))return;
     const r=applyBulkTo(tickedList,n,bulk.vendor,bulk.dateMode,bulk.date);setTicked(new Set());refresh();
+    // Controls → askInvoiceOnVendor: each ticked payment line now with a vendor asks for its invoice, one after another.
+    if(n==='Vendor Payment'&&!RO&&controlOn('askInvoiceOnVendor',sid)){const q=tickedList.map(x=>{const rw=rowNow(x.id)||{};if(x.side!=='Debit'||rw.nature!=='Vendor Payment'||rw.linkedInvoice)return null;
+        const x2={...x,nature:'Vendor Payment',vendorOverride:rw.vendorOverride||''};return vendorOfLine(x2)?x2:null;}).filter(Boolean);
+      if(q.length){setLinkQ(q.slice(1));setTimeout(()=>startLink(q[0]),0);}}
     say(r.done+' line'+(r.done===1?'':'s')+' set to '+n+(r.skipped?' · '+r.skipped+' skipped (wrong side for this Nature)':'')+(r.needAppr?' · '+r.needAppr+' need approval / a reason / another role — map them one by one':'')+(r.noDate?' · '+r.noDate+' still need a Date as per Cradlee':'')+'.',r.skipped||r.needAppr||r.noDate?'warn':'ok');};
   const makePlan=sp=>{setPayPlan(null);setAdvPlan(null);setLinkPlan(planBulkBillLinks(sid,tickedList,sp));};
   const makePayPlan=ym=>{if(!payrollOk())return;setAdvPlan(null);setLinkPlan(null);const f=ym&&ym!=='auto'?{year:Number(ym.split('-')[0]),month:Number(ym.split('-')[1])}:null;setPayPlan(planBulkEmployeePay(sid,tickedList,f,rowsAll));};
@@ -666,6 +672,8 @@ function UnmappedLinesPopup({sid,getList,getRows,title,intro,onClose,onNavTab,on
     if(linkFor){const lp=linkFor,x=lp.x;const bills=lp.v?openBillsOf(lp.v):[];const tot=Object.values(alloc).reduce((t,v)=>t+(Number(v)||0),0);
       return h('div',null,
         h('div',{style:{fontSize:15,fontWeight:700,marginBottom:2}},'🔗 Link vendor invoice'),
+        linkQ.length>0&&h('div',{style:{fontSize:12,margin:'2px 0 6px',display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}},h('span',{style:{color:'var(--accent)',fontWeight:600}},linkQ.length+' more ticked line'+(linkQ.length===1?'':'s')+' to link after this'),
+          h('button',{className:'btn btn-ghost btn-sm',style:{padding:'1px 8px',fontSize:11},onClick:()=>closePanels()},'Skip this line'),h('button',{className:'btn btn-ghost btn-sm',style:{padding:'1px 8px',fontSize:11},onClick:()=>{setLinkQ([]);closePanels();}},'Skip all')),
         h('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:10}},x.date+' · '+m(x.debit)+' · '+x.description),
         !lp.v?h('div',{style:{fontSize:12.5}},'Choose the vendor first: set Nature to Vendor Payment and pick the vendor on the line, then 🔗 Invoice again.')
         :h(React.Fragment,null,
