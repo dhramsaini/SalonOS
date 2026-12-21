@@ -470,6 +470,10 @@ function rcAskInvoiceFor(sid,row,vendorName){
   if(!row||!(Number(row.debit)>0)||!vendorName||String(vendorName).startsWith('EMP:')||vendorName==='__none__')return null;
   if(typeof controlOn!=='function'||!controlOn('askInvoiceOnVendor',sid))return null;
   const v=(loadVendors(sid)||[]).find(x=>x&&x.name===vendorName);return v?{rowId:row.id,vendorId:v.id}:null;}
+// Ticking an invoice pays what is left of the bank debit on it (up to its balance); unticking clears it.
+function rcTickAlloc(alloc,bills,id,on,debit){const n={...(alloc||{})};if(!on){delete n[id];return n;}
+  const b=(bills||[]).find(x=>x.id===id);if(!b)return n;const used=Object.keys(n).filter(k=>k!==id).reduce((t,k)=>t+(Number(n[k])||0),0);
+  const left=Math.round((Number(debit||0)-used)*100)/100;const amt=Math.max(0,Math.min(rcBillBal(b),left));n[id]=String(amt>0?amt:rcBillBal(b));return n;}
 function RcInvoiceAsk({sid,ask,onClose,more,onSkipAll}){
   const h=React.createElement;const {toast}=useToast();
   const row=bankRowsFor(sid).find(r=>r.id===ask.rowId);const v=(loadVendors(sid)||[]).find(x=>String(x.id)===String(ask.vendorId));
@@ -492,8 +496,11 @@ function RcInvoiceAsk({sid,ask,onClose,more,onSkipAll}){
       h('div',{style:{fontSize:12.5,marginBottom:8}},h('b',null,row.transactionDate),' · ',h('b',null,rupee0(deb)),' paid to ',h('b',null,v.name),
         h('div',{style:{fontSize:11.5,color:'var(--text3)',marginTop:2,wordBreak:'break-word'}},row.description)),
       bills.length?h('table',{className:'rc-table',style:{width:'100%'}},
-        h('thead',null,h('tr',null,['Invoice no.','Date','Balance','Pay now ₹'].map((t,i)=>h('th',{key:i,className:i>1?'num':''},t)))),
-        h('tbody',null,bills.map(b=>h('tr',{key:b.id},h('td',null,b.invoiceNo||b.id),h('td',null,b.invoiceDate||'—'),h('td',{className:'num'},rupee0(rcBillBal(b))),
+        h('thead',null,h('tr',null,h('th',{style:{width:30}},h('input',{type:'checkbox',title:'Untick all / tick oldest first',checked:Object.keys(alloc).length>0,onChange:e=>{if(!e.target.checked){setAlloc({});return;}const a={};allocateOldestFirst(bills.map(b=>({id:b.id,balance:rcBillBal(b)})),deb).forEach(r=>{if(r.alloc>0)a[r.id]=String(r.alloc);});setAlloc(a);}})),
+          ['Invoice no.','Date','Balance','Pay now ₹'].map((t,i)=>h('th',{key:i,className:i>1?'num':''},t)))),
+        h('tbody',null,bills.map(b=>h('tr',{key:b.id,style:{background:alloc[b.id]?'rgba(47,95,224,0.06)':undefined}},
+          h('td',null,h('input',{type:'checkbox','data-rc-invtick':b.id,checked:!!alloc[b.id],onChange:e=>{const on=e.target.checked;setAlloc(o=>rcTickAlloc(o,bills,b.id,on,deb));}})),
+          h('td',{style:{cursor:'pointer'},title:'Tick / untick',onClick:()=>setAlloc(o=>rcTickAlloc(o,bills,b.id,!o[b.id],deb))},b.invoiceNo||b.id),h('td',null,b.invoiceDate||'—'),h('td',{className:'num'},rupee0(rcBillBal(b))),
           h('td',{className:'num'},h('input',{type:'number',className:'form-control','data-rc-inv':b.id,value:alloc[b.id]||'',onChange:e=>{const val=e.target.value;setAlloc(o=>{const n={...o};if(val)n[b.id]=val;else delete n[b.id];return n;});},style:{...inp,width:110,textAlign:'right',display:'inline-block'}})))))):
         !nb&&h('div',{style:{fontSize:12.5,color:'var(--text3)'}},v.name+' has no unpaid invoice.'),
       bills.length>0&&h('div',{style:{fontSize:12,marginTop:6,color:Math.abs(tot-deb)>1?'#b26a00':'var(--text2)'}},'Set against invoices: '+rupee0(tot)+(Math.abs(tot-deb)>1?' — bank debit is '+rupee0(deb):' ✓')),

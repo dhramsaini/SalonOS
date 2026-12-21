@@ -1172,6 +1172,12 @@
         eq('Bank Statement: ask for the invoice (vendor, new vendor, nature)',[/askInvoiceOnVendor/.test(S),(S.split("askInvoiceForRow(")).length>=4],[true,true]);
       }catch(err){results.push({name:'Bank Statement invoice ask',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Invoice window: tick an invoice → it gets what is left of the debit (up to its balance).
+        const B=[{id:'a',amount:14565,payments:[]},{id:'b',amount:18097,payments:[]},{id:'c',amount:2600,payments:[]}];
+        let a=rcTickAlloc({},B,'c',true,20610);const a1=a.c;a=rcTickAlloc(a,B,'b',true,20610);const a2=a.b;a=rcTickAlloc(a,B,'a',true,20610);const a3=a.a;a=rcTickAlloc(a,B,'c',false,20610);
+        eq('Invoice window: tick to link',[a1,a2,a3,Object.keys(a).join(',')],['2600','18010','14565','b,a']);
+      }catch(err){results.push({name:'Invoice tick',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);
