@@ -114,6 +114,54 @@ function tnsOpenRemap(sid,ids,label,onDone){
   root.render(React.createElement(UnmappedLinesPopup,{sid,getList:()=>tnsRemapList(sid,ids),title:'✏ Re-map in the software — '+label,
     intro:'Change the type or vendor of these '+ids.length+' bank line'+(ids.length===1?'':'s')+'. Close this window to go back to Send to Tally; the name check is refreshed.',onClose:close,onNavTab:null}));
 }
+// ── Bank mapping: the Tally ledger each line posts to, beside “Mapped to” ──
+// The line as it will be once the suggested mapping is accepted (vendor bills → that vendor; salary /
+// incentive / advance payouts → their type; a patch → its fields).
+function tnsRowAfter(row,s){
+  const r={...(row||{})};const a=s&&s.apply;if(!a)return r;
+  if(a.type==='patch'&&a.patch)return{...r,...a.patch};
+  if(a.type==='link'&&a.plan&&a.plan.vendor)return{...r,nature:'Vendor Payment',vendorOverride:a.plan.vendor.name,linkedInvoice:''};
+  if(a.type==='pay'&&a.plan){const L=a.plan.lines||[];return{...r,nature:L.some(l=>Number(l.salaryAmt)>0)?'Salary':'Incentive',vendorOverride:''};}
+  if(a.type==='advance')return{...r,nature:'Advance Salary',vendorOverride:''};
+  return r;
+}
+// {ledger, parent, kind, vendorId, nature, tally (Tally's own name when it has it), inTally (null = Tally not read)}
+function tnsTallyFor(sid,row,s){
+  try{
+    const map=loadTallyLedgerMap(sid)||{};const vendors=loadVendors(sid)||[];
+    const vName=id=>{const v=vendors.find(x=>x.id===id);return(map.vendors&&map.vendors[id])||(v?v.name:String(id));};
+    const r=tnsRowAfter(row,s);if(!r.nature&&!r.vendorOverride&&!r.linkedInvoice)return null;
+    const cp=tallyBankCounterparty(r,vendors,vName,map);if(!cp||!cp.ledger)return null;
+    const c=typeof loadTallyLedgerCache==='function'?loadTallyLedgerCache(sid):null;const L=(c&&c.ledgers)||[];
+    const hit=L.find(l=>String(l.name).trim().toLowerCase()===String(cp.ledger).trim().toLowerCase());
+    return{...cp,tally:hit?hit.name:'',inTally:L.length?!!hit:null};
+  }catch(e){return null;}
+}
+// Maps the software name to a Tally ledger (the same map Send to Tally uses), so both post to one name.
+function tnsMapToTally(sid,cp,tallyName){
+  if(!cp||!tallyName)return false;const map=loadTallyLedgerMap(sid)||{};
+  if(cp.kind==='vendor'&&cp.vendorId!=null)map.vendors={...(map.vendors||{}),[cp.vendorId]:tallyName};
+  else if(cp.kind==='nature'&&cp.nature)map.natures={...(map.natures||{}),[cp.nature]:tallyName};
+  else return false;
+  saveTallyLedgerMap(map,sid);
+  try{logAuditEvent(sid,{entity:'Tally',entityId:'ledger-map',action:'Name mapped to Tally',summary:(cp.kind==='vendor'?'Vendor':'Bank type')+' “'+cp.ledger+'” → Tally “'+tallyName+'”'});}catch(e){}
+  return true;
+}
+function TallyLedgerTag({sid,row,sugg}){
+  const h=React.createElement;const [,t]=useState(0);const [edit,setEdit]=useState(false);
+  const cp=tnsTallyFor(sid,row,sugg);if(!cp)return null;
+  const stop=e=>e.stopPropagation();
+  const canMap=cp.kind==='vendor'||cp.kind==='nature';
+  const c=typeof loadTallyLedgerCache==='function'?loadTallyLedgerCache(sid):null;const L=((c&&c.ledgers)||[]).slice().sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+  return h('div',{onClick:stop,style:{marginTop:5,fontSize:11.5,display:'flex',gap:6,alignItems:'center',flexWrap:'wrap'}},
+    h('span',{style:{color:'var(--text3)'}},'Tally:'),
+    cp.inTally?h('span',{style:{color:'var(--green)',fontWeight:600},title:'Tally has this ledger — the line posts to it'},'✓ '+cp.tally+(cp.parent?' · '+cp.parent:''))
+    :h('span',{style:{color:cp.inTally===false?'#b45309':'var(--text2)',fontWeight:600},title:cp.inTally===false?'Tally has no ledger of this name — map it to Tally’s ledger':'Read ledgers from Tally to check this name'},cp.ledger+(cp.inTally===false?' — not in Tally':'')),
+    canMap&&L.length>0&&!edit?h('button',{type:'button',className:'btn btn-ghost btn-sm',style:{fontSize:11,padding:'1px 7px'},onClick:e=>{stop(e);setEdit(true);}},cp.inTally?'Change':'Map to Tally ledger'):null,
+    edit&&typeof TallyLedgerCombo==='function'?h(TallyLedgerCombo,{ledgers:L,width:240,label:'Tally ledger for '+cp.ledger,placeholder:'🔍 Search '+L.length+' Tally ledgers',
+      onPick:l=>{if(tnsMapToTally(sid,cp,l.name)){setEdit(false);t(x=>x+1);}}}):null,
+    edit?h('button',{type:'button',className:'btn btn-ghost btn-sm',style:{fontSize:11,padding:'1px 7px'},onClick:e=>{stop(e);setEdit(false);}},'Cancel'):null);
+}
 function TallyBankSendModal({sid,onClose}){
   const h=React.createElement;const {toast}=useToast();
   const prevYm=(()=>{const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');})();

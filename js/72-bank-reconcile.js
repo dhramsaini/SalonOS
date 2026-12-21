@@ -645,7 +645,7 @@ function BankReconcileSheet({salon,period,onNavTab}){
               h('td',{className:'num',style:{color:'var(--green)',fontWeight:600}},cr?M(x.credit):''),
               h('td',{className:'num',style:{color:'var(--text3)'}},row.closingBalance!==''&&row.closingBalance!=null&&isFinite(Number(row.closingBalance))?M(row.closingBalance):'—'),
               h('td',{className:'rc-map'},s?h(React.Fragment,null,h('div',{style:{fontWeight:600,color:'var(--text)'}},(s.apply&&s.apply.plan&&s.apply.plan.lines&&s.apply.plan.lines.length>1?'⑂ ':'')+s.label),
-                  s.why&&h('div',{style:{fontSize:11.5,color:'var(--text3)'}},s.why),h('div',null,(s.reasons||[]).slice(0,3).map(chip)))
+                  s.why&&h('div',{style:{fontSize:11.5,color:'var(--text3)'}},s.why),h('div',null,(s.reasons||[]).slice(0,3).map(chip)),typeof TallyLedgerTag==='function'?h(TallyLedgerTag,{sid,row,sugg:s}):null)
                 :h('div',{style:{fontSize:12.5,color:'var(--text2)'}},it.newPayee?it.newPayee+' isn’t a vendor or employee yet':'No match found')),
               h('td',{style:{whiteSpace:'nowrap'}},h('span',{style:{fontSize:11,padding:'2px 8px',borderRadius:999,background:p[2],color:p[1],fontWeight:600}},p[0]+(s?' '+Math.round(s.score*100)+'%':''))),
               h('td',{style:{textAlign:'right',whiteSpace:'nowrap'}},

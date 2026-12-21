@@ -1093,6 +1093,16 @@
         eq('Send to Tally: Re-map lists just the chosen lines, with their current type',[L.length,L[0].id,L[0].side,L[0].debit,L[0].nature,/Mapped as Incentive Payable/.test(L[0].problem)],[1,'b','Debit',900,'Incentive Payable',true]);
       }catch(err){results.push({name:'Send to Tally re-map list',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Bank mapping: the Tally ledger a line will post to (after the suggestion), checked against Tally's list, and mapped to Tally's name.
+        const sid=949;saveTallyLedgerMap({bankLedger:'IDFC Bank'},sid);saveTallyLedgerCache(sid,{ledgers:[{name:'Salary Payable',parent:'Current Liabilities'},{name:'Upi Sales',parent:'Sundry Debtors'}],fetchedAt:new Date().toISOString()});
+        const row={id:'r1',transactionDate:'02/11/2026',description:'UPI',credit:100,debit:0};
+        const a=tnsTallyFor(sid,row,{apply:{type:'patch',patch:{nature:'UPI Settlement'}}});
+        const b=tnsTallyFor(sid,row,{apply:{type:'pay',plan:{lines:[{salaryAmt:500}]}}});
+        tnsMapToTally(sid,a,'Upi Sales');const a2=tnsTallyFor(sid,row,{apply:{type:'patch',patch:{nature:'UPI Settlement'}}});
+        eq('Bank mapping: Tally ledger shown for the line; a name not in Tally is mapped to Tally’s ledger',
+          [a.ledger,a.inTally,b.ledger,b.inTally,a2.ledger,a2.inTally,tnsTallyFor(sid,row,null)],['UPI Settlement Receivable',false,'Salary Payable',true,'Upi Sales',true,null]);
+      }catch(err){results.push({name:'Bank mapping Tally ledger',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);
