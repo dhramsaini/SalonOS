@@ -1160,6 +1160,13 @@
         eq('Ticked lines: invoice window takes a queue (more / Skip all)',[typeof RcInvoiceAsk,/more>0/.test(String(RcInvoiceAsk)),/Skip all/.test(String(RcInvoiceAsk))],['function',true,true]);
       }catch(err){results.push({name:'Ticked invoice queue',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Send to Tally: vendor payments without an invoice are asked for before sending.
+        const V=[{id:'V1',name:'ACME TRADERS'},{id:'V2',name:'BETA CO'}];
+        const R=[{id:1,nature:'Vendor Payment',debit:100,vendorOverride:'ACME TRADERS'},{id:2,nature:'Vendor Payment',debit:50,vendorOverride:'ACME TRADERS',linkedInvoice:'k'},
+          {id:3,nature:'Rent',debit:90},{id:4,nature:'Vendor Payment',credit:20,vendorOverride:'ACME TRADERS'},{id:5,nature:'Vendor Payment',debit:30,vendorOverride:'__none__'},{id:6,nature:'Vendor Payment',debit:40,vendorOverride:'BETA CO'}];
+        eq('Send to Tally: vendor payments with no invoice',tnsNoInvoice(951,R,V),[{rowId:1,vendorId:'V1'},{rowId:6,vendorId:'V2'}]);
+      }catch(err){results.push({name:'Send to Tally invoice ask',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);

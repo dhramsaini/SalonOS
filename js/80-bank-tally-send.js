@@ -183,6 +183,14 @@ function TallyLedgerTag({sid,row,sugg}){
       onPick:l=>{if(tnsMapToTally(sid,cp,l.name)){setEdit(false);t(x=>x+1);}}}):null,
     edit?h('button',{type:'button',className:'btn btn-ghost btn-sm',style:{fontSize:11,padding:'1px 7px'},onClick:e=>{stop(e);setEdit(false);}},'Cancel'):null);
 }
+// Vendor payments about to go to Tally with no invoice linked (Controls → askInvoiceOnVendor): [{rowId,vendorId}].
+function tnsNoInvoice(sid,rows,vendors){
+  vendors=vendors||loadVendors(sid)||[];
+  return(rows||[]).filter(r=>r&&r.nature==='Vendor Payment'&&Number(r.debit)>0&&!r.linkedInvoice&&!r.splits).map(r=>{
+    const vo=String(r.vendorOverride||'');if(vo==='__none__'||vo.startsWith('EMP:'))return null;
+    const v=vo?vendors.find(x=>x&&x.name===vo):(typeof findVendorMatch==='function'?findVendorMatch(r.description,vendors):null);
+    return v?{rowId:r.id,vendorId:v.id}:null;}).filter(Boolean);
+}
 function TallyBankSendModal({sid,onClose}){
   const h=React.createElement;const {toast}=useToast();
   const prevYm=(()=>{const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');})();
@@ -193,6 +201,7 @@ function TallyBankSendModal({sid,onClose}){
   const [ledgersAt,setLedgersAt]=useState(()=>{const c=loadTallyLedgerCache(sid);return c?c.fetchedAt:'';});
   const [choices,setChoices]=useState({});
   const [showOk,setShowOk]=useState(false);const [openKey,setOpenKey]=useState(null);
+  const [invQ,setInvQ]=useState([]);const [invSkip,setInvSkip]=useState(false);
   const [busy,setBusy]=useState('');const [prog,setProg]=useState(null);const [result,setResult]=useState(null);const [tick,setTick]=useState(0);
   const read=async()=>{
     let c=loadTallyConnectorCfg();
@@ -217,10 +226,13 @@ function TallyBankSendModal({sid,onClose}){
   const open=missing.filter(n=>!choices[n.key]);
   const money=x=>'₹'+(Math.round((Number(x)||0)*100)/100).toLocaleString('en-IN',{minimumFractionDigits:2});
   const sum=(L,k)=>L.reduce((t,r)=>t+(Number(r[k])||0),0);
+  const askInv=typeof controlOn==='function'&&controlOn('askInvoiceOnVendor',sid)&&typeof RcInvoiceAsk==='function';
+  const noInv=useMemo(()=>askInv?tnsNoInvoice(sid,lines.ready):[],[sid,lines,askInv,tick]);
   const live=conn.state==='ok';
   const canSend=live&&lines.ready.length>0&&!open.length&&!busy&&ledgers.length>0;
   const saveOnly=()=>{const c=tnsApply(sid,checked,choices);toast('Name mapping saved'+(c.size?' ('+c.size+' marked to create in Tally when sent)':''),'success');setTick(x=>x+1);};
   const send=async()=>{
+    if(noInv.length&&!invSkip){setInvQ(noInv);return;}
     const creates=missing.filter(n=>choices[n.key]==='create').map(n=>n.name);
     const maps=missing.filter(n=>choices[n.key]&&choices[n.key]!=='create');
     if(!window.confirm('Send '+lines.ready.length+' bank line'+(lines.ready.length===1?'':'s')+' of '+RPT_MONTHS[Number(ym.slice(5))-1]+' '+ym.slice(0,4)+' to Tally'+(cfg.company?' (company “'+cfg.company+'”)':'')+'?\n\n'
@@ -287,6 +299,10 @@ function TallyBankSendModal({sid,onClose}){
           lines.held.length?Stat(lines.held.length,'waiting for review','#b45309','Controls → Maker-checker: tick Checked in 🔍 Review'):null,
           Stat(lines.sent.length,'already in Tally','var(--green)'),
           lines.changed.length?Stat(lines.changed.length,'changed after sending','var(--red)','Not sent again — correct them in Tally'):null),
+        noInv.length?h('div',{'data-tns-noinv':noInv.length,style:{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',fontSize:12.5,margin:'0 0 10px',padding:'8px 12px',borderRadius:8,background:'rgba(224,165,48,0.12)'}},
+          h('span',{style:{flex:1,minWidth:220}},'🧾 ',h('b',null,noInv.length+' vendor payment'+(noInv.length===1?'':'s')),' in this send '+(noInv.length===1?'has':'have')+' no invoice linked'+(invSkip?' — you chose to send without linking.':'. Link them before sending.')),
+          h('button',{type:'button',className:'btn btn-primary btn-sm',disabled:!!busy,onClick:()=>setInvQ(noInv)},'Link invoices'),
+          !invSkip?h('button',{type:'button',className:'btn btn-ghost btn-sm',disabled:!!busy,title:'Send these payments without an invoice (on account)',onClick:()=>setInvSkip(true)},'Send without'):null):null,
         h('div',{style:{fontWeight:700,fontSize:14,margin:'6px 0'}},'Name check — software name vs Tally name'),
         !ledgers.length?h('div',{style:{fontSize:12.5,color:'var(--text3)',marginBottom:10}},'Connect to Tally to read its ledger names.')
         :!checked.length?h('div',{style:{fontSize:12.5,color:'var(--text3)',marginBottom:10}},'No lines to send this month.')
@@ -311,7 +327,8 @@ function TallyBankSendModal({sid,onClose}){
           lines.ready.length?h('button',{type:'button',className:'btn btn-ghost',disabled:!!busy,title:'Without the Tally Connector: an Excel of these '+lines.ready.length+' lines in Tally’s voucher import format (Gateway of Tally → Import → Vouchers)',onClick:()=>tnsDownloadExcel(sid,lines.ready,ym)},'⬇ Excel for Tally import'):null,
           !canSend&&!busy?h('span',{style:{fontSize:12,color:'var(--text3)'}},!live?'Tally must be connected to send.':!lines.ready.length?'Nothing ready to send this month.':open.length?'Map every name first ('+open.length+' left).':''):null,
           missing.length&&ledgers.length?h('button',{className:'btn btn-ghost',disabled:!!busy||!Object.keys(choices).length,onClick:saveOnly},'Save name mapping only'):null,
-          h('button',{className:'btn btn-primary'+(busy?' btn-loading':''),disabled:!canSend,onClick:send},'📤 Send '+lines.ready.length+' line'+(lines.ready.length===1?'':'s')+' to Tally')))));
+          h('button',{className:'btn btn-primary'+(busy?' btn-loading':''),disabled:!canSend,onClick:send},'📤 Send '+lines.ready.length+' line'+(lines.ready.length===1?'':'s')+' to Tally')))),
+    invQ.length>0&&h(RcInvoiceAsk,{key:invQ[0].rowId,sid,ask:invQ[0],more:invQ.length-1,onClose:()=>{setInvQ(q=>q.slice(1));setTick(x=>x+1);},onSkipAll:()=>{setInvQ([]);setTick(x=>x+1);}}));
 }
 function TallyBankSendButton({sid}){
   const [open,setOpen]=useState(false);const h=React.createElement;
