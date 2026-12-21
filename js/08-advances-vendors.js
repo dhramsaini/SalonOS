@@ -1006,7 +1006,14 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const [bulkBusy,setBulkBusy]=useState(false);
   const [showPayModal,setShowPayModal]=useState(false);
   const [payMode,setPayMode]=useState('pay'); // 'pay' | 'paid' (mark as paid with date) | 'bank' (map with bank statement)
-  const [bankAll,setBankAll]=useState(false);const [bankQ,setBankQ]=useState('');const [bankLinkFor,setBankLinkFor]=useState(null);
+  const [bankAll,setBankAll]=useState(false);const [bankQ,setBankQ]=useState('');const [bankLinkFor,setBankLinkFor]=useState(null);const [payBankFor,setPayBankFor]=useState(null); // {invId,payId}
+  // Payment History (edit / view invoice): each payment's bank link — 🔗 Linked, or a button to pick the bank debit.
+  const payBankCtl=(invId,p0)=>{const inv=invoices.find(i=>i.id===invId);if(!inv)return null;const p=(inv.payments||[]).find(q=>q.id===p0.id)||p0;
+    if(p.mode==='TDS'||!(Number(p.paidAmount)>0))return null;
+    if(String(p.linkId||'').startsWith('bank-')){const r=bankRows.find(x=>'bank-'+x.id===p.linkId);return React.createElement('span',{className:'badge badge-green','data-pay-banklinked':p.id,title:r?'Bank debit '+r.transactionDate+' ₹'+r.debit+' — '+r.description:'Linked to a bank statement line'},'🔗 Bank');}
+    if(p.mode==='Cash')return null;
+    return React.createElement(React.Fragment,null,React.createElement('button',{className:'btn btn-ghost btn-sm','data-pay-banklink':p.id,style:{padding:'2px 6px',fontSize:10.5},title:'Pick the bank debit that paid this',onClick:()=>setPayBankFor({invId,payId:p.id})},'🔗 Link with Bank'),
+      payBankFor&&payBankFor.invId===invId&&payBankFor.payId===p.id?React.createElement(VpBankLinkModal,{sid:salonId,inv,vendor:vendors.find(x=>x.id===inv.vendorId),payments:[p],bankRows,invoices,onClose:()=>setPayBankFor(null),onLink:(pid,row)=>{linkPaidToBank(inv,pid,row);setPayBankFor(null);}}):null);};
   const linkPaidToBank=(inv,payId,row)=>{const v=vendors.find(x=>x.id===inv.vendorId);const key=invoiceKeyFor(inv);
     setInvoices(prev=>prev.map(i=>i.id===inv.id?{...i,payments:(i.payments||[]).map(p=>p.id===payId?{...p,linkId:'bank-'+row.id}:p)}:i));
     const fresh=loadBankStatementRows(salonId);const upd=fresh.map(r=>r.id===row.id?{...r,linkedInvoice:key,nature:r.nature||'Vendor Payment',...(v&&!r.vendorOverride?{vendorOverride:v.name}:{})}:r);
@@ -2435,6 +2442,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                       p.note&&React.createElement('div',{style:{fontSize:11,color:'var(--text2)',marginTop:1}},p.note)
                     ),
                     React.createElement('div',{style:{display:'flex',alignItems:'center',gap:6}},
+                      payBankCtl(editingInv.id,p),
                       React.createElement('button',{className:'btn btn-ghost btn-sm',style:{padding:'2px 6px',fontSize:10.5},onClick:()=>{setShowInvModal(false);editPayment(editingInv.id,p.id);}},'✎ Edit'),
                       React.createElement('button',{'aria-label':'Delete',className:'btn btn-ghost btn-sm',style:{padding:'2px 6px',fontSize:10.5,color:'var(--red)'},onClick:()=>deletePayment(editingInv.id,p.id)},React.createElement(IconTrash,{size:14}))
                     )
@@ -2582,6 +2590,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                       ),
                       React.createElement('div',{style:{display:'flex',alignItems:'center',gap:6}},
                         React.createElement('span',{className:'badge badge-green'},'Paid'),
+                        payBankCtl(viewInv.id,p),
                         React.createElement('button',{className:'btn btn-ghost btn-sm',style:{padding:'2px 6px',fontSize:10.5},onClick:()=>editPayment(viewInv.id,p.id)},'Edit'),
                         React.createElement('button',{'aria-label':'Delete',className:'btn btn-ghost btn-sm',style:{padding:'2px 6px',fontSize:10.5,color:'var(--red)'},onClick:()=>deletePayment(viewInv.id,p.id)},React.createElement(IconTrash,{size:14}))
                       )
