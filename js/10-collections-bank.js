@@ -5374,6 +5374,13 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
           const split=allocateOldestFirst(open.map(inv=>({id:inv.id,balance:invBalance(inv)})),Number(linkRow.debit)||0).filter(a=>a.alloc>0);
           setLinkSelected(new Set(split.map(a=>a.id)));setLinkAllocations(Object.fromEntries(split.map(a=>[a.id,String(a.alloc)])));
         }},'⚡ Auto-split oldest first'),
+        linkVendorId&&React.createElement('label',{'data-bs-tickall':'1',style:{display:'inline-flex',alignItems:'center',gap:6,fontSize:12,marginLeft:10,marginBottom:8,cursor:'pointer'},title:'Tick: invoices oldest first until the debit is used · Untick: clear every invoice'},
+          React.createElement('input',{type:'checkbox',checked:linkSelected.size>0,onChange:e=>{if(!e.target.checked){setLinkSelected(new Set());setLinkAllocations({});return;}
+            const dk=inv=>{const q=parseInvoiceDateFlexible(inv.invoiceDate);return q?q.y*10000+q.m*100+q.d:0;};
+            const open=vendorInvoices.filter(inv=>inv.vendorId===linkVendorId&&invBalance(inv)>0).sort((x1,x2)=>dk(x1)-dk(x2));
+            const split=allocateOldestFirst(open.map(inv=>({id:inv.id,balance:invBalance(inv)})),Number(linkRow.debit)||0).filter(q=>q.alloc>0);
+            setLinkSelected(new Set(split.map(q=>q.id)));setLinkAllocations(Object.fromEntries(split.map(q=>[q.id,String(q.alloc)])));}}),
+          linkSelected.size>0?'Untick all ('+linkSelected.size+')':'Tick all'),
         linkVendorId&&React.createElement('div',{style:{fontSize:11,color:'var(--text3)',marginBottom:8}},'Tick one or more invoices this payment settles — split a single debit across several invoices by adjusting each amount below.'),
         React.createElement('div',{style:{maxHeight:280,overflowY:'auto'}},
           !linkVendorId?null:(()=>{
