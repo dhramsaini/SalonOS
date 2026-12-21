@@ -1576,7 +1576,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const [invBox,setInvBox]=useState(()=>typeof gridMemGet==='function'?gridMemGet('inv'):{});
   useEffect(()=>{if(typeof gridMemSet==='function')gridMemSet('inv',invBox);},[invBox]);
   const invStatusText=inv=>isPI(inv)?(isPIOpen(inv)?'Pending Tax Invoice':'Settled'):isReducingNote(inv)?inv.docNature:getBalance(inv)<=0?'Cleared':isOverdue(inv)?'Overdue':'Pending';
-  const INV_BOX={invoiceNo:inv=>inv.invoiceNo,docNature:inv=>inv.docNature||'Tax Invoice',vendor:inv=>getVendorName(inv.vendorId)+' '+inv.vendorId,cat:inv=>invGroupOf(inv)+' '+invCategoryOf(inv),desc:inv=>inv.desc,
+  const INV_BOX={invoiceNo:inv=>inv.invoiceNo,docNature:inv=>inv.docNature||'Tax Invoice',vendor:inv=>getVendorName(inv.vendorId)+' '+inv.vendorId,cat:inv=>invGroupOf(inv)+' '+invCategoryOf(inv)+(typeof accCatTallyLedgerOf==='function'?' '+accCatTallyLedgerOf(salonId,invCategoryOf(inv)):''),desc:inv=>inv.desc,
     invoiceDate:inv=>inv.invoiceDate,dueDate:inv=>isPI(inv)?'':inv.dueDate,amount:inv=>Number(inv.amount)+' '+rupee(Number(inv.amount)),pnl:inv=>{const s=invPnlStatus(inv);return s?s.short+' '+s.where:'';},
     paid:inv=>{const p=getPaid(inv);return p+' '+rupee(p);},balance:inv=>{const b=getBalance(inv);return b<=0?'Cleared':b+' '+rupee(b);},status:invStatusText};
   const invBoxOn=Object.keys(invBox).filter(k=>String(invBox[k]||'').trim()&&INV_BOX[k]);
@@ -1809,7 +1809,8 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                   ),
                   React.createElement('td',{'data-xr':i,'data-xc':3,style:{background:sel(3)}},(invCategoryOf(inv)||invGroupOf(inv))?React.createElement('div',null,
                     React.createElement('div',{style:{fontSize:12,fontWeight:500,whiteSpace:'nowrap'}},invCategoryOf(inv)||'—'),
-                    invGroupOf(inv)&&React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:2,whiteSpace:'nowrap'},title:inv.ledgerGroup?'Ledger group saved on this invoice':'Group of its ledger — saved when the invoice is next saved'},invGroupOf(inv)))
+                    invGroupOf(inv)&&React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:2,whiteSpace:'nowrap'},title:inv.ledgerGroup?'Ledger group saved on this invoice':'Group of its ledger — saved when the invoice is next saved'},invGroupOf(inv)),
+                    typeof AccTallyLedgerLine==='function'&&invCategoryOf(inv)?React.createElement(AccTallyLedgerLine,{sid:salonId,cat:invCategoryOf(inv)}):null)
                     :React.createElement('span',{style:{color:'var(--red)',fontSize:11.5}},'No ledger')),
                   React.createElement('td',{'data-xr':i,'data-xc':4,style:{background:sel(4)}},React.createElement('span',{style:{fontSize:12,color:'var(--text2)'}},inv.desc||'—')),
                   React.createElement('td',{'data-xr':i,'data-xc':5,style:{background:sel(5)}},React.createElement('span',{style:{fontSize:12}},inv.invoiceDate||'—')),

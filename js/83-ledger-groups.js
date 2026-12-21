@@ -353,6 +353,14 @@ function BankSentButtons({sid,ids,rows,onDone}){
 
 // Vendor grids: "Ledger as per Tally Prime" — the Tally ledger each vendor posts to (books kept in Tally only).
 function accVendorTallyLedgerOf(sid,v){try{const m=loadTallyLedgerMap(sid)||{};return(v&&m.vendors&&m.vendors[v.id])||'';}catch(e){return'';}}
+// Bills list: the Tally ledger a bill's expense ledger posts to ('' when the books are not in Tally).
+function accCatTallyLedgerOf(sid,cat){if(!cat||!accTallyOn(sid))return'';try{const m=loadTallyLedgerMap(sid)||{};return(m.categories&&m.categories[cat])||cat;}catch(e){return cat;}}
+function AccTallyLedgerLine({sid,cat}){const nm=accCatTallyLedgerOf(sid,cat);if(!nm)return null;const h=React.createElement;
+  const L=typeof blTallyLedgers==='function'?blTallyLedgers(sid):[];const inT=L.some(l=>String(l.name).trim().toLowerCase()===String(nm).trim().toLowerCase());
+  const linked=nm!==cat;
+  return h('div',{'data-bill-tally':'1',style:{fontSize:10.5,marginTop:2,whiteSpace:'nowrap',color:linked?'var(--text2)':'var(--text3)'},
+    title:(linked?'Ledger as per Tally Prime':'Not linked — Tally uses the ledger name. Open a bill of this ledger to pick its Tally ledger.')+(L.length?(inT?' · in Tally':' · not in Tally yet (created at the next Send to Tally / Tally Export)'):'')},
+    'Tally: '+nm,L.length?h('span',{style:{color:inT?'var(--green)':'#b26a00',marginLeft:4}},inT?'✓':'⚠'):null);}
 function accVendorTallyCol(sid){
   if(!accTallyOn(sid))return[];
   const names=()=>{const L=typeof blTallyLedgers==='function'?blTallyLedgers(sid):[];return{n:L.length,set:new Set(L.map(l=>String(l.name).trim().toLowerCase()))};};

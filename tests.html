@@ -1197,6 +1197,10 @@
         eq('Vendor list: Tally ledger column',[accVendorTallyLedgerOf(sid,{id:'V7'}),accVendorTallyLedgerOf(sid,{id:'V8'}),Array.isArray(accVendorTallyCol(sid))],['28 South Ventures LLP','',true]);
       }catch(err){results.push({name:'Vendor list Tally column',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Bills list: the Tally ledger line is blank unless the outlet keeps its books in Tally.
+        eq('Bills list: Tally ledger of a bill',[accCatTallyLedgerOf(97404,''),typeof AccTallyLedgerLine],['','function']);
+      }catch(err){results.push({name:'Bills list Tally ledger',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);
