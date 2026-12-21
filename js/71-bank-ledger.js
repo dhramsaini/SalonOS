@@ -98,8 +98,8 @@ function TallyLedgerCombo({ledgers,onPick,placeholder,width,label,value}){
         h('div',{style:{padding:'8px 10px',fontSize:12,color:'var(--text3)'}},'No Tally ledger matches “'+q+'”'),
       list.length>shown.length&&h('div',{style:{padding:'6px 10px',fontSize:11,color:'var(--text3)'}},'Showing 300 of '+list.length+' — type more to narrow')));
 }
-function BlTallyPick({sid,onPick,width,label}){
-  return React.createElement(TallyLedgerCombo,{ledgers:blTallyLedgers(sid),onPick,width,label});
+function BlTallyPick({sid,onPick,width,label,value}){
+  return React.createElement(TallyLedgerCombo,{ledgers:blTallyLedgers(sid),onPick,width,label,value});
 }
 // Reads Tally's ledger list for the outlet through the SalonOS Tally Connector → {ok, msg}.
 async function blReadTallyLedgers(sid){
@@ -111,7 +111,7 @@ async function blReadTallyLedgers(sid){
     if(!L.length)return{ok:false,msg:tallyNotOpenMsg(c.company,r.companies),companies:r.companies};
     if(r.company!==(c.company||'')){c={...c,company:r.company};saveTallyConnectorCfg(c);}
     saveTallyLedgerCache(sid,{ledgers:L,company:r.company||'',fetchedAt:new Date().toISOString()});
-    return{ok:true,msg:'Read '+L.length+' ledgers from Tally'+(r.company?' ('+r.company+')':'')+'.'};
+    return{ok:true,msg:'Read '+L.length+' ledgers from Tally'+(r.company?' ('+r.company+')':r.openCompany?' ('+r.openCompany+' — the company open in Tally; Tally Integration now uses the one open in Tally)':'')+'.'};
   }catch(e){return{ok:false,msg:e&&e.notRunning?'The SalonOS Tally Connector is not running on this computer — set it up in Tally Export → Settings, open Tally, then try again.':((e&&e.message)||String(e))};}
 }
 // "+ New ledger": name and group; returns the name through onDone.
@@ -157,7 +157,7 @@ function BlLedgerManager({sid,inTally,onChanged}){
         it!==null&&h('span',{style:{fontSize:11,color:it?'var(--green)':'var(--orange)'}},it?'✓ in Tally':'will be created'),
         h('span',{style:{fontSize:11,color:'var(--text3)'}},used?used+' bank line(s)':''),
         h('select',{className:'form-control',style:{width:'auto',fontSize:11.5,padding:'2px 6px',marginLeft:'auto'},'aria-label':'Group of '+l.name,value:l.group,onChange:e=>{blOwnAdd(sid,l.name,e.target.value);ch();}},blGroupOptions(l.group).map(x=>h('option',{key:x,value:x},x))),
-        h(BlTallyPick,{sid,label:'Tally ledger for '+l.name,onPick:tl=>{if(String(tl.name).toLowerCase()===String(l.name).toLowerCase()&&tl.parent===l.group)return;if(!window.confirm('Use Tally’s ledger “'+tl.name+'”'+(tl.parent?' ('+tl.parent+')':'')+' in place of “'+l.name+'”?'+(used?'\n'+used+' bank line(s) move to it.':'')+'\nNo new ledger is created in Tally for it.'))return;blLinkToTally(sid,l.name,tl);ch();}}),
+        h(BlTallyPick,{sid,value:it?l.name:'',label:'Tally ledger for '+l.name,onPick:tl=>{if(String(tl.name).toLowerCase()===String(l.name).toLowerCase()&&tl.parent===l.group)return;if(!window.confirm('Use Tally’s ledger “'+tl.name+'”'+(tl.parent?' ('+tl.parent+')':'')+' in place of “'+l.name+'”?'+(used?'\n'+used+' bank line(s) move to it.':'')+'\nNo new ledger is created in Tally for it.'))return;blLinkToTally(sid,l.name,tl);ch();}}),
         h('button',{className:'btn btn-ghost btn-sm',style:{color:'var(--red)'},onClick:()=>{if(used){window.alert(l.name+' is used on '+used+' bank line(s) — change those lines first.');return;}if(window.confirm('Remove '+l.name+' from this list?')){blOwnRemove(sid,l.name);ch();}}},'Remove'));}))),
     adding&&h(BlNewLedger,{sid,nature:'Unsecured Loan',onDone:ch,onClose:()=>setAdding(false)}));
 }

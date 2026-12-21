@@ -1061,6 +1061,13 @@
         tallySend=async(c,x)=>{asked.push(c.company);return c.company==='Cheris Ent'?'<ENVELOPE><LEDGER NAME="Cash"><PARENT>Cash-in-Hand</PARENT></LEDGER></ENVELOPE>':'<ENVELOPE></ENVELOPE>';};
         tallyConnectorCall=async()=>'<ENVELOPE><COMPANY NAME="Cheris Ent"/><COMPANY NAME="Other Co"/></ENVELOPE>';
         let r1,r2;try{r1=await tallyReadLedgersFor({company:'Cheris Ent - (from 1-Apr-24)'});r2=await tallyReadLedgersFor({company:'Missing Co'});}finally{tallySend=oS;tallyConnectorCall=oC;}
+        // Tally answers to no name, but the one open company (same name) is read as the company open in Tally.
+        tallySend=async c=>c.company===''?'<ENVELOPE><LEDGER NAME="Cash"><PARENT>Cash-in-Hand</PARENT></LEDGER></ENVELOPE>':'<ENVELOPE></ENVELOPE>';
+        tallyConnectorCall=async()=>'<ENVELOPE><COMPANY NAME="M/s Cheris (VB) - (from 1-Apr-24)"/></ENVELOPE>';
+        let r3,r4;try{r3=await tallyReadLedgersFor({company:'M/s Cheris (VB) - (from 1-Apr-24)'});
+          tallyConnectorCall=async()=>'<ENVELOPE><COMPANY NAME="Another Firm"/></ENVELOPE>';r4=await tallyReadLedgersFor({company:'M/s Cheris (VB)'});}finally{tallySend=oS;tallyConnectorCall=oC;}
+        eq('Tally company: only that company open but its name not answered → read the open company; another firm open → not read',
+          [r3.ledgers.length,r3.company,r3.openCompany,r4.ledgers.length],[1,'','M/s Cheris (VB) - (from 1-Apr-24)',0]);
         eq('Tally company: “- (from …)” ending retried without it; a company not open lists the open ones',
           [r1.company,r1.ledgers.length,r2.ledgers.length,r2.companies,/Open in Tally now: “Cheris Ent”, “Other Co”/.test(tallyNotOpenMsg('Missing Co',r2.companies))],['Cheris Ent',1,0,['Cheris Ent','Other Co'],true]);
       }catch(err){results.push({name:'Tally company retry',ok:false,got:String(err&&err.stack||err),want:'no error'});}

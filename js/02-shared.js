@@ -1652,7 +1652,8 @@ function buildTallyCompanyListXml(){
 }
 // Reads Tally's ledgers for cfg.company. Tally lists a company as “Name - (from 1-Apr-24)” but answers
 // only to its own name, so when nothing comes back it tries the name without that ending and any open
-// company with the same base name. → {ledgers, company (the name that answered), companies (open now)}.
+// company with the same base name, and at last the open company itself when it is the only one open.
+// → {ledgers, company (the name that answered; '' = the one open in Tally), companies (open now)}.
 function tallyBaseCompanyName(n){return String(n||'').replace(/\s*-?\s*\(\s*from\s+[^)]*\)\s*$/i,'').trim();}
 async function tallyReadLedgersFor(cfg){
   const c=cfg||{};const ask=async co=>parseTallyLedgersDetailed(await tallySend({...c,company:co},buildTallyLedgerListRequestXml(co)));
@@ -1662,6 +1663,9 @@ async function tallyReadLedgersFor(cfg){
     const base=tallyBaseCompanyName(c.company).toLowerCase();
     const tries=[tallyBaseCompanyName(c.company),...companies.filter(x=>tallyBaseCompanyName(x).toLowerCase()===base),...companies.filter(x=>x.toLowerCase()===String(c.company).toLowerCase())];
     for(const co of Array.from(new Set(tries.filter(Boolean)))){if(co===c.company)continue;try{L=await ask(co);}catch(e){L=[];}if(L.length)return{ledgers:L,company:co,companies};}
+    // Tally answers to none of those names, but it is the only company open: ask the open company itself
+    // (company '' = “the one currently open in Tally”, which is also what vouchers then go to).
+    if(companies.length===1&&tallyBaseCompanyName(companies[0]).toLowerCase()===base){try{L=await ask('');}catch(e){L=[];}if(L.length)return{ledgers:L,company:'',companies,openCompany:companies[0]};}
   }
   return{ledgers:[],company:c.company||'',companies};
 }
