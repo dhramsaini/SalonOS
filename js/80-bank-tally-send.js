@@ -147,6 +147,14 @@ function tnsMapToTally(sid,cp,tallyName){
   try{logAuditEvent(sid,{entity:'Tally',entityId:'ledger-map',action:'Name mapped to Tally',summary:(cp.kind==='vendor'?'Vendor':'Bank type')+' “'+cp.ledger+'” → Tally “'+tallyName+'”'});}catch(e){}
   return true;
 }
+// “UPI Settlement → Upi Sales ✓”: a bank type with the Tally ledger it posts to (Map ticked as… list).
+function tnsNatureTallyLabels(sid,natures){
+  const out={};try{const map=loadTallyLedgerMap(sid)||{};const c=typeof loadTallyLedgerCache==='function'?loadTallyLedgerCache(sid):null;const L=(c&&c.ledgers)||[];
+    const have=new Map(L.map(l=>[String(l.name).trim().toLowerCase(),l.name]));
+    (natures||[]).forEach(n=>{const led=tallyNatureLedgerName(map,n);if(!led){out[n]=n;return;}const hit=have.get(String(led).trim().toLowerCase());
+      out[n]=n+'  →  Tally: '+(hit||led)+(L.length?(hit?'  ✓':'  (not in Tally)'):'');});
+  }catch(e){}return out;
+}
 function TallyLedgerTag({sid,row,sugg}){
   const h=React.createElement;const [,t]=useState(0);const [edit,setEdit]=useState(false);
   const cp=tnsTallyFor(sid,row,sugg);if(!cp)return null;

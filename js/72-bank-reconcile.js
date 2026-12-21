@@ -116,6 +116,19 @@ function rcEmpsNamed(desc,emps){const B=new Set(rcTokens(desc,4));return(emps||[
 // ── Building the list ──
 const RC_LINK_NATURES=new Set(['Vendor Payment','Salary','Incentive']);
 function rcMonthKey(dmy){const iso=toISO(dmy);return iso?iso.slice(0,7):'';}
+// Column search boxes on the reconcile table (like Bank Statement): each box narrows its own column.
+// Amount columns match the digits typed (“20610”, “20,610” or “20610.00”); the rest match text.
+const RC_PILL_TXT={sure:'Sure',check:'Check',new:'New payee',unknown:'Unknown'};
+function rcColMatch(it,cf){
+  if(!cf)return true;const x=it.x||{},row=it.row||{},sg=it.s;
+  const txt=(v,q)=>!q||String(v==null?'':v).toLowerCase().includes(String(q).trim().toLowerCase());
+  const num=(v,q)=>{const d=String(q||'').replace(/[^0-9.]/g,'').replace(/\.0+$/,'');if(!d)return true;const n=Number(v);if(!(n>0)&&v!==0)return false;const a=String(Math.round(n*100)/100);return a.includes(d)||String(Math.round(n)).includes(d);};
+  return txt(x.date,cf.date)&&txt((typeof rcPayeeName==='function'?rcPayeeName(x.description)+' ':'')+(x.description||''),cf.narr)&&txt(row.refNo,cf.ref)
+    &&(!cf.debit||(x.side==='Debit'&&num(x.debit,cf.debit)))&&(!cf.credit||(x.side==='Credit'&&num(x.credit,cf.credit)))
+    &&(!cf.bal||num(row.closingBalance,cf.bal))
+    &&txt(sg?[sg.label,sg.why,(sg.reasons||[]).join(' ')].join(' '):'No match found',cf.map)
+    &&txt((RC_PILL_TXT[it.bucket]||'')+(sg?' '+Math.round(sg.score*100)+'%':''),cf.match);
+}
 function rcItemFromRow(r,problem){const cr=Number(r.credit)>0;return{id:r.id,date:r.transactionDate,description:r.description||'',credit:cr?Number(r.credit)||0:0,debit:cr?0:Number(r.debit)||0,
   side:cr?'Credit':'Debit',nature:String(r.nature||'').trim(),cradleeDate:r.cradleeDate||'',vendorOverride:r.vendorOverride||'',problem};}
 // {items:[{x,row,task,s:{conf,label,why,reasons,apply,score}|null,alts:[]}], done:[rows], settlements:[{day,nature,total,n}], all}
@@ -445,7 +458,7 @@ function BankReconcileSheet({salon,period,onNavTab}){
   const h=React.createElement;const sid=salon&&salon.id;const {toast,error:toastErr}=useToast();
   const cal=typeof periodToCalendar==='function'?periodToCalendar(period):null;
   const [ym,setYm]=useState(()=>cal?cal.year+'-'+String(cal.month+1).padStart(2,'0'):localIsoOf(new Date()).slice(0,7));
-  const [tick,setTick]=useState(0);const [filter,setFilter]=useState('todo');const [q,setQ]=useState('');const [sel,setSel]=useState(0);const [open,setOpen]=useState(null);
+  const [tick,setTick]=useState(0);const [filter,setFilter]=useState('todo');const [q,setQ]=useState('');const [colF,setColF]=useState({});const [sel,setSel]=useState(0);const [open,setOpen]=useState(null);
   const [side,setSide]=useState('all'); // all / Debit / Credit
   const [view,setView]=useState(()=>{try{return localStorage.getItem('sos_rc_view')==='review'?'review':'classic';}catch(e){return'classic';}}); /* classic, or the For review layout (js/75) */
   const [typeF,setTypeF]=useState(null); // salary / vendor / settle / other
@@ -477,7 +490,7 @@ function BankReconcileSheet({salon,period,onNavTab}){
   const total=data.all.length,doneN=data.done.length,pct=total?Math.round(doneN/total*100):100;
   const qq=q.trim().toLowerCase();
   const RANK={sure:0,check:1,new:2,unknown:3};
-  const shown=filter==='done'?[]:data.items.filter(i=>(filter==='todo'||i.bucket===filter)&&(side==='all'||i.x.side===side)&&(!typeF||typeOf(i)===typeF)&&!(phone&&skipped.has(i.x.id))&&(!qq||(i.x.description+' '+(i.s?i.s.label:'')+' '+(i.x.debit||i.x.credit)).toLowerCase().includes(qq)))
+  const shown=filter==='done'?[]:data.items.filter(i=>(filter==='todo'||i.bucket===filter)&&(side==='all'||i.x.side===side)&&(!typeF||typeOf(i)===typeF)&&!(phone&&skipped.has(i.x.id))&&rcColMatch(i,colF)&&(!qq||(i.x.description+' '+(i.s?i.s.label:'')+' '+(i.x.debit||i.x.credit)).toLowerCase().includes(qq)))
     .sort((a,b)=>RANK[a.bucket]-RANK[b.bucket]||String(toISO(a.x.date)||'').localeCompare(String(toISO(b.x.date)||''))); // Sure first, then by date
   const cur=shown[Math.min(sel,shown.length-1)];
   const bal=rcBalanceCheck(data.all);const acc=rcAccuracy(sid);
@@ -598,7 +611,7 @@ function BankReconcileSheet({salon,period,onNavTab}){
     checked.size>0&&h('div',{className:'notice-line',style:{background:'rgba(47,95,224,0.08)',border:'1px solid rgba(47,95,224,0.3)',borderRadius:'var(--r)',padding:'6px 10px',marginBottom:10,fontSize:12.5,display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}},
       h('b',null,checked.size+' ticked'),
       h('button',{className:'btn btn-primary btn-sm',disabled:locked,onClick:()=>applyMany(data.items.filter(i=>checked.has(i.x.id)&&i.s),'ticked lines with their best match')},'✓ OK ticked'),
-      h('select',{className:'form-control',style:{width:'auto',padding:'3px 8px',fontSize:12},value:'',disabled:locked,onChange:e=>{if(e.target.value)mapMany(e.target.value);}},h('option',{value:''},'Map ticked as…'),natureList.map(n=>h('option',{key:n,value:n},n))),
+      h('select',{className:'form-control',style:{width:'auto',padding:'3px 8px',fontSize:12},value:'',disabled:locked,onChange:e=>{if(e.target.value)mapMany(e.target.value);}},h('option',{value:''},'Map ticked as…'),(()=>{const lb=typeof tnsNatureTallyLabels==='function'?tnsNatureTallyLabels(sid,natureList):{};return natureList.map(n=>h('option',{key:n,value:n},lb[n]||n));})()),
       h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setChecked(new Set())},'Clear')),
     // the lines
     filter==='done'?h('div',{className:'card',style:{padding:0}},doneRows.length?h('div',{className:'table-wrap',style:{margin:0}},h('table',{className:'rc-table'},
@@ -625,13 +638,17 @@ function BankReconcileSheet({salon,period,onNavTab}){
     // Statement first (date, narration, ref, debit, credit, balance), then the mapping columns.
     :rv?h(RcReviewTable,{sid,data,shown,cur,setSel,open,setOpen,checked,toggleCheck,setChecked,locked,ok,mapAs,newVendor,onNavTab,listRef,M})
     :h('div',{className:'card',ref:listRef,style:{padding:0}},
-      !shown.length&&h('div',{style:{padding:'28px 16px',textAlign:'center',color:'var(--text3)',fontSize:13}},data.items.length?'Nothing in this filter.':'✓ Every bank line of this month is reconciled.'),
-      shown.length>0&&h('div',{className:'table-wrap',style:{margin:0}},h('table',{className:'rc-table'},
+      !shown.length&&!Object.values(colF).some(Boolean)&&h('div',{style:{padding:'28px 16px',textAlign:'center',color:'var(--text3)',fontSize:13}},data.items.length?'Nothing in this filter.':'✓ Every bank line of this month is reconciled.'),
+      (shown.length>0||Object.values(colF).some(Boolean))&&h('div',{className:'table-wrap',style:{margin:0}},h('table',{className:'rc-table'},
         h('thead',null,
           h('tr',{className:'rc-band'},h('th',{colSpan:7},'Bank statement'),h('th',{colSpan:3,className:'rc-map'},'Mapping')),
           h('tr',null,h('th',{style:{width:28}},h('input',{type:'checkbox',checked:shown.length>0&&shown.every(i=>checked.has(i.x.id)),onChange:e=>setChecked(e.target.checked?new Set(shown.map(i=>i.x.id)):new Set())})),
             h('th',null,'Date'),h('th',null,'Narration'),h('th',null,'Ref no.'),h('th',{className:'num'},'Debit'),h('th',{className:'num'},'Credit'),h('th',{className:'num'},'Balance'),
-            h('th',{className:'rc-map'},'Mapped to'),h('th',null,'Match'),h('th',null,''))),
+            h('th',{className:'rc-map'},'Mapped to'),h('th',null,'Match'),h('th',null,'')),
+          h('tr',{className:'rc-colf'},h('th',null,Object.values(colF).some(Boolean)?h('button',{type:'button',className:'btn btn-ghost btn-sm',style:{fontSize:11,padding:'1px 5px'},title:'Clear the column searches',onClick:()=>setColF({})},'✕'):null),
+            [['date','dd/mm/yyyy'],['narr',shown.length+' record(s)'],['ref',''],['debit','',1],['credit','',1],['bal','',1],['map','',0,'rc-map'],['match','Sure / Check…'],null].map((c,k)=>c?h('th',{key:k,className:c[3]||undefined,style:{padding:'4px 6px'}},
+              h('input',{className:'form-control','data-rc-colf':c[0],value:colF[c[0]]||'',placeholder:c[1],title:'Search this column',onChange:e=>{const v=e.target.value;setColF(o=>({...o,[c[0]]:v}));setSel(0);},
+                style:{fontSize:11.5,padding:'3px 7px',minWidth:c[2]?70:0,textAlign:c[2]?'right':'left'}})):h('th',{key:k})))),
         h('tbody',null,shown.map((it,i)=>{const x=it.x;const s=it.s;const p=pill(it.bucket);const isSel=cur===it;const isOpen=open===x.id;const cr=x.side==='Credit';const row=it.row||{};
           const status=it.task==='bill'?'Vendor Payment · no invoice linked':it.task==='pay'?x.nature+' · no employee linked':x.problem||'';
           return h(React.Fragment,{key:x.id},

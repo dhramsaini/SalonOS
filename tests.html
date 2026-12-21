@@ -1103,6 +1103,20 @@
           [a.ledger,a.inTally,b.ledger,b.inTally,a2.ledger,a2.inTally,tnsTallyFor(sid,row,null)],['UPI Settlement Receivable',false,'Salary Payable',true,'Upi Sales',true,null]);
       }catch(err){results.push({name:'Bank mapping Tally ledger',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Bank reconcile: search boxes per column (date, narration, ref, debit, credit, balance, mapped to, match).
+        const A={x:{date:'02/11/2026',description:'NEFT/IDFB6306/PV Marketing/Cosmetics',side:'Debit',debit:20610,credit:0},row:{refNo:'R1',closingBalance:532941},s:{label:'Pays 2 bills of PV MARKETING',why:'',reasons:['name'],score:0.93},bucket:'sure'};
+        const B={x:{date:'02/11/2026',description:'NEFT/IDFB/Basanti Buddha/Incentive',side:'Debit',debit:7870,credit:0},row:{refNo:'',closingBalance:486038},s:null,bucket:'unknown'};
+        const m=cf=>[A,B].filter(i=>rcColMatch(i,cf)).length;
+        eq('Bank reconcile column search: each column narrows its own data',
+          [m({}),m({narr:'basanti'}),m({debit:'20,610'}),m({credit:'1'}),m({bal:'532941'}),m({map:'pv marketing'}),m({match:'sure 93'}),m({ref:'r1'}),m({date:'02/11',narr:'pv'})],[2,1,1,0,1,1,1,1,1]);
+      }catch(err){results.push({name:'Bank reconcile column search',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
+        // Map ticked as…: each bank type shows the Tally ledger it posts to (mapped name first), marked when Tally lacks it.
+        const sid=950;saveTallyLedgerMap({natures:{'UPI Settlement':'Upi Sales'}},sid);saveTallyLedgerCache(sid,{ledgers:[{name:'Upi Sales',parent:'Sundry Debtors'}],fetchedAt:new Date().toISOString()});
+        const lb=tnsNatureTallyLabels(sid,['UPI Settlement','Card Settlement','Vendor Payment']);
+        eq('Map ticked as: bank types show their Tally ledger',[lb['UPI Settlement'],lb['Card Settlement'],lb['Vendor Payment']],['UPI Settlement  →  Tally: Upi Sales  ✓','Card Settlement  →  Tally: Card Settlement Receivable  (not in Tally)','Vendor Payment']);
+      }catch(err){results.push({name:'Map ticked as Tally labels',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);
