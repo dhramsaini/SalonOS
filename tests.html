@@ -1219,6 +1219,13 @@
           ['trade','expense','tax','bank','party',true,true,true,true,true,true,true,true,false,true,true,true]);
       }catch(err){results.push({name:'Ledger Creation full',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Link with Bank: only debits not mapped yet (or a vendor payment to this vendor with no invoice), not used by another bill.
+        const R=[{id:1,debit:100},{id:2,debit:100,nature:'Salary'},{id:3,debit:100,nature:'Vendor Payment',vendorOverride:'PV MARKETING'},{id:4,debit:100,nature:'Vendor Payment',vendorOverride:'OTHER'},
+          {id:5,debit:100,linkedInvoice:'V1|A'},{id:6,credit:100},{id:7,debit:100},{id:8,debit:50,splits:[1]}];
+        const I=[{payments:[{paidAmount:100,linkId:'bank-7'}]}];
+        eq('Link with Bank: unmapped debits only',vpFreeDebits(R,I,{name:'PV MARKETING'}).map(r=>r.id),[1,3]);
+      }catch(err){results.push({name:'Link with Bank free debits',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);

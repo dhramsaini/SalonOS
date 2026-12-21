@@ -1006,7 +1006,14 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const [bulkBusy,setBulkBusy]=useState(false);
   const [showPayModal,setShowPayModal]=useState(false);
   const [payMode,setPayMode]=useState('pay'); // 'pay' | 'paid' (mark as paid with date) | 'bank' (map with bank statement)
-  const [bankAll,setBankAll]=useState(false);const [bankQ,setBankQ]=useState('');
+  const [bankAll,setBankAll]=useState(false);const [bankQ,setBankQ]=useState('');const [bankLinkFor,setBankLinkFor]=useState(null);
+  const linkPaidToBank=(inv,payId,row)=>{const v=vendors.find(x=>x.id===inv.vendorId);const key=invoiceKeyFor(inv);
+    setInvoices(prev=>prev.map(i=>i.id===inv.id?{...i,payments:(i.payments||[]).map(p=>p.id===payId?{...p,linkId:'bank-'+row.id}:p)}:i));
+    const fresh=loadBankStatementRows(salonId);const upd=fresh.map(r=>r.id===row.id?{...r,linkedInvoice:key,nature:r.nature||'Vendor Payment',...(v&&!r.vendorOverride?{vendorOverride:v.name}:{})}:r);
+    saveBankStatementRows(upd,salonId);setBankRows(upd);
+    try{journalBankMapping(salonId,row,'Linked to paid invoice '+inv.invoiceNo+(v?' of '+v.name:''));}catch(e){}
+    try{logAuditEvent(salonId,{entity:'Vendor bill',entityId:inv.id,action:'Linked with bank',summary:'Payment of '+inv.invoiceNo+' linked to bank debit '+(row.transactionDate||'')+' ₹'+row.debit});}catch(e){}
+    setBankLinkFor(null);toastSuccess('Linked with the bank debit of '+(row.transactionDate||''));};
   const [histInv,setHistInv]=useState(null);
   const [bulkPaidAsk,setBulkPaidAsk]=useState(null); // bulk Mark Paid in Full: {date, mode, ref}
   const openPayFor=(inv,mode)=>{setPayForm({...BLANK_PAY,invoiceId:inv.id,paidAmount:getBalance(inv),paidDate:localTodayIso()});setMatchedBankRowId(null);setPayMode(mode||'pay');setBankAll(mode==='bank');setBankQ('');setShowPayModal(true);};
@@ -1868,7 +1875,9 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                     React.createElement('td',{key:'bl'},
                       bankP.length?React.createElement('span',{style:{fontSize:11.5,color:'var(--green)',whiteSpace:'nowrap'},title:bankP.length+' payment(s) linked to the bank statement'},'🔗 Linked'+(bankP.length>1?' ('+bankP.length+')':''))
                       :can&&!appr?React.createElement('button',{className:'btn btn-sm btn-ghost','data-inv-banklink':inv.id,title:'Pick the bank statement debit that paid this invoice',style:{padding:'4px 9px',whiteSpace:'nowrap'},onClick:()=>openPayFor(inv,'bank')},'🔗 Link with Bank')
-                      :React.createElement('span',{style:{fontSize:11.5,color:'var(--text3)'},title:P.length?'Paid without a bank statement line':''},P.length?'Not linked':'—'))];})(),
+                      :P.length&&!pi?React.createElement(React.Fragment,null,React.createElement('button',{className:'btn btn-sm btn-ghost','data-inv-banklinkpaid':inv.id,title:'Paid without a bank statement line — pick the bank debit that paid it',style:{padding:'4px 9px',whiteSpace:'nowrap'},onClick:()=>setBankLinkFor(inv.id)},'🔗 Not linked — link'),
+                        bankLinkFor===inv.id?React.createElement(VpBankLinkModal,{sid:salonId,inv,vendor:vendors.find(x=>x.id===inv.vendorId),payments:P.filter(p=>!String(p.linkId||'').startsWith('bank-')),bankRows,invoices,onClose:()=>setBankLinkFor(null),onLink:(pid,row)=>linkPaidToBank(inv,pid,row)}):null)
+                      :React.createElement('span',{style:{fontSize:11.5,color:'var(--text3)'}},'—'))];})(),
                   // Status badge
                   React.createElement('td',null,
                     pi
@@ -2490,7 +2499,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
           const payInv0=invoices.find(x=>x.id===payForm.invoiceId);const vendorId=payInv0?.vendorId;
           const vendor=vendors.find(v=>v.id===vendorId);const bal0=payInv0?getBalance(payInv0):0;
           // Suggested: description names the vendor, or the amount equals the balance. "All" lists every unmapped debit.
-          const free=bankRows.filter(r=>Number(r.debit)>0&&!r.linkedInvoice&&!(r.linkedInvoices&&r.linkedInvoices.length));
+          const free=vpFreeDebits(bankRows,invoices,vendor);
           const suggested=r=>(vendor&&findVendorMatch(r.description,[vendor]))||Math.abs(Number(r.debit)-bal0)<1;
           const q=bankQ.trim().toLowerCase();
           const candidates=free.filter(r=>(bankAll||suggested(r))&&(!q||(String(r.description||'')+' '+(r.refNo||'')+' '+r.transactionDate+' '+r.debit).toLowerCase().includes(q)))
@@ -3095,6 +3104,44 @@ function VendorLedgerPanel({salon,invoices,vendors,period}){
 function allocateOldestFirst(items,amount){
   let left=Math.round((Number(amount)||0)*100)/100;
   return items.map(it=>{const take=Math.max(0,Math.min(left,Math.round((Number(it.balance)||0)*100)/100));left=Math.round((left-take)*100)/100;return{...it,alloc:take};});
+}
+// Bank debits free to link to a bill: not linked to an invoice, not split / a transfer, not used by any
+// bill's payment, and either not mapped yet or mapped as a Vendor Payment to this vendor (no invoice linked).
+function vpFreeDebits(bankRows,invoices,vendor){
+  const used=new Set();(invoices||[]).forEach(i=>(i.payments||[]).forEach(p=>{const l=String(p.linkId||'');if(l.startsWith('bank-'))used.add(l.slice(5));}));
+  return(bankRows||[]).filter(r=>r&&Number(r.debit)>0&&!r.linkedInvoice&&!(r.linkedInvoices&&r.linkedInvoices.length)&&!r.splits&&!r.transferOf&&!r.vendorAdvance&&!used.has(String(r.id))
+    &&(!r.nature||(r.nature==='Vendor Payment'&&(!r.vendorOverride||r.vendorOverride==='__none__'||!vendor||r.vendorOverride===vendor.name))));
+}
+// Already-paid bill (e.g. marked paid by hand): link one of its payments to the bank debit that paid it.
+function VpBankLinkModal({sid,inv,vendor,payments,bankRows,invoices,onLink,onClose}){
+  const h=React.createElement;const [payId,setPayId]=useState(()=>(payments[payments.length-1]||{}).id);const [q,setQ]=useState('');const [all,setAll]=useState(false);
+  const p=payments.find(x=>x.id===payId)||payments[0]||{};const amt=Number(p.paidAmount)||0;const pd=toISO(p.paidDate)||'';
+  const free=vpFreeDebits(bankRows,invoices,vendor);
+  const days=r=>{const a=toISO(r.transactionDate);if(!a||!pd)return 999;return Math.abs((new Date(a)-new Date(pd))/864e5);};
+  const near=r=>Math.abs(Number(r.debit)-amt)<1||(vendor&&typeof findVendorMatch==='function'&&findVendorMatch(r.description,[vendor]));
+  const ql=q.trim().toLowerCase();
+  const list=free.filter(r=>(all||ql||near(r))&&(!ql||(String(r.description||'')+' '+(r.refNo||'')+' '+r.transactionDate+' '+r.debit).toLowerCase().includes(ql)))
+    .sort((a,b)=>(Math.abs(Number(a.debit)-amt)<1?0:1)-(Math.abs(Number(b.debit)-amt)<1?0:1)||days(a)-days(b)).slice(0,80);
+  const M=n=>'₹'+(Math.round((Number(n)||0)*100)/100).toLocaleString('en-IN');
+  return h('div',{className:'modal-overlay',style:{zIndex:3000}},
+    h('div',{className:'modal','data-vp-banklink':inv.id,style:{maxWidth:760,width:'94vw',maxHeight:'90vh',overflowY:'auto'}},
+      h('div',{className:'modal-header'},h('div',{className:'modal-title'},'🔗 Link with Bank'),h('button',{className:'btn btn-ghost btn-sm',onClick:onClose},'✕')),
+      h('div',{style:{fontSize:12.5,marginBottom:8}},h('b',null,vendor?vendor.name:''),' · invoice ',h('b',null,inv.invoiceNo),' · ',
+        payments.length>1?h('select',{className:'form-control',value:payId,onChange:e=>setPayId(e.target.value),style:{display:'inline-block',width:'auto',padding:'2px 8px',fontSize:12}},
+          payments.map(x=>h('option',{key:x.id,value:x.id},M(x.paidAmount)+' on '+(x.paidDate||'')+' · '+(x.mode||'')))):
+          h('span',null,'payment ',h('b',null,M(amt)),' on '+(p.paidDate||'')+' · '+(p.mode||''))),
+      h('div',{style:{display:'flex',gap:8,alignItems:'center',marginBottom:8,flexWrap:'wrap'}},
+        h('input',{className:'form-control',placeholder:'Search narration, ref, date or amount…',value:q,onChange:e=>setQ(e.target.value),style:{flex:1,minWidth:200,padding:'4px 8px',fontSize:12.5}}),
+        h('label',{style:{fontSize:12,display:'flex',gap:4,alignItems:'center',cursor:'pointer'}},h('input',{type:'checkbox',checked:all,onChange:e=>setAll(e.target.checked)}),'All unmapped debits ('+free.length+')')),
+      list.length?h('table',{className:'rc-table',style:{width:'100%'}},
+        h('thead',null,h('tr',null,['Date','Narration','Debit',''].map((t,i)=>h('th',{key:i,className:i===2?'num':''},t)))),
+        h('tbody',null,list.map(r=>h('tr',{key:r.id,style:{background:Math.abs(Number(r.debit)-amt)<1?'rgba(46,160,90,0.07)':undefined}},
+          h('td',{style:{whiteSpace:'nowrap'}},r.transactionDate),h('td',{style:{fontSize:12,wordBreak:'break-word'}},r.description,r.nature?h('div',{style:{fontSize:10.5,color:'var(--text3)'}},r.nature+(r.vendorOverride?' · '+r.vendorOverride:'')):null),
+          h('td',{className:'num',style:{whiteSpace:'nowrap'}},M(r.debit),Math.abs(Number(r.debit)-amt)<1?h('div',{style:{fontSize:10.5,color:'var(--green)'}},'same amount'):null),
+          h('td',null,h('button',{className:'btn btn-primary btn-sm','data-vp-pickbank':r.id,onClick:()=>{
+            if(Math.abs(Number(r.debit)-amt)>=1&&!window.confirm('The bank debit is '+M(r.debit)+' but this payment is '+M(amt)+'. Link them anyway?'))return;onLink(p.id,r);}},'Link'))))))
+        :h('div',{style:{fontSize:12.5,color:'var(--text3)',padding:'14px 0'}},all||ql?'No unmapped bank debit matches. Upload the bank statement for that month in Bank → Upload.':'No unmapped debit of the same amount or naming this vendor — tick “All unmapped debits” or search.'),
+      h('div',{style:{textAlign:'right',marginTop:10}},h('button',{className:'btn btn-ghost btn-sm',onClick:onClose},'Close'))));
 }
 function MultiPayModal({invoices,vendors,selectedIds,bankRows,onSave,onClose,initialVendorId,initial}){
   if(initial&&initial.vid&&!initialVendorId)initialVendorId=initial.vid;
