@@ -1956,10 +1956,10 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                 outFilters.TH(OUT_FILTER_COLS[0]),
                 React.createElement('th',{key:'docNature'},'Doc Nature'),
                 outFilters.TH(OUT_FILTER_COLS[1]),outFilters.TH(OUT_FILTER_COLS[2]),outFilters.TH(OUT_FILTER_COLS[3]),outFilters.TH(OUT_FILTER_COLS[4]),
-                React.createElement('th',{key:'paid'},'Paid'),React.createElement('th',{key:'bal'},'Balance'),React.createElement('th',{key:'status'},'Status'),React.createElement('th',{key:'actions'},'Actions')
+                React.createElement('th',{key:'paid'},'Paid'),React.createElement('th',{key:'bal'},'Balance'),React.createElement('th',{key:'banklink'},'Link with Bank'),React.createElement('th',{key:'status'},'Status'),React.createElement('th',{key:'actions'},'Actions')
               )),
               shown.length===0
-                ?React.createElement('tbody',null,React.createElement('tr',null,React.createElement('td',{colSpan:10,style:{textAlign:'center',padding:32,color:'var(--text3)'}},outstandingInv.length===0?'Nothing outstanding — every invoice is fully paid. 🎉':'No outstanding invoices match your search.')))
+                ?React.createElement('tbody',null,React.createElement('tr',null,React.createElement('td',{colSpan:11,style:{textAlign:'center',padding:32,color:'var(--text3)'}},outstandingInv.length===0?'Nothing outstanding — every invoice is fully paid. 🎉':'No outstanding invoices match your search.')))
                 :React.createElement('tbody',null,shown.map((inv,i)=>{
                   const paid=getPaid(inv);
                   const balance=getBalance(inv);
@@ -1974,6 +1974,15 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                     React.createElement('td',{'data-xr':i,'data-xc':4,style:{background:sel(4)}},React.createElement('span',{style:{fontWeight:600,color:'var(--text)'}},rupee(Number(inv.amount)))),
                     React.createElement('td',null,paid>0?React.createElement('span',{style:{color:'var(--green)',fontWeight:600}},rupee(paid)):React.createElement('span',{style:{color:'var(--text3)'}},'—')),
                     React.createElement('td',null,React.createElement('span',{style:{fontWeight:700,color:overdue?'var(--red)':'var(--orange)'}},rupee(balance))),
+                    // Link with Bank: pay the balance from a bank debit not mapped yet; a payment already entered without its bank line can be linked too.
+                    (()=>{const P=(inv.payments||[]).filter(p=>Number(p.paidAmount)>0&&p.mode!=='TDS');const lk=P.filter(p=>String(p.linkId||'').startsWith('bank-'));const un=P.filter(p=>!String(p.linkId||'').startsWith('bank-')&&p.mode!=='Cash');
+                      const can=!isPI(inv)&&!invoiceNeedsApproval(inv,salonId);
+                      return React.createElement('td',null,React.createElement('div',{style:{display:'flex',flexDirection:'column',gap:4,alignItems:'flex-start'}},
+                        lk.length?React.createElement('span',{style:{fontSize:11.5,color:'var(--green)',whiteSpace:'nowrap'}},'🔗 Linked'+(lk.length>1?' ('+lk.length+')':'')):null,
+                        can?React.createElement('button',{className:'btn btn-sm btn-ghost','data-out-banklink':inv.id,title:'Pay the balance from a bank debit that is not mapped yet',style:{padding:'4px 9px',whiteSpace:'nowrap'},onClick:()=>openPayFor(inv,'bank')},'🔗 Link with Bank'):null,
+                        can&&un.length?React.createElement('button',{className:'btn btn-sm btn-ghost','data-out-banklinkpaid':inv.id,title:un.length+' payment(s) entered without the bank line — pick the bank debit',style:{padding:'2px 8px',fontSize:11,whiteSpace:'nowrap'},onClick:()=>setBankLinkFor('out:'+inv.id)},'Link paid ₹'+Math.round(un.reduce((t,p)=>t+Number(p.paidAmount),0)).toLocaleString('en-IN')):null,
+                        bankLinkFor==='out:'+inv.id?React.createElement(VpBankLinkModal,{sid:salonId,inv,vendor:vendors.find(x=>x.id===inv.vendorId),payments:un,bankRows,invoices,onClose:()=>setBankLinkFor(null),onLink:(pid,row)=>linkPaidToBank(inv,pid,row)}):null,
+                        !can&&!lk.length?React.createElement('span',{style:{color:'var(--text3)'}},'—'):null));})(),
                     React.createElement('td',null,React.createElement('span',{className:'badge '+(overdue?'badge-red':'badge-amber')},overdue?'Overdue':'Pending')),
                     React.createElement('td',null,React.createElement('div',{style:{display:'flex',gap:4}},
                       (invoiceNeedsApproval(inv,salonId)?approvalCell(inv):React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(76,175,125,0.15)',border:'1px solid rgba(76,175,125,0.4)',color:'var(--green)',padding:'4px 8px',borderRadius:'var(--r)',cursor:'pointer',fontSize:11,fontWeight:500},onClick:()=>openPayFor(inv,'pay')},'Pay')),
