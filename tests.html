@@ -1041,6 +1041,17 @@
         eq('Daily Sales and Exp: Full page button opens the sheet over the whole window and back',[before,on,off],[[true,''],['🗗 Exit full page','fixed','1'],['','0']]);
       }catch(err){results.push({name:'Daily Sales full page',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Tally Integration: the bank ledger is picked from the ledgers read from Tally (bank ledgers first); an old saved name stays visible.
+        const L=[{name:'Rent',parent:'Indirect Expenses'},{name:'HDFC Bank - CA',parent:'Bank Accounts'},{name:'Axis OD',parent:'Bank OD A/c'}];
+        const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);let picked='';
+        ReactDOM.flushSync(()=>root.render(React.createElement(TallyBankLedgerSelect,{value:'Old Bank',ledgers:L,onChange:v=>{picked=v;}})));
+        const sel=host.querySelector('select');const groups=[...sel.querySelectorAll('optgroup')].map(g=>g.label+':'+[...g.querySelectorAll('option')].map(o=>o.value).join('|'));
+        const oldShown=[...sel.options].some(o=>o.value==='Old Bank'&&/not in Tally/.test(o.textContent));
+        ReactDOM.flushSync(()=>root.render(React.createElement(TallyBankLedgerSelect,{value:'',ledgers:[],onChange:()=>{}})));
+        const empty=host.querySelector('select').options[0].textContent;root.unmount();host.remove();
+        eq('Tally: bank ledger is a dropdown of Tally ledgers, bank ledgers first',[sel.tagName,groups,oldShown,empty],['SELECT',['Bank ledgers:Axis OD|HDFC Bank - CA','Other ledgers:Rent'],true,'— Read ledgers from Tally first —']);
+      }catch(err){results.push({name:'Tally bank ledger dropdown',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Recording an advance needs a generated month-wise Deduction Plan that adds up to the Amount.
         const p=(a,m,s)=>advancePlanProblem(a,m,s)===''?'ok':'blocked';
         eq('Advance: Deduction Plan must be generated (no monthly deduction / no plan / plan ≠ amount are blocked)',

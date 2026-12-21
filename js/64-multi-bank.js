@@ -177,7 +177,7 @@ function MbTallyLedgers({sid,map,updateMap,ledgers,inTally}){
     h('div',{style:{fontSize:11.5,color:'var(--text3)'}},'The ledger above is for the Primary bank account. Other bank accounts of this outlet:'),
     acc.map(a=>{const v=(map.bankLedgers||{})[a.id]||'';const it=v&&inTally?inTally(v):null;return h('div',{key:a.id,style:{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}},
       h('div',{style:{width:200,fontSize:12.5,fontWeight:600}},'🏦 '+mbLabel(a)),
-      h('input',{className:'form-control',style:{width:300},list:'tally-ledger-names',placeholder:'e.g. '+(a.bank||'Bank')+' - '+(a.type||'Current')+' A/c',value:v,onChange:e=>set(a.id,e.target.value)}),
+      typeof TallyBankLedgerSelect==='function'?h(TallyBankLedgerSelect,{value:v,ledgers,onChange:x=>set(a.id,x)}):h('input',{className:'form-control',style:{width:300},list:'tally-ledger-names',value:v,onChange:e=>set(a.id,e.target.value)}),
       it!==null&&v&&h('span',{style:{fontSize:12,color:it?'var(--green)':'var(--orange)'}},it?'✓ in Tally':'Not in Tally yet — it will be created'),
       !v&&suggest(a).map(l=>h('button',{key:l.name,className:'btn btn-ghost btn-sm',onClick:()=>set(a.id,l.name)},'Use “'+l.name+'”')));}));
 }

@@ -1,3 +1,20 @@
+// Bank ledger pickers in Tally Integration → Ledgers: a dropdown of the ledgers read from Tally — bank
+// ledgers (Bank Accounts / Bank OD / Cash Credit groups) first, then every other ledger. A name already
+// saved that Tally does not have stays visible (marked), so nothing is lost; new ones come only from Tally.
+function tallyIsBankLedger(l){const p=String((l&&l.parent)||'');return /bank|o\.?d\b|occ|cash credit|\bcc\b/i.test(p)&&!/cash-in-hand/i.test(p);}
+function TallyBankLedgerSelect({value,onChange,ledgers,width}){
+  const h=React.createElement;const all=Array.isArray(ledgers)?ledgers:[];const v=value||'';
+  const byName=(a,b)=>String(a.name).localeCompare(String(b.name));
+  const bank=all.filter(tallyIsBankLedger).sort(byName),other=all.filter(l=>!tallyIsBankLedger(l)).sort(byName);
+  const known=v&&all.some(l=>String(l.name).toLowerCase()===v.toLowerCase());
+  return h('select',{className:'form-control',style:{width:width||300},value:v,onChange:e=>onChange(e.target.value),
+      title:all.length?'Ledgers read from Tally':'Click ⟳ Read ledgers from Tally to fill this list'},
+    h('option',{value:''},all.length?'— Select bank ledger from Tally —':'— Read ledgers from Tally first —'),
+    v&&!known&&h('option',{value:v},v+' (not in Tally’s list)'),
+    bank.length>0&&h('optgroup',{label:'Bank ledgers'},bank.map(l=>h('option',{key:'b'+l.name,value:l.name},l.name))),
+    other.length>0&&h('optgroup',{label:bank.length?'Other ledgers':'All ledgers'},other.map(l=>h('option',{key:'o'+l.name,value:l.name},l.name+(l.parent?' · '+l.parent:'')))));
+}
+
 
 
 // ── 🌙 Evening auto-sync card (automation phase 3) — switched on per computer (the connector only
@@ -521,7 +538,7 @@ function TallyExportSheet({salon,onNavTab}={}){
     h('div',{className:'card',style:{marginBottom:14}},
       h('div',{style:{display:'flex',gap:10,alignItems:'flex-end',flexWrap:'wrap'}},
         h('div',{className:'form-group',style:{marginBottom:0}},h('label',null,'Bank ledger in Tally *'),
-          h('input',{className:'form-control',style:{width:300},list:'tally-ledger-names',placeholder:'e.g. HDFC Bank - Current A/c',value:map.bankLedger||'',onChange:e=>updateMap({...map,bankLedger:e.target.value})})),
+          h(TallyBankLedgerSelect,{value:map.bankLedger||'',ledgers:ledgerCache&&ledgerCache.ledgers,onChange:v=>updateMap({...map,bankLedger:v})})),
         map.bankLedger&&inTally(map.bankLedger)!==null&&h('span',{style:{fontSize:12,color:inTally(map.bankLedger)?'var(--green)':'var(--orange)',paddingBottom:8}},inTally(map.bankLedger)?'✓ in Tally':'Not in Tally yet — it will be created'),
         h('div',{style:{marginLeft:'auto',display:'flex',gap:6,flexWrap:'wrap'}},
           live&&h('button',{className:'btn btn-ghost btn-sm',disabled:!!busy,onClick:()=>fetchLedgersFromTally(false)},busy==='fetch'?'Reading…':'⟳ Read ledgers from Tally'),
