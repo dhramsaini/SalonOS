@@ -1226,6 +1226,30 @@
         eq('Link with Bank: unmapped debits only',vpFreeDebits(R,I,{name:'PV MARKETING'}).map(r=>r.id),[1,3]);
       }catch(err){results.push({name:'Link with Bank free debits',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Bank line ↔ bill links: one shape, one 'taken' rule; unlink keeps a hand-entered payment.
+        const r1={id:9,linkedInvoice:'V1|A,V1|B',linkedInvoices:['V1|B','V1|C']};
+        const inv=[{id:'I1',vendorId:'V1',invoiceNo:'A',payments:[{id:'P1',paidAmount:100,linkId:'bank-9'},{id:'P2',paidAmount:50,linkId:'bank-9',bankLinkedManual:true},{id:'P3',paidAmount:10}]}];
+        const st=bankStripLink(inv,'bank-9')[0].payments;
+        eq('Bank links: keys, taken, unlink',[bankRowInvKeys(r1).join(';'),bankRowKeysPatch(['V1|A','V1|A','V1|B']).linkedInvoice,bankRowTaken({id:1,debit:5}),bankRowTaken({id:1,linkedAdvance:[1]}),bankRowTaken({id:1,vendorAdvance:{amount:5}}),
+          st.map(p=>p.id).join(','),st[0].linkId===undefined,st[0].bankLinkedManual===undefined,vendorAdvanceLeft({debit:100,vendorAdvance:{amount:100,applied:40}})],
+          ['V1|A;V1|B;V1|C','V1|A,V1|B',false,true,true,'P2,P3',true,true,60]);
+        // Tally: TDS of a bank-linked bill goes as its own journal; the bank part does not; bill references.
+        const ti=vendorPaymentTallyItems([{id:'I2',vendorId:'V1',invoiceNo:'B7',payments:[{paidAmount:900,paidDate:'2026-11-05',mode:'Bank Transfer',linkId:'bank-4'},{paidAmount:100,paidDate:'2026-11-05',mode:'TDS',linkId:'bank-4'}]}],[]);
+        const bb=tallyBankBills({id:4,debit:1000},[{invoiceNo:'B7',payments:[{paidAmount:900,linkId:'bank-4'},{paidAmount:100,mode:'TDS',linkId:'bank-4'}]}]);
+        const ax=tallyBillAllocXml([{no:'B7',amt:900},{no:'',amt:100,type:'On Account'}],false);
+        const pv=buildTallyPurchaseVouchersXml([{invoiceNo:'B7',amount:1000,taxable:1000,vendorId:'V1',invoiceDate:'05/11/2026'}],()=>'Vend',()=>'Purchase',false,{billRefs:true});
+        eq('Tally: linked TDS journal and bill references',[ti.length,ti[0]&&ti[0].kind,ti[0]&&ti[0].amount,bb.map(b=>b.no+':'+b.amt+':'+(b.type||'')).join(';'),ax.split('BILLALLOCATIONS.LIST').length-1,ax.includes('Agst Ref'),pv.includes('New Ref'),pv.includes('B7')],
+          [1,'tds',100,'B7:900:;:100:On Account',4,true,true,true]);
+        // Collection re-import: same centre + day with new figures replaces; exact repeat skipped; new day added.
+        const old=[{id:1,centerName:'K1',invoiceDate:'01/11/2026',cash:1,card:2,upi:3,total:6},{id:2,centerName:'K1',invoiceDate:'02/11/2026',cash:1,card:1,upi:1,total:3}];
+        const mg=collAppendMerge(old,[{centerName:'K1',invoiceDate:'01/11/2026',cash:5,card:2,upi:3,total:10},{centerName:'K1',invoiceDate:'02/11/2026',cash:1,card:1,upi:1,total:3},{centerName:'K1',invoiceDate:'03/11/2026',cash:2,card:0,upi:0,total:2}]);
+        eq('Collection re-import replaces the same day',[mg.updated,mg.dup,mg.added.length,mg.next.length,mg.next[0].id,mg.next[0].total],[1,1,1,3,1,10]);
+        // Sure matches: one free debit, same amount, within 3 days; a debit wanted by two payments is left out.
+        const sm=vpSureMatches([{id:'I3',vendorId:'V1',payments:[{id:'a',paidAmount:500,paidDate:'2026-11-10',mode:'NEFT'},{id:'b',paidAmount:700,paidDate:'2026-11-10',mode:'NEFT'},{id:'c',paidAmount:700,paidDate:'2026-11-11',mode:'UPI'},{id:'d',paidAmount:500,paidDate:'2026-11-10',mode:'Cash'}]}],
+          [{id:11,debit:500,transactionDate:'11/11/2026'},{id:12,debit:700,transactionDate:'10/11/2026'},{id:13,debit:500,transactionDate:'30/11/2026'}],[{id:'V1',name:'PV'}]);
+        eq('Link with Bank: sure matches',sm.map(x=>x.p.id+'>'+x.r.id),['a>11']);
+      }catch(err){results.push({name:'Bank link review fixes',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);

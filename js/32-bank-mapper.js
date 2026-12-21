@@ -83,7 +83,7 @@ function undoBankMapping(sid,e,cur,onMap){
   cur=cur||{};const b=e.before||{};const linkId='bank-'+e.rowId;const created=e.createdInvoices||[];
   if(!b.linkedInvoice){const inv=loadVendorInvoices(sid)||[];
     if(inv.some(i=>(i.payments||[]).some(q=>q.linkId===linkId))||created.length){
-      saveVendorInvoices(inv.map(i=>(i.payments||[]).some(q=>q.linkId===linkId)?{...i,payments:i.payments.filter(q=>q.linkId!==linkId)}:i)
+      saveVendorInvoices(bankStripLink(inv,linkId) // a payment entered by hand and linked later stays (unlinked)
         .filter(i=>!(created.includes(i.id)&&!(i.payments||[]).length)),sid);}}
   if(Array.isArray(cur.linkedEmployeePay)&&!b.linkedEmployeePay)cur.linkedEmployeePay.forEach(x=>{try{unsettleEmployeePayFor(sid,x.employeeId,x.year,x.month,{salary:x.salarySettled,incentive:x.incentiveSettled});}catch(err){}});
   if(Array.isArray(cur.linkedAdvance)&&!b.linkedAdvance){const made=new Set(cur.linkedAdvance.filter(a=>!a.wasExisting).map(a=>a.advanceId)),linked=new Set(cur.linkedAdvance.filter(a=>a.wasExisting).map(a=>a.advanceId));

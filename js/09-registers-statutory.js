@@ -315,7 +315,7 @@ function TallyExportSheet({salon,onNavTab}={}){
   const downloadPurchase=()=>{
     if(!filteredInvoices.length){tallyErr('No supplier invoices in '+periodLabel+'.');return;}
     if(!unsentInv.length){allSentMsg(filteredInvoices.length,'supplier invoices');return;}
-    downloadTextFile(buildTallyPurchaseVouchersXml(unsentInv,vendorLedgerNameFor,categoryLedgerNameFor,gstInputBlocked),'Tally_Purchase_'+outletTag+'.xml');
+    downloadTextFile(buildTallyPurchaseVouchersXml(unsentInv,vendorLedgerNameFor,categoryLedgerNameFor,gstInputBlocked,tallyBillRefOpts(salonId)),'Tally_Purchase_'+outletTag+'.xml');
     logIt({action:'Downloaded Purchase vouchers XML',period:periodLabel,sent:unsentInv.length});
     success(unsentInv.length+' purchase voucher(s)'+(filteredInvoices.length>unsentInv.length?' (already-sent ones left out)':'')+' — import via Gateway of Tally → Import Data → Vouchers (after Masters).');
     offerMark('inv',unsentInv,x=>x.id,tallyInvSig,x=>x.invoiceNo||x.id,'purchase voucher(s)');
@@ -325,7 +325,7 @@ function TallyExportSheet({salon,onNavTab}={}){
     if(!filteredBankRows.length){tallyErr('No bank transactions in '+periodLabel+'.');return;}
     if(!unsentBank.length){allSentMsg(filteredBankRows.length,'bank transactions');return;}
     {const gap=typeof mbTallyGap==='function'?mbTallyGap(salonId,map,unsentBank):[];if(gap.length){setTab('ledgers');tallyErr('Enter the Tally ledger for '+gap.join(', ')+' first (Ledgers tab).');return;}}
-    downloadTextFile(buildTallyBankVouchersXml(unsentBank,map.bankLedger,vendors,{vendorLedgerNameFor,map}),'Tally_Bank_'+outletTag+'.xml');
+    downloadTextFile(buildTallyBankVouchersXml(unsentBank,map.bankLedger,vendors,{vendorLedgerNameFor,map,...tallyBillRefOpts(salonId)}),'Tally_Bank_'+outletTag+'.xml');
     logIt({action:'Downloaded Bank vouchers XML',period:periodLabel,sent:unsentBank.length});
     success(unsentBank.length+' bank voucher(s)'+(filteredBankRows.length>unsentBank.length?' (already-sent ones left out)':'')+' — import via Gateway of Tally → Import Data → Vouchers.');
     offerMark('bank',unsentBank,x=>x.id,tallyBankSig,x=>x.transactionDate+' '+String(x.description||'').slice(0,20),'bank voucher(s)');
@@ -334,7 +334,7 @@ function TallyExportSheet({salon,onNavTab}={}){
     if(!filteredPays.length){tallyErr('No vendor payments to send in '+periodLabel+' (payments on the Bank Statement go with the Bank XML).');return;}
     if(!unsentPays.length){allSentMsg(filteredPays.length,'vendor payments');return;}
     if(unsentPays.some(g=>g.kind==='bank')&&!map.bankLedger){setTab('ledgers');tallyErr('Enter the Bank ledger name first (Ledgers tab).');return;}
-    downloadTextFile(buildTallyVendorPaymentVouchersXml(unsentPays,vendorLedgerNameFor,map),'Tally_VendorPayments_'+outletTag+'.xml');
+    downloadTextFile(buildTallyVendorPaymentVouchersXml(unsentPays,vendorLedgerNameFor,map,tallyBillRefOpts(salonId)),'Tally_VendorPayments_'+outletTag+'.xml');
     logIt({action:'Downloaded Vendor payments XML',period:periodLabel,sent:unsentPays.length});
     success(unsentPays.length+' vendor payment voucher(s) — import via Gateway of Tally → Import Data → Vouchers (after Masters and Purchase).');
     offerMark('pay',unsentPays,x=>x.key,tallyPaySig,x=>x.date+' '+x.invoiceNos.join('/'),'vendor payment voucher(s)');

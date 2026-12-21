@@ -932,9 +932,11 @@ function tdsAmountOf(it){
 }
 // Advances paid to vendors from Bank → Mapping that aren't adjusted against a bill yet:
 // bank lines marked vendorAdvance (js/10) with no linked invoice. {vendorId: amount}
+// What is left of a vendor advance after the part adjusted against bills (vendorAdvance.applied).
+function vendorAdvanceLeft(r){if(!r||!r.vendorAdvance)return 0;return Math.round(((Number(r.vendorAdvance.amount)||Number(r.debit)||0)-(Number(r.vendorAdvance.applied)||0))*100)/100;}
 function vendorAdvancesFor(sid){const out={};if(sid==null)return out;const vendors=loadVendors(sid)||[];
   (typeof bankRowsFor==='function'?bankRowsFor(sid):[]).forEach(r=>{if(!r||!r.vendorAdvance||r.linkedInvoice)return;
-    const v=vendors.find(x=>x.name===r.vendorOverride);if(!v)return;out[v.id]=Math.round(((out[v.id]||0)+(Number(r.vendorAdvance.amount)||Number(r.debit)||0))*100)/100;});
+    const v=vendors.find(x=>x.name===r.vendorOverride);if(!v)return;const left=vendorAdvanceLeft(r);if(left<=0.5)return;out[v.id]=Math.round(((out[v.id]||0)+left)*100)/100;});
   return out;}
 function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDate,onConsumePendingVendorCategory}={}){
   const salonId=salon?.id;
@@ -946,7 +948,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
 
   const [vendors,setVendors]=useState(()=>loadVendors(salonId));
   useEffect(()=>{saveVendors(vendors,salonId);},[vendors,salonId]);
-  const {success:toastSuccess,error:toastError,toast:invToast}=useToast();
+  const {success:toastSuccess,error:toastError,toast:invToast,info:toastInfo}=useToast();
   const vendIsLocked=(dateStr)=>{
     const p=String(dateStr||'').split('-');
     if(p.length!==3)return false;
@@ -1007,7 +1009,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const [showPayModal,setShowPayModal]=useState(false);
   const [payMode,setPayMode]=useState('pay'); // 'pay' | 'paid' (mark as paid with date) | 'bank' (map with bank statement)
   const [bankAll,setBankAll]=useState(false);const [bankQ,setBankQ]=useState('');const [bankLinkFor,setBankLinkFor]=useState(null);const [payBankFor,setPayBankFor]=useState(null); // {invId,payId}
-  const [dashBankQ,setDashBankQ]=useState('');const [vendorBankFor,setVendorBankFor]=useState(null);const [dashBankAll,setDashBankAll]=useState(false);
+  const [dashBankQ,setDashBankQ]=useState('');const [nudgeHidden,setNudgeHidden]=useState(false);const [vendorBankFor,setVendorBankFor]=useState(null);const [dashBankAll,setDashBankAll]=useState(false);
   // Payment History (edit / view invoice): each payment's bank link — 🔗 Linked, or a button to pick the bank debit.
   const payBankCtl=(invId,p0)=>{const inv=invoices.find(i=>i.id===invId);if(!inv)return null;const p=(inv.payments||[]).find(q=>q.id===p0.id)||p0;
     if(p.mode==='TDS'||!(Number(p.paidAmount)>0))return null;
@@ -1015,13 +1017,18 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     if(p.mode==='Cash')return null;
     return React.createElement(React.Fragment,null,React.createElement('button',{className:'btn btn-ghost btn-sm','data-pay-banklink':p.id,style:{padding:'2px 6px',fontSize:10.5},title:'Pick the bank debit that paid this',onClick:()=>setPayBankFor({invId,payId:p.id})},'🔗 Link with Bank'),
       payBankFor&&payBankFor.invId===invId&&payBankFor.payId===p.id?React.createElement(VpBankLinkModal,{sid:salonId,inv,vendor:vendors.find(x=>x.id===inv.vendorId),payments:[p],bankRows,invoices,onClose:()=>setPayBankFor(null),onLink:(pid,row)=>{linkPaidToBank(inv,pid,row);setPayBankFor(null);}}):null);};
-  const linkPaidToBank=(inv,payId,row)=>{const v=vendors.find(x=>x.id===inv.vendorId);const key=invoiceKeyFor(inv);
-    setInvoices(prev=>prev.map(i=>i.id===inv.id?{...i,payments:(i.payments||[]).map(p=>p.id===payId?{...p,linkId:'bank-'+row.id}:p)}:i));
-    const fresh=loadBankStatementRows(salonId);const upd=fresh.map(r=>r.id===row.id?{...r,linkedInvoice:key,nature:r.nature||'Vendor Payment',...(v&&!r.vendorOverride?{vendorOverride:v.name}:{})}:r);
+  const linkPaidToBank=(inv,payId,row,quiet)=>{const v=vendors.find(x=>x.id===inv.vendorId);const key=invoiceKeyFor(inv);const p0=(inv.payments||[]).find(p=>p.id===payId)||{};
+    // bankLinkedManual: entered by hand — unlinking the bank line later keeps the payment, only the link goes.
+    setInvoices(prev=>prev.map(i=>i.id===inv.id?{...i,payments:(i.payments||[]).map(p=>p.id===payId?{...p,linkId:'bank-'+row.id,bankLinkedManual:true}:p)}:i));
+    const fresh=loadBankStatementRows(salonId);const upd=fresh.map(r=>r.id===row.id?{...r,...bankRowKeysPatch([...bankRowInvKeys(r),key]),nature:r.nature||'Vendor Payment',...(v&&!r.vendorOverride?{vendorOverride:v.name}:{})}:r);
     saveBankStatementRows(upd,salonId);setBankRows(upd);
+    // Already sent to Tally as a payment voucher → the bank line carries the same payment: mark it sent, so it never goes twice.
+    try{const pushed=loadTallyPushed(salonId);const pk=p0.multiPayGroup?'g'+p0.multiPayGroup:'p'+inv.id+'|'+(p0.id||'');
+      if(pushed.pay&&pushed.pay[pk]&&!pushed.bank[row.id]){const r2=upd.find(r=>r.id===row.id)||row;pushed.bank[row.id]={at:pushed.pay[pk].at,sig:tallyBankSig(r2),viaPay:pk,manual:true};saveTallyPushed(salonId,pushed);
+        if(!quiet)toastInfo('This payment is already in Tally — the bank line is marked as sent, so it is not sent again.');}}catch(e){}
     try{journalBankMapping(salonId,row,'Linked to paid invoice '+inv.invoiceNo+(v?' of '+v.name:''));}catch(e){}
     try{logAuditEvent(salonId,{entity:'Vendor bill',entityId:inv.id,action:'Linked with bank',summary:'Payment of '+inv.invoiceNo+' linked to bank debit '+(row.transactionDate||'')+' ₹'+row.debit});}catch(e){}
-    setBankLinkFor(null);toastSuccess('Linked with the bank debit of '+(row.transactionDate||''));};
+    setBankLinkFor(null);if(!quiet)toastSuccess('Linked with the bank debit of '+(row.transactionDate||''));};
   const linkPIAdvance=(pi,row)=>{const v=vendors.find(x=>x.id===pi.vendorId);if(!v)return;const key=pi.vendorId+'|'+pi.invoiceNo;
     if(typeof requireApproval==='function'&&typeof controlOn==='function'&&controlOn('rcApproveAbove',salonId)&&!requireApproval({control:'rcApproveAbove',sid:salonId,key:salonId+'|vadv|'+row.id,summary:'Advance ₹'+row.debit+' to '+v.name+' against PI '+pi.invoiceNo})){setBankLinkFor(null);return;}
     const fresh=loadBankStatementRows(salonId);const upd=fresh.map(r=>r.id===row.id?{...r,vendorOverride:v.name,nature:'Vendor Payment',vendorAdvance:{amount:Number(r.debit)||0,on:localTodayIso(),pi:key},aiTagged:false}:r);
@@ -1029,6 +1036,29 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     try{journalBankMapping(salonId,row,'Advance to vendor '+v.name+' against PI '+pi.invoiceNo);}catch(e){}
     try{logAuditEvent(salonId,{entity:'Bank Statement',entityId:String(row.id),action:'Vendor advance',summary:'₹'+row.debit+' on '+(row.transactionDate||'')+' linked as advance against PI '+pi.invoiceNo+' of '+v.name});}catch(e){}
     setBankLinkFor(null);toastSuccess('Linked as advance against PI '+pi.invoiceNo);};
+  // Vendor advance (a bank debit paid before the bill) adjusted against a bill: a payment on the bill linked to that
+  // bank line; the advance keeps what is left (vendorAdvance.applied). Advance against this bill's PI first, then oldest.
+  const advRowsFor=vid=>{const v=vendors.find(x=>x.id===vid);if(!v)return[];return bankRows.filter(r=>r&&r.vendorAdvance&&!r.linkedInvoice&&r.vendorOverride===v.name&&vendorAdvanceLeft(r)>0.5);};
+  const advLeftFor=vid=>Math.round(advRowsFor(vid).reduce((t,r)=>t+vendorAdvanceLeft(r),0)*100)/100;
+  const adjustAdvance=(inv,ask)=>{const cur=invoices.find(i=>i.id===inv.id)||inv;let bal=getBalance(cur);if(!(bal>0.5)||isPI(cur)||isReducingNote(cur))return;
+    if(invoiceNeedsApproval(cur,salonId)){alert('Invoice '+cur.invoiceNo+' needs a Super Admin’s approval before it can be paid.');return;}
+    const mine=r=>r.vendorAdvance.pi&&r.vendorAdvance.pi===cur.linkedPI?1:0;
+    const list=advRowsFor(cur.vendorId).sort((a,b)=>(mine(b)-mine(a))||String(toISO(a.transactionDate)||'').localeCompare(String(toISO(b.transactionDate)||'')));
+    const plan=[];list.forEach(r=>{if(bal<=0.5)return;const a=Math.round(Math.min(vendorAdvanceLeft(r),bal)*100)/100;plan.push({r,a});bal-=a;});if(!plan.length)return;
+    const tot=plan.reduce((t,x)=>t+x.a,0);
+    if(ask!==false&&!window.confirm('Adjust the advance paid to '+getVendorName(cur.vendorId)+' against invoice '+cur.invoiceNo+'?\n\n'+plan.map(x=>'• '+rupee(x.a)+' from the bank payment of '+x.r.transactionDate+(x.r.vendorAdvance.pi?' (advance against PI '+String(x.r.vendorAdvance.pi).split('|').slice(1).join('|')+')':'')).join('\n')+'\n\nThe invoice balance goes down by '+rupee(tot)+'.'))return;
+    const key=invoiceKeyFor(cur);
+    setInvoices(prev=>prev.map(i=>{if(i.id!==cur.id)return i;const ps=[...(i.payments||[])];plan.forEach(x=>ps.push({id:nextPrefixedId(ps,'PMT-',3),paidAmount:x.a,paidDate:toISO(x.r.transactionDate)||localTodayIso(),mode:'Bank Transfer',ref:x.r.refNo||'',note:'Advance adjusted — paid '+(x.r.transactionDate||''),linkId:'bank-'+x.r.id,advanceAdjusted:true}));return{...i,payments:ps};}));
+    const fresh=loadBankStatementRows(salonId);const upd=fresh.map(r=>{const x=plan.find(q=>q.r.id===r.id);if(!x||!r.vendorAdvance)return r;
+      const adv={...r.vendorAdvance,applied:Math.round(((Number(r.vendorAdvance.applied)||0)+x.a)*100)/100,keys:[...new Set([...(r.vendorAdvance.keys||[]),key])]};const full=vendorAdvanceLeft({...r,vendorAdvance:adv})<=0.5;
+      return{...r,vendorAdvance:adv,...(full?bankRowKeysPatch(adv.keys):{})};});
+    saveBankStatementRows(upd,salonId);setBankRows(upd);
+    try{logAuditEvent(salonId,{entity:'Vendor bill',entityId:cur.id,action:'Advance adjusted',summary:rupee(tot)+' of the advance to '+getVendorName(cur.vendorId)+' adjusted against '+cur.invoiceNo});}catch(e){}
+    toastSuccess(rupee(tot)+' advance adjusted against '+cur.invoiceNo);};
+  const [advAskFor,setAdvAskFor]=useState(null); // {vendorId, invoiceNo}: a bill just saved for a vendor with an advance
+  useEffect(()=>{if(!advAskFor)return;const inv=invoices.find(i=>String(i.vendorId)===String(advAskFor.vendorId)&&i.invoiceNo===advAskFor.invoiceNo&&!isPI(i));if(!inv)return;setAdvAskFor(null);setTimeout(()=>adjustAdvance(inv,true),60);},[invoices,advAskFor]);
+  const advBtn=(inv,attr)=>{const left=advLeftFor(inv.vendorId);if(!(left>0.5)||!(getBalance(inv)>0.5)||isPI(inv)||isReducingNote(inv)||invoiceNeedsApproval(inv,salonId))return null;
+    return React.createElement('button',{className:'btn btn-sm btn-ghost',[attr]:inv.id,title:rupee(left)+' paid in advance to this vendor is not yet adjusted against a bill',style:{padding:'3px 8px',fontSize:11,whiteSpace:'nowrap',color:'#b45309'},onClick:()=>adjustAdvance(inv,true)},'⇄ Adjust advance '+rupee(Math.min(left,getBalance(inv))));};
   const unlinkPIAdvance=(row)=>{if(!window.confirm('Remove this bank debit from the Performa Invoice? It goes back to unmapped vendor payment.'))return;
     const fresh=loadBankStatementRows(salonId);const upd=fresh.map(r=>{if(r.id!==row.id)return r;const n={...r};delete n.vendorAdvance;return n;});saveBankStatementRows(upd,salonId);setBankRows(upd);};
   const [histInv,setHistInv]=useState(null);
@@ -1273,7 +1303,11 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     if(tdsF)Object.assign(savedInvoice,tdsF);
     if(typeof accFillGroup==='function'){savedInvoice=accFillGroup(salonId,savedInvoice,'expense',invForm.category);accRemember(salonId,invForm.category,savedInvoice.ledgerGroup);}
     if(typeof vpCrossDupOk==='function'&&!vpCrossDupOk(salonId,savedInvoice,invoices,vendors,editInvoiceId))return; // js/69
+    if(editInvoiceId!==null){const o=invoices.find(i=>i.id===editInvoiceId);if(o){const ok=invoiceKeyFor(o),nk=invoiceKeyFor({vendorId:savedInvoice.vendorId,invoiceNo:savedInvoice.invoiceNo});
+      if(ok!==nk){const br=loadBankStatementRows(salonId);let ch=false;const upd=br.map(r=>{const ks=bankRowInvKeys(r);const adv=r.vendorAdvance&&r.vendorAdvance.pi===ok;if(!ks.includes(ok)&&!adv)return r;ch=true;
+        return{...r,...(ks.includes(ok)?bankRowKeysPatch(ks.map(k=>k===ok?nk:k)):{}),...(adv?{vendorAdvance:{...r.vendorAdvance,pi:nk}}:{})};});if(ch){saveBankStatementRows(upd,salonId);setBankRows(upd);}}}}
     if(typeof vpHistNote==='function')vpHistNote(salonId,editInvoiceId!==null?invoices.find(i=>i.id===editInvoiceId):null,savedInvoice,editInvoiceId!==null?editInvoiceId:nextPrefixedId(invoices,'VI-',4));
+    if(editInvoiceId===null&&savedInvoice.docNature!=='Performa Invoice'&&!isCN&&savedInvoice.vendorId&&advLeftFor(savedInvoice.vendorId)>0.5)setAdvAskFor({vendorId:savedInvoice.vendorId,invoiceNo:savedInvoice.invoiceNo});
     setInvoices(prev=>{
       let next,targetIdx;
       if(editInvoiceId!==null){
@@ -1339,7 +1373,8 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     // Any payment(s) that came from Daily Sales & Exp need clearing back out there too, or the
     // amount is left sitting on that sheet with no invoice or payment behind it anymore.
     (inv.payments||[]).filter(p=>p.note==='Auto-recorded from Daily Sales & Exp').forEach(p=>clearDsePaymentAmountFor(salonId,inv.category,p.paidDate,p.paidAmount));
-    if(typeof vpBinStash==='function')vpBinStash(salonId,'bill',inv); // js/69 — can be restored
+    if(typeof vpBinStash==='function')vpBinStash(salonId,'bill',{...inv,payments:(inv.payments||[]).map(p=>{if(!p.linkId)return p;const q={...p};delete q.linkId;delete q.bankLinkedManual;return q;})}); // js/69 — can be restored (unlinked)
+    {const lids=(inv.payments||[]).map(p=>p.linkId).filter(Boolean);if(lids.length&&bankLinkRelease(salonId,invoices.filter(x=>x.id!==id),lids))setBankRows(loadBankStatementRows(salonId));}
     setInvoices(prev=>prev.filter(x=>x.id!==id));
   };
 
@@ -1408,7 +1443,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     if(bankRowId!=null){
       const keys=allocs.map(a=>invoices.find(i=>i.id===a.id)).filter(Boolean).map(invoiceKeyFor);
       const fresh=loadBankStatementRows(salonId);
-      const upd=fresh.map(r=>String(r.id)===String(bankRowId)?{...r,linkedInvoice:keys[0]||'',linkedInvoices:keys}:r);
+      const upd=fresh.map(r=>String(r.id)===String(bankRowId)?{...r,...bankRowKeysPatch(keys)}:r);
       saveBankStatementRows(upd,salonId);setBankRows(upd);
     }
     try{logAuditEvent(salonId,{entity:'Vendor Payment',entityId:group,action:'Added',summary:vendorName+' — one payment ₹'+total.toLocaleString('en-IN')+' over '+allocs.length+' invoices ('+allocs.map(a=>(invoices.find(i=>i.id===a.id)||{}).invoiceNo).join(', ')+')'+(entry.ref?' ref '+entry.ref:'')});}catch(e){}
@@ -1465,7 +1500,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     const linkId=matchedBankRowId!=null?'bank-'+matchedBankRowId:undefined;
     const entry={paidAmount:Number(payForm.paidAmount),paidDate:payForm.paidDate,mode:payForm.mode,ref:payForm.ref,note:payForm.note,...(linkId?{linkId}:{})};
     if(payForm.editingPaymentId!==null){
-      setInvoices(prev=>prev.map(inv=>inv.id===payForm.invoiceId?{...inv,payments:inv.payments.map(p=>p.id===payForm.editingPaymentId?{...entry,id:p.id}:p)}:inv));
+      setInvoices(prev=>prev.map(inv=>inv.id===payForm.invoiceId?{...inv,payments:inv.payments.map(p=>p.id===payForm.editingPaymentId?{...p,...entry,id:p.id}:p)}:inv)); // ...p keeps linkId (bank line), multiPayGroup
     }else{
       {const tgt=invoices.find(i=>i.id===payForm.invoiceId);if(tgt&&!confirmNoDuplicatePayment(tgt,{...tgt,payments:[...(tgt.payments||[]),{...entry,id:'__new'}]}))return;}
       setInvoices(prev=>prev.map(inv=>inv.id===payForm.invoiceId?{...inv,payments:[...inv.payments,{...entry,id:nextPrefixedId(inv.payments,'PMT-',3)}]}:inv));
@@ -1526,7 +1561,8 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     if(p&&!deleteApprovalOk(salonId,'pay',p.id,'payment of ₹'+Math.round(Number(p.paidAmount)||0).toLocaleString('en-IN')+' on '+(p.paidDate||'')+' against invoice '+(inv.invoiceNo||'')+' of '+getVendorName(inv.vendorId)))return;
     if(!confirm('Delete this payment record? The invoice balance will increase accordingly, and the amount will be cleared from Daily Sales & Exp if it was recorded from there.'))return;
     if(inv&&p&&p.note==='Auto-recorded from Daily Sales & Exp')clearDsePaymentAmountFor(salonId,inv.category,p.paidDate,p.paidAmount);
-    if(p&&p.note!=='Auto-recorded from Daily Sales & Exp'&&typeof vpBinStash==='function')vpBinStash(salonId,'payment',p,{invoiceId,invoiceNo:inv.invoiceNo,vendorId:inv.vendorId});
+    if(p&&p.note!=='Auto-recorded from Daily Sales & Exp'&&typeof vpBinStash==='function'){const q={...p};delete q.linkId;delete q.bankLinkedManual;vpBinStash(salonId,'payment',q,{invoiceId,invoiceNo:inv.invoiceNo,vendorId:inv.vendorId});} // restored unlinked: link it again from Link with Bank
+    if(p&&String(p.linkId||'').startsWith('bank-')){const after=invoices.map(x=>x.id===invoiceId?{...x,payments:(x.payments||[]).filter(q=>q.id!==paymentId)}:x);if(bankLinkRelease(salonId,after,[p.linkId]))setBankRows(loadBankStatementRows(salonId));}
     if(typeof vpHistAdd==='function'&&p)vpHistAdd(salonId,invoiceId,'Payment deleted',[['Payment',(p.mode||'')+' '+Math.round(Number(p.paidAmount)||0)+' on '+(p.paidDate||''),'']]);
     setInvoices(prev=>prev.map(inv=>inv.id===invoiceId?{...inv,payments:inv.payments.filter(p=>p.id!==paymentId)}:inv));
     setViewInv(v=>v&&v.id===invoiceId?{...v,inv:{...v.inv,payments:v.inv.payments.filter(p=>p.id!==paymentId)}}:v);
@@ -1613,7 +1649,8 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
           const ok=inv=>!isReducingNote(inv)&&!invoiceNeedsApproval(inv,salonId);
           const unl=payI.filter(inv=>ok(inv)&&unOf(inv).length);const unlAmt=unl.reduce((t,inv)=>t+unOf(inv).reduce((a,p)=>a+Number(p.paidAmount),0),0);
           const due=payI.filter(inv=>ok(inv)&&getBalance(inv)>0.5);
-          const vend=vid?vendors.find(x=>x.id===vid):null;const free=vid?vpFreeDebits(bankRows,invoices,vend):vpFreeDebits(bankRows,invoices,null).filter(r=>!r.nature);const freeAmt=free.reduce((t,r)=>t+Number(r.debit),0);
+          const vend=vid?vendors.find(x=>x.id===vid):null;const free=vid?vpFreeDebits(bankRows,invoices,vend):vpFreeDebits(bankRows,invoices,null).filter(r=>!r.nature);
+          const sure=vpSureMatches(payI.filter(ok),vpFreeDebits(bankRows,invoices,vend),vendors);const freeAmt=free.reduce((t,r)=>t+Number(r.debit),0);
           const [rows0]=[[...unl.map(inv=>({inv,k:'paid'})),...due.filter(inv=>!unl.includes(inv)).map(inv=>({inv,k:'due'}))]];
           const q=(dashBankQ||'').trim().toLowerCase();const rows=rows0.filter(({inv})=>!q||(inv.invoiceNo+' '+getVendorName(inv.vendorId)).toLowerCase().includes(q));
           const M=n=>rupee(Math.round(n));
@@ -1623,6 +1660,12 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
             React.createElement('div',{style:{display:'flex',gap:10,marginBottom:10,flexWrap:'wrap'}},
               [['Payments not linked',unl.length+' bill'+(unl.length===1?'':'s')+' · '+M(unlAmt),'var(--orange)'],['Bills to pay',due.length+' · '+M(due.reduce((t,i)=>t+getBalance(i),0)),'var(--red)'],[vid?'Bank debits free for '+(vend?vend.name:''):'Unmapped bank debits',free.length+' · '+M(freeAmt),'var(--blue)']]
                 .map(([l,v,c])=>React.createElement('div',{key:l,style:{flex:1,minWidth:160,padding:'8px 10px',background:'var(--bg3)',borderRadius:'var(--r)'}},React.createElement('div',{style:{fontSize:11,color:'var(--text3)'}},l),React.createElement('div',{style:{fontWeight:700,color:c,fontSize:14}},v)))),
+            // Sure matches: a payment entered by hand and exactly one free bank debit of the same amount within 3 days (and no other payment wants that debit).
+            sure.length?React.createElement('div',{'data-dash-sure':sure.length,style:{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',background:'rgba(46,160,90,0.08)',border:'1px solid rgba(46,160,90,0.3)',borderRadius:'var(--r)',padding:'8px 12px',marginBottom:10,fontSize:12.5}},
+              React.createElement('span',null,'⚡ ',React.createElement('b',null,sure.length),' payment'+(sure.length===1?'':'s')+' entered by hand match'+(sure.length===1?'es':'')+' a bank debit of the same amount within 3 days.'),
+              React.createElement('button',{className:'btn btn-primary btn-sm','data-dash-sureall':'1',onClick:()=>{
+                if(!window.confirm('Link these '+sure.length+' payment(s) with their bank debits?\n\n'+sure.slice(0,20).map(c=>'• '+c.inv.invoiceNo+' · '+getVendorName(c.inv.vendorId)+' · '+rupee(c.p.paidAmount)+' paid '+c.p.paidDate+' → bank '+c.r.transactionDate).join('\n')+(sure.length>20?'\n… and '+(sure.length-20)+' more':'')))return;
+                sure.forEach(c=>linkPaidToBank(c.inv,c.p.id,c.r,true));toastSuccess(sure.length+' payment(s) linked with the bank');}},'Link all '+sure.length)):null,
             rows.length===0?React.createElement('div',{style:{fontSize:12,color:'var(--text3)',padding:'8px 0'}},rows0.length?'Nothing matches your search.':'Every payment is linked with the bank and no bill is waiting to be paid. 🎉'):
             React.createElement('div',{className:'table-wrap',style:{maxHeight:340,overflowY:'auto'}},React.createElement('table',null,
               React.createElement('thead',null,React.createElement('tr',null,['Invoice','Vendor','Date','Amount','Balance','Not linked','Link with Bank'].map(t=>React.createElement('th',{key:t},t)))),
@@ -1636,6 +1679,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                   React.createElement('td',null,React.createElement('div',{style:{display:'flex',gap:4,flexWrap:'wrap'}},
                     un.length?React.createElement('button',{className:'btn btn-sm btn-ghost','data-dash-linkpaid':inv.id,style:{padding:'3px 8px',fontSize:11,whiteSpace:'nowrap'},onClick:()=>setBankLinkFor('dash:'+inv.id)},'🔗 Link paid'):null,
                     bal>0.5?React.createElement('button',{className:'btn btn-sm btn-ghost','data-dash-linkdue':inv.id,style:{padding:'3px 8px',fontSize:11,whiteSpace:'nowrap'},onClick:()=>{setVendorBankFor(null);openPayFor(inv,'bank');}},'🔗 Pay from bank'):null,
+                    advBtn(inv,'data-dash-advadj'),
                     bankLinkFor==='dash:'+inv.id?React.createElement(VpBankLinkModal,{sid:salonId,inv,vendor:vendors.find(x=>x.id===inv.vendorId),payments:un,bankRows,invoices,onClose:()=>setBankLinkFor(null),onLink:(pid,row)=>linkPaidToBank(inv,pid,row)}):null)));}))))
             ,rows.length>15?React.createElement('button',{className:'btn btn-ghost btn-sm',style:{marginTop:6},onClick:()=>setDashBankAll(x=>!x)},dashBankAll?'Show fewer':'Show all '+rows.length):null);};
   // Link with Bank window: one vendor (Master Vendor List) or every vendor ('__all', Invoices & Payments toolbar).
@@ -1786,6 +1830,14 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     // TAB 2 — INVOICES & PAYMENTS
     // ══════════════════════════════════
     tab==='invoices'&&React.createElement('div',null,
+      // Controls → vpUnlinkedNudge: bank payments older than 7 days still not linked to a bank statement line.
+      (()=>{if(nudgeHidden||!controlOn('vpUnlinkedNudge',salonId))return null;const cut=new Date(Date.now()-7*864e5).toISOString().slice(0,10);let n=0,a=0;
+        invoices.forEach(i=>{if(isPI(i)||isReducingNote(i))return;(i.payments||[]).forEach(p=>{if(!(Number(p.paidAmount)>0)||p.mode==='TDS'||p.mode==='Cash'||String(p.linkId||'').startsWith('bank-'))return;const d=toISO(p.paidDate);if(d&&d<cut){n++;a+=Number(p.paidAmount);}});});
+        if(!n)return null;
+        return React.createElement('div',{'data-inv-nudge':n,style:{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',background:'rgba(255,170,0,0.1)',border:'1px solid rgba(255,170,0,0.4)',borderRadius:'var(--r)',padding:'8px 12px',marginBottom:12,fontSize:12.5}},
+          React.createElement('span',null,'🔔 ',React.createElement('b',null,n),' bank payment'+(n===1?'':'s')+' ('+rupee(Math.round(a))+') older than 7 days '+(n===1?'is':'are')+' not linked with the bank statement.'),
+          React.createElement('button',{className:'btn btn-sm btn-primary',onClick:()=>{setDashBankQ('');setDashBankAll(false);setVendorBankFor('__all');}},'🔗 Link now'),
+          React.createElement('button',{className:'btn btn-sm btn-ghost',style:{marginLeft:'auto'},onClick:()=>setNudgeHidden(true)},'Hide for now'));})(),
       // Filters
       React.createElement('div',{style:{display:'flex',gap:10,marginBottom:14,flexWrap:'wrap'}},
         React.createElement('div',{style:{display:'flex',alignItems:'center',gap:8,background:'var(--bg3)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:'6px 12px',flex:1,minWidth:180}},
@@ -1940,6 +1992,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                         bankP.length?React.createElement('span',{style:{fontSize:11.5,color:'var(--green)',whiteSpace:'nowrap'},title:bankP.length+' payment(s) linked to the bank statement'},'🔗 Linked'+(bankP.length>1?' ('+bankP.length+')':'')):null,
                         can&&!appr?React.createElement('button',{className:'btn btn-sm btn-ghost','data-inv-banklink':inv.id,title:'Pay the balance '+rupee(getBalance(inv))+' from a bank debit not mapped yet',style:{padding:'4px 9px',whiteSpace:'nowrap'},onClick:()=>openPayFor(inv,'bank')},bankP.length||P.length?'🔗 Link balance':'🔗 Link with Bank'):null,
                         linkUn?React.createElement('button',{className:'btn btn-sm btn-ghost','data-inv-banklinkpaid':inv.id,title:unP.length+' payment(s) entered without the bank line — pick the bank debit',style:{padding:'3px 8px',fontSize:11,whiteSpace:'nowrap'},onClick:()=>setBankLinkFor(inv.id)},cleared&&!bankP.length?'🔗 Not linked — link':'Link paid '+rupee(unP.reduce((t,p)=>t+Number(p.paidAmount),0))):null,
+                        can&&!appr?advBtn(inv,'data-inv-advadj'):null,
                         bankLinkFor===inv.id?React.createElement(VpBankLinkModal,{sid:salonId,inv,vendor:vendors.find(x=>x.id===inv.vendorId),payments:unP,bankRows,invoices,onClose:()=>setBankLinkFor(null),onLink:(pid,row)=>linkPaidToBank(inv,pid,row)}):null);})())];})(),
                   // Status badge
                   React.createElement('td',null,
@@ -2037,6 +2090,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                         lk.length?React.createElement('span',{style:{fontSize:11.5,color:'var(--green)',whiteSpace:'nowrap'}},'🔗 Linked'+(lk.length>1?' ('+lk.length+')':'')):null,
                         can?React.createElement('button',{className:'btn btn-sm btn-ghost','data-out-banklink':inv.id,title:'Pay the balance from a bank debit that is not mapped yet',style:{padding:'4px 9px',whiteSpace:'nowrap'},onClick:()=>openPayFor(inv,'bank')},'🔗 Link with Bank'):null,
                         can&&un.length?React.createElement('button',{className:'btn btn-sm btn-ghost','data-out-banklinkpaid':inv.id,title:un.length+' payment(s) entered without the bank line — pick the bank debit',style:{padding:'2px 8px',fontSize:11,whiteSpace:'nowrap'},onClick:()=>setBankLinkFor('out:'+inv.id)},'Link paid ₹'+Math.round(un.reduce((t,p)=>t+Number(p.paidAmount),0)).toLocaleString('en-IN')):null,
+                        can?advBtn(inv,'data-out-advadj'):null,
                         bankLinkFor==='out:'+inv.id?React.createElement(VpBankLinkModal,{sid:salonId,inv,vendor:vendors.find(x=>x.id===inv.vendorId),payments:un,bankRows,invoices,onClose:()=>setBankLinkFor(null),onLink:(pid,row)=>linkPaidToBank(inv,pid,row)}):null,
                         !can&&!lk.length?React.createElement('span',{style:{color:'var(--text3)'}},'—'):null));})(),
                     React.createElement('td',null,React.createElement('span',{className:'badge '+(overdue?'badge-red':'badge-amber')},overdue?'Overdue':'Pending')),
@@ -2106,6 +2160,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                         open?React.createElement('button',{className:'btn btn-sm btn-ghost','data-pi-banklink':inv.id,title:'Pick the bank debit paid against this Performa Invoice — kept as an advance to the vendor until the Tax Invoice is booked',style:{padding:'4px 9px',whiteSpace:'nowrap'},onClick:()=>setBankLinkFor('pi:'+inv.id)},advs.length?'🔗 Link another':'🔗 Link with Bank'):null,
                         open&&bankLinkFor==='pi:'+inv.id?React.createElement(VpBankLinkModal,{sid:salonId,inv,vendor:vendors.find(x=>x.id===inv.vendorId),payments:[{id:'__pi',paidAmount:Math.max(0,Number(inv.amount)-advAmt)||Number(inv.amount),paidDate:inv.invoiceDate,mode:'Advance against PI'}],bankRows,invoices,onClose:()=>setBankLinkFor(null),onLink:(pid,row)=>linkPIAdvance(inv,row)}):null,
                         T&&Tlk.length?React.createElement('span',{style:{fontSize:11.5,color:'var(--green)',whiteSpace:'nowrap'}},'🔗 Linked on '+T.invoiceNo):null,
+                        Tcan?advBtn(T,'data-pi-advadj'):null,
                         Tcan&&getBalance(T)>0?React.createElement('button',{className:'btn btn-sm btn-ghost','data-pi-taxbanklink':inv.id,title:'Pay the balance of Tax Invoice '+T.invoiceNo+' from a bank debit not mapped yet',style:{padding:'4px 9px',whiteSpace:'nowrap'},onClick:()=>openPayFor(T,'bank')},'🔗 Link with Bank'):null,
                         Tcan&&Tun.length?React.createElement('button',{className:'btn btn-sm btn-ghost','data-pi-taxbanklinkpaid':inv.id,style:{padding:'2px 8px',fontSize:11,whiteSpace:'nowrap'},onClick:()=>setBankLinkFor('pit:'+inv.id)},'Link paid '+M(Tun.reduce((t,p)=>t+Number(p.paidAmount),0))):null,
                         T&&bankLinkFor==='pit:'+inv.id?React.createElement(VpBankLinkModal,{sid:salonId,inv:T,vendor:vendors.find(x=>x.id===T.vendorId),payments:Tun,bankRows,invoices,onClose:()=>setBankLinkFor(null),onLink:(pid,row)=>linkPaidToBank(T,pid,row)}):null,
@@ -3200,8 +3255,18 @@ function allocateOldestFirst(items,amount){
 // bill's payment, and either not mapped yet or mapped as a Vendor Payment to this vendor (no invoice linked).
 function vpFreeDebits(bankRows,invoices,vendor){
   const used=new Set();(invoices||[]).forEach(i=>(i.payments||[]).forEach(p=>{const l=String(p.linkId||'');if(l.startsWith('bank-'))used.add(l.slice(5));}));
-  return(bankRows||[]).filter(r=>r&&Number(r.debit)>0&&!r.linkedInvoice&&!(r.linkedInvoices&&r.linkedInvoices.length)&&!r.splits&&!r.transferOf&&!r.vendorAdvance&&!used.has(String(r.id))
+  return(bankRows||[]).filter(r=>r&&Number(r.debit)>0&&!bankRowTaken(r)&&!used.has(String(r.id))
     &&(!r.nature||(r.nature==='Vendor Payment'&&(!r.vendorOverride||r.vendorOverride==='__none__'||!vendor||r.vendorOverride===vendor.name))));
+}
+// Hand-entered payments (not Cash / TDS, not linked) that have exactly one free bank debit of the same amount (±₹1)
+// within 3 days, the vendor not contradicting — and no other payment points at that debit. [{inv,p,r}]
+function vpSureMatches(bills,freeRows,vendors){
+  const dd=(a,b)=>Math.abs((new Date(a+'T00:00:00')-new Date(b+'T00:00:00'))/864e5);const cand=[];
+  (bills||[]).forEach(inv=>{const v=(vendors||[]).find(x=>x.id===inv.vendorId);(inv.payments||[]).forEach(p=>{
+    if(!(Number(p.paidAmount)>0)||p.mode==='TDS'||p.mode==='Cash'||String(p.linkId||'').startsWith('bank-'))return;const d=toISO(p.paidDate);if(!d)return;
+    const m=(freeRows||[]).filter(r=>{const rd=toISO(r.transactionDate);return rd&&Math.abs(Number(r.debit)-Number(p.paidAmount))<1&&dd(rd,d)<=3&&(!r.vendorOverride||r.vendorOverride==='__none__'||!v||r.vendorOverride===v.name);});
+    if(m.length===1)cand.push({inv,p,r:m[0]});});});
+  const c={};cand.forEach(x=>{c[x.r.id]=(c[x.r.id]||0)+1;});return cand.filter(x=>c[x.r.id]===1);
 }
 // Already-paid bill (e.g. marked paid by hand): link one of its payments to the bank debit that paid it.
 function VpBankLinkModal({sid,inv,vendor,payments,bankRows,invoices,onLink,onClose}){

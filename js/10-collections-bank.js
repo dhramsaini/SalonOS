@@ -422,6 +422,19 @@ function findCradleeHeaderRow(raw){
   for(let i=0;i<Math.min(30,(raw||[]).length);i++){const cells=(raw[i]||[]).map(n);if(cells.includes('centername')&&cells.includes('invoicedate'))return i;}
   return -1;
 }
+// Append an import to the collection rows. Exact same row → skipped (dup). A centre + day that appears once in the
+// file and once in what is saved, with other figures → replaced in place (updated). Anything else → added.
+function collAppendMerge(rows,imported){
+  const full=r=>[r.centerName,r.invoiceDate,r.cash,r.card,r.upi,r.wallet,r.district,r.luzo,r.online,r.total].join('|');
+  const day=r=>String(r.centerName||'').trim().toLowerCase()+'|'+String(r.invoiceDate||'');
+  const cnt=(list)=>{const m={};list.forEach(r=>{const k=day(r);m[k]=(m[k]||0)+1;});return m;};
+  const inFile=cnt(imported),saved=cnt(rows);const have=new Set(rows.map(full));
+  let next=[...rows];let nextId=rows.reduce((m,r)=>Math.max(m,Number(r.id)||0),0)+1;const added=[];let updated=0,dup=0;
+  imported.forEach(r=>{if(have.has(full(r))){dup++;return;}const k=day(r);
+    if(inFile[k]===1&&saved[k]===1){const i=next.findIndex(x=>day(x)===k);if(i>=0){next[i]={...r,id:next[i].id};updated++;return;}}
+    const nr={...r,id:nextId++};added.push(nr);next.push(nr);});
+  return{next,added,updated,dup};
+}
 function CollectionReco({salon,onNavTab,period}={}){
   const salonId=salon?.id;
   const csWrapRef=useRef(null);
@@ -1007,15 +1020,11 @@ function CollectionReco({salon,onNavTab,period}={}){
         if(!sp.free.length){setMessage('Nothing imported from '+file.name+' —'+collLockedNote(sp.lockedMonths));return;}
         if(sp.locked.length){imported=sp.free;note+=' ·'+collLockedNote(sp.lockedMonths);}}
       if((importMode==='append'||(opts&&opts.append))&&rows.length){
-        const dedupeKey=(r)=>[r.centerName,r.invoiceDate,r.cash,r.card,r.upi,r.wallet,r.district,r.luzo,r.online,r.total].join('|');
-        const existingKeys=new Set(rows.map(dedupeKey));
-        const freshOnes=imported.filter(r=>!existingKeys.has(dedupeKey(r)));
-        const dupCount=imported.length-freshOnes.length;
-        let nextId=rows.reduce((m,r)=>Math.max(m,Number(r.id)||0),0)+1;
-        const withFreshIds=freshOnes.map(r=>({...r,id:nextId++}));
+        // Same centre + day already imported with other figures (a corrected / later export) → that day's row is replaced, not added twice.
+        const mg=collAppendMerge(rows,imported);const withFreshIds=mg.added;const dupCount=mg.dup;
         const invalidNew=withFreshIds.filter(r=>!r.isValid).length;
-        setRows(prev=>[...prev,...withFreshIds]);
-        setMessage((withFreshIds.length?'Appended '+withFreshIds.length+' new row'+(withFreshIds.length===1?'':'s'):'No new rows found')+' from '+file.name
+        setRows(mg.next);
+        setMessage((withFreshIds.length?'Appended '+withFreshIds.length+' new row'+(withFreshIds.length===1?'':'s'):'No new rows found')+(mg.updated?' · updated '+mg.updated+' day'+(mg.updated===1?'':'s')+' with the new figures':'')+' from '+file.name
           +(dupCount?' · '+dupCount+' row'+(dupCount===1?'':'s')+' already imported '+(dupCount===1?'was':'were')+' skipped as duplicate'+(dupCount===1?'':'s')+'.':'.')
           +(invalidNew?' · '+invalidNew+' total mismatch'+(invalidNew===1?'':'es')+' found in the new rows.':'')+note);
       }else{
@@ -1834,15 +1843,11 @@ function CollectionSheetView({salon,onNavTab,period}={}){
         if(!sp.free.length){setMessage('Nothing imported from '+file.name+' —'+collLockedNote(sp.lockedMonths));return;}
         if(sp.locked.length){imported=sp.free;note+=' ·'+collLockedNote(sp.lockedMonths);}}
       if(importMode==='append'&&rows.length){
-        const dedupeKey=(r)=>[r.centerName,r.invoiceDate,r.cash,r.card,r.upi,r.wallet,r.district,r.luzo,r.online,r.total].join('|');
-        const existingKeys=new Set(rows.map(dedupeKey));
-        const freshOnes=imported.filter(r=>!existingKeys.has(dedupeKey(r)));
-        const dupCount=imported.length-freshOnes.length;
-        let nextId=rows.reduce((m,r)=>Math.max(m,Number(r.id)||0),0)+1;
-        const withFreshIds=freshOnes.map(r=>({...r,id:nextId++}));
+        // Same centre + day already imported with other figures (a corrected / later export) → that day's row is replaced, not added twice.
+        const mg=collAppendMerge(rows,imported);const withFreshIds=mg.added;const dupCount=mg.dup;
         const invalidNew=withFreshIds.filter(r=>!r.isValid).length;
-        setRows(prev=>[...prev,...withFreshIds]);
-        setMessage((withFreshIds.length?'Appended '+withFreshIds.length+' new row'+(withFreshIds.length===1?'':'s'):'No new rows found')+' from '+file.name
+        setRows(mg.next);
+        setMessage((withFreshIds.length?'Appended '+withFreshIds.length+' new row'+(withFreshIds.length===1?'':'s'):'No new rows found')+(mg.updated?' · updated '+mg.updated+' day'+(mg.updated===1?'':'s')+' with the new figures':'')+' from '+file.name
           +(dupCount?' · '+dupCount+' row'+(dupCount===1?'':'s')+' already imported '+(dupCount===1?'was':'were')+' skipped as duplicate'+(dupCount===1?'':'s')+'.':'.')
           +(invalidNew?' · '+invalidNew+' total mismatch'+(invalidNew===1?'':'es')+' found in the new rows.':'')+note);
       }else{
@@ -4413,18 +4418,18 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
     noteBankBigChange(salonId,row,'Unlinked');
     if(!bankLockOk(salonId,row,'unlink a mapped line'))return;
     if(!lineApprovalOk(row,'Unlink vendor invoice'))return;
-    if(!confirm('Unlink this transaction? The matching payment record on that invoice will also be removed.'))return;
+    if(!confirm('Unlink this transaction? Payments made from this bank line are removed from the invoice; a payment entered by hand stays on the invoice, just not linked.'))return;
     const linkId='bank-'+row.id;
     const freshInvoices=loadVendorInvoices(salonId);
-    const updated=freshInvoices.map(inv=>inv.payments.some(p=>p.linkId===linkId)?{...inv,payments:inv.payments.filter(p=>p.linkId!==linkId)}:inv);
+    const updated=bankStripLink(freshInvoices,linkId);
     saveVendorInvoices(updated,salonId);
     setVendorInvoices(updated);
     setRows(prev=>{
-      const next=prev.map(r=>r.id===row.id?{...r,linkedInvoice:''}:r);
+      const next=prev.map(r=>r.id===row.id?{...r,linkedInvoice:'',linkedInvoices:undefined,...(r.vendorAdvance?{vendorAdvance:{...r.vendorAdvance,applied:0,keys:[]}}:{})}:r);
       saveBankStatementRows(next,salonId);
       return next;
     });
-    toastInfo('Unlinked — the payment record was removed from Vendor Sheet.');
+    toastInfo('Unlinked — payments made from this line were removed; hand-entered ones stay on the invoice.');
   };
   // ── Bulk "Auto-Link Vendor Payments" — the one-row-at-a-time 🔗 Link modal is fine for a
   // stray transaction, but going through 30+ vendor debits by hand every month isn't. This scans

@@ -1428,6 +1428,29 @@ function saveAdvances(list,salonId){
   safeLocalSet(outletKey('salonos_advances',salonId),JSON.stringify(list));
 }
 function invoiceKeyFor(inv){return inv.vendorId+'|'+inv.invoiceNo;}
+// ── Bank line ↔ bill links, one rule for every screen ──
+// The bills a bank line pays: "linkedInvoice" (one key, or several joined by commas) plus the older "linkedInvoices" list.
+function bankRowInvKeys(r){if(!r)return[];const a=String(r.linkedInvoice||'').split(',').map(s=>s.trim()).filter(Boolean);
+  (Array.isArray(r.linkedInvoices)?r.linkedInvoices:[]).forEach(k=>{if(k&&!a.includes(k))a.push(k);});return a;}
+// Patch that saves a bank line's bill keys in the one shape (comma-joined linkedInvoice; linkedInvoices dropped).
+function bankRowKeysPatch(keys){const k=[...new Set((keys||[]).filter(Boolean))];return{linkedInvoice:k.join(','),linkedInvoices:undefined};}
+// Already used by something: bills, salary / staff advance, a split, an own transfer or a vendor advance.
+function bankRowTaken(r){return!!(r&&(bankRowInvKeys(r).length||(Array.isArray(r.linkedEmployeePay)&&r.linkedEmployeePay.length)||(Array.isArray(r.linkedAdvance)&&r.linkedAdvance.length)
+  ||(Array.isArray(r.splits)&&r.splits.length)||r.transferOf||r.vendorAdvance));}
+// Unlinking bank line <linkId>: payments it created are removed; a payment entered by hand and linked later
+// (bankLinkedManual) stays on the bill, only the link goes.
+function bankStripLink(invoices,linkId){return(invoices||[]).map(inv=>(inv.payments||[]).some(p=>p.linkId===linkId)?{...inv,payments:inv.payments
+  .filter(p=>p.linkId!==linkId||p.bankLinkedManual).map(p=>{if(p.linkId!==linkId)return p;const n={...p};delete n.linkId;delete n.bankLinkedManual;return n;})}:inv);}
+// After a payment / bill is deleted: bank lines keep only the bill keys some payment still uses (an advance gets its used part back).
+function bankLinkRelease(sid,invoicesAfter,linkIds){
+  const ids=[...new Set((linkIds||[]).filter(l=>String(l||'').startsWith('bank-')).map(l=>String(l).slice(5)))];if(!ids.length||typeof loadBankStatementRows!=='function')return false;
+  const rows=loadBankStatementRows(sid)||[];let ch=false;
+  const upd=rows.map(r=>{if(!r||!ids.includes(String(r.id)))return r;if(String(r.linkedInvoice||'').startsWith('due|'))return r;const lid='bank-'+r.id;const keys=[];let amt=0;
+    (invoicesAfter||[]).forEach(i=>(i.payments||[]).forEach(p=>{if(p.linkId!==lid)return;const k=invoiceKeyFor(i);if(!keys.includes(k))keys.push(k);if(p.mode!=='TDS')amt+=Number(p.paidAmount)||0;}));
+    let patch;if(r.vendorAdvance){const adv={...r.vendorAdvance,applied:Math.round(amt*100)/100,keys};const full=adv.applied>=(Number(adv.amount)||Number(r.debit)||0)-0.5;patch={vendorAdvance:adv,...bankRowKeysPatch(full?keys:[])};}
+    else patch=bankRowKeysPatch(keys);
+    if(JSON.stringify(bankRowInvKeys(r))===JSON.stringify(bankRowInvKeys(patch))&&!r.vendorAdvance)return r;ch=true;return{...r,...patch};});
+  if(ch&&typeof saveBankStatementRows==='function')saveBankStatementRows(upd,sid);return ch;}
 // Records a Cash payment directly against whichever outstanding invoice matches this Category —
 // same matching rule Vendor Sheet's own auto-open used to use, but skips the extra "Record
 // Payment" confirmation screen entirely, since amount/date/mode are already fully known from the
@@ -1805,7 +1828,19 @@ function tallyMastersPreviewRows(vendors,categories,gstTypesUsed,bankLedgerName,
 //    is debited to the category ledger directly — no separate GST ledger entries at all.
 // Amount sign convention: ISDEEMEDPOSITIVE=Yes → Debit (positive), No → Credit (negative) —
 // this is Tally's own convention, not a guess. ──
-function buildTallyPurchaseVouchersXml(invoices,vendorLedgerNameFor,categoryLedgerNameFor,gstInputBlocked){
+// Bill-wise reference on a party line (Tally: Maintain balances bill-by-bill). bills=[{no,amt,type}], sign as the line's AMOUNT.
+function tallyBillAllocXml(bills,neg){return(bills||[]).filter(b=>Math.abs(Number(b.amt)||0)>=0.005).map(b=>'<BILLALLOCATIONS.LIST>'+(b.type==='On Account'?'':'<NAME>'+escapeTallyXml(b.no)+'</NAME>')
+  +'<BILLTYPE>'+escapeTallyXml(b.type||'Agst Ref')+'</BILLTYPE><AMOUNT>'+(neg?'-':'')+Math.abs(Number(b.amt)).toFixed(2)+'</AMOUNT></BILLALLOCATIONS.LIST>').join('');}
+// Options for the voucher builders: Controls → tallyBillRefs, and the bills to read references from.
+function tallyBillRefOpts(sid){return{billRefs:typeof controlOn==='function'?controlOn('tallyBillRefs',sid):true,invoices:typeof loadVendorInvoices==='function'?(loadVendorInvoices(sid)||[]):[]};}
+// A bank debit's bills: the payments it made (linkId bank-<id>), by bill; the rest On Account (an advance against a PI: Advance).
+function tallyBankBills(r,invoices){if(!r||!(Number(r.debit)>0))return null;const lid='bank-'+r.id;const by={};
+  (invoices||[]).forEach(i=>(i.payments||[]).forEach(p=>{if(p.linkId!==lid||p.mode==='TDS')return;const no=i.invoiceNo||i.id;by[no]=(by[no]||0)+(Number(p.paidAmount)||0);}));
+  const bills=Object.keys(by).map(no=>({no,amt:Math.round(by[no]*100)/100}));const used=bills.reduce((t,b)=>t+b.amt,0);const left=Math.round((Number(r.debit)-used)*100)/100;
+  if(!bills.length&&!r.vendorAdvance)return null;
+  if(left>0.5)bills.push(r.vendorAdvance&&r.vendorAdvance.pi?{no:String(r.vendorAdvance.pi).split('|').slice(1).join('|'),amt:left,type:'Advance'}:{no:'',amt:left,type:'On Account'});
+  return bills;}
+function buildTallyPurchaseVouchersXml(invoices,vendorLedgerNameFor,categoryLedgerNameFor,gstInputBlocked,opts){
   const msgs=invoices.filter(inv=>inv.docNature!=='Performa Invoice').map(inv=>{
     const vendorLedger=vendorLedgerNameFor(inv.vendorId);
     const catLedger=categoryLedgerNameFor(inv.category)||'Purchase Accounts';
@@ -1825,7 +1860,7 @@ function buildTallyPurchaseVouchersXml(invoices,vendorLedgerNameFor,categoryLedg
       if(Number(inv.freight))entries.push(L(catLedger,Number(inv.freight)));
       if(Number(inv.roundOff))entries.push(L('Round Off',Number(inv.roundOff)));
     }
-    entries.push(L(vendorLedger,-total));
+    {let pl=L(vendorLedger,-total);if(opts&&opts.billRefs&&inv.invoiceNo)pl=pl.replace('</ALLLEDGERENTRIES.LIST>',tallyBillAllocXml([{no:inv.invoiceNo,amt:total,type:'New Ref'}],-total<0)+'</ALLLEDGERENTRIES.LIST>');entries.push(pl);}
     const vtype=tallyPurchaseVchType(inv);
     return '<VOUCHER VCHTYPE="'+vtype+'" ACTION="Create">'
       +'<DATE>'+toTallyDate(inv.bookingDate||inv.invoiceDate)+'</DATE>'
@@ -1973,6 +2008,7 @@ function buildTallyBankVouchersXml(rows,bankLedgerNameIn,vendors,opts){
     const amt=isDebit?Number(r.debit):Number(r.credit);
     const bankLedgerName=(o.map&&typeof tallyRowBankLedger==='function'&&tallyRowBankLedger(o.map,r))||bankLedgerNameIn; // the line's own bank account (js/64)
     const cp=tallyBankCounterparty(r,vendors,o.vendorLedgerNameFor,o.map);
+    const bb=o.billRefs&&isDebit&&r.nature==='Vendor Payment'?tallyBankBills(r,o.invoices):null;
     const parts=tallyBankSplitParts(r,vendors,o.vendorLedgerNameFor,o.map);
     const counterparty=parts?parts[0].ledger:cp.ledger;
     const vtype=parts?(isDebit?'Payment':'Receipt'):tallyBankVoucherType(r,cp);
@@ -1980,7 +2016,7 @@ function buildTallyBankVouchersXml(rows,bankLedgerNameIn,vendors,opts){
     const iso=p.length===3?p[2]+'-'+p[1]+'-'+p[0]:'';
     const L=(name,pos,a)=>'<ALLLEDGERENTRIES.LIST><LEDGERNAME>'+escapeTallyXml(name)+'</LEDGERNAME><ISDEEMEDPOSITIVE>'+(pos?'Yes':'No')+'</ISDEEMEDPOSITIVE><AMOUNT>'+(pos?'':'-')+a.toFixed(2)+'</AMOUNT></ALLLEDGERENTRIES.LIST>';
     const entries=parts?(isDebit?[...parts.map(q=>L(q.ledger,true,q.amount)),L(bankLedgerName,false,amt)]:[L(bankLedgerName,true,amt),...parts.map(q=>L(q.ledger,false,q.amount))]):isDebit
-      ?[ '<ALLLEDGERENTRIES.LIST><LEDGERNAME>'+escapeTallyXml(counterparty)+'</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>'+amt.toFixed(2)+'</AMOUNT></ALLLEDGERENTRIES.LIST>',
+      ?[ '<ALLLEDGERENTRIES.LIST><LEDGERNAME>'+escapeTallyXml(counterparty)+'</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>'+amt.toFixed(2)+'</AMOUNT>'+(bb?tallyBillAllocXml(bb,false):'')+'</ALLLEDGERENTRIES.LIST>',
          '<ALLLEDGERENTRIES.LIST><LEDGERNAME>'+escapeTallyXml(bankLedgerName)+'</LEDGERNAME><ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE><AMOUNT>-'+amt.toFixed(2)+'</AMOUNT></ALLLEDGERENTRIES.LIST>' ]
       :[ '<ALLLEDGERENTRIES.LIST><LEDGERNAME>'+escapeTallyXml(bankLedgerName)+'</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>'+amt.toFixed(2)+'</AMOUNT></ALLLEDGERENTRIES.LIST>',
          '<ALLLEDGERENTRIES.LIST><LEDGERNAME>'+escapeTallyXml(counterparty)+'</LEDGERNAME><ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE><AMOUNT>-'+amt.toFixed(2)+'</AMOUNT></ALLLEDGERENTRIES.LIST>' ];
@@ -2153,13 +2189,14 @@ function buildTallyVouchersTemplateWorkbook(){
 function vendorPaymentTallyItems(invoices,bankRows){
   const groups={};
   (invoices||[]).forEach(inv=>(inv.payments||[]).forEach(p=>{
-    const amt=Number(p.paidAmount)||0;if(amt<=0||p.linkId)return;
+    // TDS deducted when a bank line paid the bill carries that line's link but is not in the bank voucher — its Journal still goes.
+    const amt=Number(p.paidAmount)||0;const isTds=/^tds$/i.test(String(p.mode||''));if(amt<=0||(p.linkId&&!isTds))return;
     const date=tallyIsoOf(p.paidDate);if(!date)return;
     const mode=String(p.mode||'');
-    const kind=/^tds$/i.test(mode)?'tds':/cash/i.test(mode)?'cash':'bank';
-    const key=p.multiPayGroup?'g'+p.multiPayGroup:'p'+inv.id+'|'+(p.id||'');
-    const g=groups[key]||(groups[key]={key,kind,date,vendorId:inv.vendorId,amount:0,ref:p.ref||'',mode:mode||'—',invoiceNos:[]});
-    g.amount+=amt;g.invoiceNos.push(inv.invoiceNo||inv.id);
+    const kind=isTds?'tds':/cash/i.test(mode)?'cash':'bank';
+    const key=p.multiPayGroup?'g'+p.multiPayGroup:'p'+inv.id+'|'+(p.id||(p.linkId?'t'+p.linkId:''));
+    const g=groups[key]||(groups[key]={key,kind,date,vendorId:inv.vendorId,amount:0,ref:p.ref||'',mode:mode||'—',invoiceNos:[],bills:[]});
+    g.amount+=amt;g.invoiceNos.push(inv.invoiceNo||inv.id);g.bills.push({no:inv.invoiceNo||inv.id,amt});
   }));
   const rows=(bankRows||[]).filter(r=>Number(r.debit)>0);
   const days=(a,b)=>Math.abs((new Date(a+'T00:00:00')-new Date(b+'T00:00:00'))/86400000);
@@ -2172,7 +2209,7 @@ function tallyPayLedgers(map){return{cash:(map&&map.cashLedger)||'Cash',tds:(map
 function tallyPayVoucherType(g){return g.kind==='tds'?'Journal':'Payment';}
 function tallyPayOtherLedger(g,map){const L=tallyPayLedgers(map);return g.kind==='cash'?L.cash:g.kind==='tds'?L.tds:((map&&map.bankLedger)||'Bank');}
 function tallyPayNarration(g){return(g.kind==='tds'?'TDS deducted on ':'Paid against ')+'bill'+(g.invoiceNos.length>1?'s ':' ')+g.invoiceNos.join(', ')+(g.ref?' (Ref: '+g.ref+')':'')+' — '+g.mode;}
-function buildTallyVendorPaymentVouchersXml(items,vendorLedgerNameFor,map){
+function buildTallyVendorPaymentVouchersXml(items,vendorLedgerNameFor,map,opts){
   const msgs=(items||[]).map(g=>{
     const vendor=vendorLedgerNameFor(g.vendorId),other=tallyPayOtherLedger(g,map),vtype=tallyPayVoucherType(g);
     return '<VOUCHER VCHTYPE="'+vtype+'" ACTION="Create">'
@@ -2181,7 +2218,7 @@ function buildTallyVendorPaymentVouchersXml(items,vendorLedgerNameFor,map){
       +(g.ref?'<REFERENCE>'+escapeTallyXml(g.ref)+'</REFERENCE>':'')
       +'<NARRATION>'+escapeTallyXml(tallyPayNarration(g))+'</NARRATION>'
       +'<PARTYLEDGERNAME>'+escapeTallyXml(vendor)+'</PARTYLEDGERNAME>'
-      +'<ALLLEDGERENTRIES.LIST><LEDGERNAME>'+escapeTallyXml(vendor)+'</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>'+g.amount.toFixed(2)+'</AMOUNT></ALLLEDGERENTRIES.LIST>'
+      +'<ALLLEDGERENTRIES.LIST><LEDGERNAME>'+escapeTallyXml(vendor)+'</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>'+g.amount.toFixed(2)+'</AMOUNT>'+(opts&&opts.billRefs&&g.bills&&g.bills.length?tallyBillAllocXml(g.bills.map(b=>({...b,amt:Math.round(b.amt*100)/100})),false):'')+'</ALLLEDGERENTRIES.LIST>'
       +'<ALLLEDGERENTRIES.LIST><LEDGERNAME>'+escapeTallyXml(other)+'</LEDGERNAME><ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE><AMOUNT>-'+g.amount.toFixed(2)+'</AMOUNT></ALLLEDGERENTRIES.LIST>'
       +'</VOUCHER>';
   });
@@ -4289,19 +4326,19 @@ async function tallySyncVouchers(salonId,cfg,opts){
   const pushed=loadTallyPushed(salonId);
   const ok=r=>!r.errors&&!r.exceptions&&(r.created||r.altered);
   for(const inv of invs){
-    const r=parseTallyImportResult(await tallySend(c,buildTallyPurchaseVouchersXml([inv],vName,cName,gstBlocked)));
+    const r=parseTallyImportResult(await tallySend(c,buildTallyPurchaseVouchersXml([inv],vName,cName,gstBlocked,tallyBillRefOpts(salonId))));
     if(ok(r)){pushed.inv[inv.id]={at:out.at,sig:tallyInvSig(inv),snap:typeof tallyInvSnap==='function'?tallyInvSnap(inv):undefined};out.sent++;saveTallyPushed(salonId,pushed);}
     else out.failed.push('Invoice '+(inv.invoiceNo||inv.id)+': '+(r.lineErrors[0]||tallyResultText(r)));
     if(o.onProgress)o.onProgress(out.sent+out.failed.length,invs.length+rows.length);
   }
   for(const row of rows){
-    const r=parseTallyImportResult(await tallySend(c,buildTallyBankVouchersXml([row],map.bankLedger,vendors,{vendorLedgerNameFor:vName,map})));
+    const r=parseTallyImportResult(await tallySend(c,buildTallyBankVouchersXml([row],map.bankLedger,vendors,{vendorLedgerNameFor:vName,map,...tallyBillRefOpts(salonId)})));
     if(ok(r)){pushed.bank[row.id]={at:out.at,sig:tallyBankSig(row),snap:typeof tallyBankSnap==='function'?tallyBankSnap(row):undefined};out.sent++;saveTallyPushed(salonId,pushed);}
     else out.failed.push('Bank '+row.transactionDate+' '+String(row.description||'').slice(0,30)+': '+(r.lineErrors[0]||tallyResultText(r)));
     if(o.onProgress)o.onProgress(out.sent+out.failed.length,invs.length+rows.length+pays.length);
   }
   for(const g of pays){
-    const r=parseTallyImportResult(await tallySend(c,buildTallyVendorPaymentVouchersXml([g],vName,map)));
+    const r=parseTallyImportResult(await tallySend(c,buildTallyVendorPaymentVouchersXml([g],vName,map,tallyBillRefOpts(salonId))));
     if(ok(r)){pushed.pay[g.key]={at:out.at,sig:tallyPaySig(g)};out.sent++;saveTallyPushed(salonId,pushed);}
     else out.failed.push('Payment '+g.date+' '+g.invoiceNos.join(', ')+': '+(r.lineErrors[0]||tallyResultText(r)));
     if(o.onProgress)o.onProgress(out.sent+out.failed.length,invs.length+rows.length+pays.length+payroll.length);

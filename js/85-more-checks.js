@@ -179,7 +179,7 @@ function appDataSearch(q){
 // ═════════ #4 Bulk: suggest a bank line for every unpaid bill ═════════
 function bulkBankPlan(sid,invoices,needsApproval){
   const vendors=loadVendors(sid)||[];const rows=loadBankStatementRows(sid);
-  const free=rows.filter(r=>Number(r.debit)>0&&!r.linkedInvoice&&!(r.linkedInvoices&&r.linkedInvoices.length));
+  const free=rows.filter(r=>Number(r.debit)>0&&!bankRowTaken(r));
   const bills=invoices.filter(i=>i.docNature!=='Performa Invoice'&&i.docNature!=='Credit Note'&&i.docNature!=='Debit Note'&&dueBalanceOf(i)>0.5&&!(needsApproval&&needsApproval(i)));
   const opts=[];
   bills.forEach(i=>{const bal=dueBalanceOf(i);const d0=tallyIsoOf(i.invoiceDate)||'';const v=vendors.find(x=>x.id===i.vendorId);
