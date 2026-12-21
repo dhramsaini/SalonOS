@@ -1021,6 +1021,15 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     try{journalBankMapping(salonId,row,'Linked to paid invoice '+inv.invoiceNo+(v?' of '+v.name:''));}catch(e){}
     try{logAuditEvent(salonId,{entity:'Vendor bill',entityId:inv.id,action:'Linked with bank',summary:'Payment of '+inv.invoiceNo+' linked to bank debit '+(row.transactionDate||'')+' ₹'+row.debit});}catch(e){}
     setBankLinkFor(null);toastSuccess('Linked with the bank debit of '+(row.transactionDate||''));};
+  const linkPIAdvance=(pi,row)=>{const v=vendors.find(x=>x.id===pi.vendorId);if(!v)return;const key=pi.vendorId+'|'+pi.invoiceNo;
+    if(typeof requireApproval==='function'&&typeof controlOn==='function'&&controlOn('rcApproveAbove',salonId)&&!requireApproval({control:'rcApproveAbove',sid:salonId,key:salonId+'|vadv|'+row.id,summary:'Advance ₹'+row.debit+' to '+v.name+' against PI '+pi.invoiceNo})){setBankLinkFor(null);return;}
+    const fresh=loadBankStatementRows(salonId);const upd=fresh.map(r=>r.id===row.id?{...r,vendorOverride:v.name,nature:'Vendor Payment',vendorAdvance:{amount:Number(r.debit)||0,on:localTodayIso(),pi:key},aiTagged:false}:r);
+    saveBankStatementRows(upd,salonId);setBankRows(upd);
+    try{journalBankMapping(salonId,row,'Advance to vendor '+v.name+' against PI '+pi.invoiceNo);}catch(e){}
+    try{logAuditEvent(salonId,{entity:'Bank Statement',entityId:String(row.id),action:'Vendor advance',summary:'₹'+row.debit+' on '+(row.transactionDate||'')+' linked as advance against PI '+pi.invoiceNo+' of '+v.name});}catch(e){}
+    setBankLinkFor(null);toastSuccess('Linked as advance against PI '+pi.invoiceNo);};
+  const unlinkPIAdvance=(row)=>{if(!window.confirm('Remove this bank debit from the Performa Invoice? It goes back to unmapped vendor payment.'))return;
+    const fresh=loadBankStatementRows(salonId);const upd=fresh.map(r=>{if(r.id!==row.id)return r;const n={...r};delete n.vendorAdvance;return n;});saveBankStatementRows(upd,salonId);setBankRows(upd);};
   const [histInv,setHistInv]=useState(null);
   const [bulkPaidAsk,setBulkPaidAsk]=useState(null); // bulk Mark Paid in Full: {date, mode, ref}
   const openPayFor=(inv,mode)=>{setPayForm({...BLANK_PAY,invoiceId:inv.id,paidAmount:getBalance(inv),paidDate:localTodayIso()});setMatchedBankRowId(null);setPayMode(mode||'pay');setBankAll(mode==='bank');setBankQ('');setShowPayModal(true);};
@@ -2024,10 +2033,10 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
             React.createElement('table',null,
               React.createElement('thead',null,React.createElement('tr',null,
                 piFilters.TH(PI_FILTER_COLS[0]),piFilters.TH(PI_FILTER_COLS[1]),piFilters.TH(PI_FILTER_COLS[2]),piFilters.TH(PI_FILTER_COLS[3]),piFilters.TH(PI_FILTER_COLS[4]),
-                React.createElement('th',{key:'linked'},'Linked Tax Invoice'),React.createElement('th',{key:'actions'},'Actions')
+                React.createElement('th',{key:'linked'},'Linked Tax Invoice'),React.createElement('th',{key:'banklink'},'Link with Bank'),React.createElement('th',{key:'actions'},'Actions')
               )),
               shown.length===0
-                ?React.createElement('tbody',null,React.createElement('tr',null,React.createElement('td',{colSpan:7,style:{textAlign:'center',padding:32,color:'var(--text3)'}},piInv.length===0?'No Performa Invoices recorded yet.':'No Performa Invoices match your search.')))
+                ?React.createElement('tbody',null,React.createElement('tr',null,React.createElement('td',{colSpan:8,style:{textAlign:'center',padding:32,color:'var(--text3)'}},piInv.length===0?'No Performa Invoices recorded yet.':'No Performa Invoices match your search.')))
                 :React.createElement('tbody',null,shown.map((inv,i)=>{
                   const open=isPIOpen(inv);
                   const taxInv=findLinkingTaxInvoice(inv);
@@ -2039,6 +2048,21 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                     React.createElement('td',{'data-xr':i,'data-xc':3,style:{background:sel(3)}},React.createElement('span',{style:{fontWeight:600,color:'var(--text)'}},rupee(Number(inv.amount)))),
                     React.createElement('td',{'data-xr':i,'data-xc':4,style:{background:sel(4)}},React.createElement('span',{className:'badge '+(open?'badge-red':'badge-green')},open?'Pending Tax Invoice':'Settled')),
                     React.createElement('td',null,taxInv?React.createElement('span',{style:{fontFamily:'monospace',fontSize:11,color:'var(--green)'}},taxInv.invoiceNo):React.createElement('span',{style:{color:'var(--text3)'}},'—')),
+                    // Link with Bank: a bank debit paid against the PI is an advance to the vendor (tagged with this PI);
+                    // once the Tax Invoice is booked, pay / link it on that invoice.
+                    (()=>{const key=piKey(inv);const advs=bankRows.filter(r=>r&&r.vendorAdvance&&r.vendorAdvance.pi===key);const advAmt=advs.reduce((t,r)=>t+(Number(r.vendorAdvance.amount)||Number(r.debit)||0),0);
+                      const T=taxInv;const TP=T?(T.payments||[]).filter(p=>Number(p.paidAmount)>0&&p.mode!=='TDS'):[];const Tlk=TP.filter(p=>String(p.linkId||'').startsWith('bank-'));const Tun=TP.filter(p=>!String(p.linkId||'').startsWith('bank-')&&p.mode!=='Cash');
+                      const Tcan=T&&!invoiceNeedsApproval(T,salonId);const M=n=>'₹'+Math.round(n).toLocaleString('en-IN');
+                      return React.createElement('td',null,React.createElement('div',{style:{display:'flex',flexDirection:'column',gap:4,alignItems:'flex-start'}},
+                        advs.map(r=>React.createElement('span',{key:r.id,style:{fontSize:11.5,color:'var(--green)',whiteSpace:'nowrap',display:'flex',gap:4,alignItems:'center'},title:'Bank debit '+r.transactionDate+' — '+r.description},'🔗 Advance '+M(Number(r.vendorAdvance.amount)||Number(r.debit))+' · '+r.transactionDate,
+                          !r.linkedInvoice?React.createElement('button',{className:'btn btn-ghost btn-sm','aria-label':'Unlink',style:{padding:'0 4px',fontSize:10.5},onClick:()=>unlinkPIAdvance(r)},'✕'):null)),
+                        open?React.createElement('button',{className:'btn btn-sm btn-ghost','data-pi-banklink':inv.id,title:'Pick the bank debit paid against this Performa Invoice — kept as an advance to the vendor until the Tax Invoice is booked',style:{padding:'4px 9px',whiteSpace:'nowrap'},onClick:()=>setBankLinkFor('pi:'+inv.id)},advs.length?'🔗 Link another':'🔗 Link with Bank'):null,
+                        open&&bankLinkFor==='pi:'+inv.id?React.createElement(VpBankLinkModal,{sid:salonId,inv,vendor:vendors.find(x=>x.id===inv.vendorId),payments:[{id:'__pi',paidAmount:Math.max(0,Number(inv.amount)-advAmt)||Number(inv.amount),paidDate:inv.invoiceDate,mode:'Advance against PI'}],bankRows,invoices,onClose:()=>setBankLinkFor(null),onLink:(pid,row)=>linkPIAdvance(inv,row)}):null,
+                        T&&Tlk.length?React.createElement('span',{style:{fontSize:11.5,color:'var(--green)',whiteSpace:'nowrap'}},'🔗 Linked on '+T.invoiceNo):null,
+                        Tcan&&getBalance(T)>0?React.createElement('button',{className:'btn btn-sm btn-ghost','data-pi-taxbanklink':inv.id,title:'Pay the balance of Tax Invoice '+T.invoiceNo+' from a bank debit not mapped yet',style:{padding:'4px 9px',whiteSpace:'nowrap'},onClick:()=>openPayFor(T,'bank')},'🔗 Link with Bank'):null,
+                        Tcan&&Tun.length?React.createElement('button',{className:'btn btn-sm btn-ghost','data-pi-taxbanklinkpaid':inv.id,style:{padding:'2px 8px',fontSize:11,whiteSpace:'nowrap'},onClick:()=>setBankLinkFor('pit:'+inv.id)},'Link paid '+M(Tun.reduce((t,p)=>t+Number(p.paidAmount),0))):null,
+                        T&&bankLinkFor==='pit:'+inv.id?React.createElement(VpBankLinkModal,{sid:salonId,inv:T,vendor:vendors.find(x=>x.id===T.vendorId),payments:Tun,bankRows,invoices,onClose:()=>setBankLinkFor(null),onLink:(pid,row)=>linkPaidToBank(T,pid,row)}):null,
+                        !open&&!T&&!advs.length?React.createElement('span',{style:{color:'var(--text3)'}},'—'):null));})(),
                     React.createElement('td',null,React.createElement('div',{style:{display:'flex',gap:4}},
                       React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>editInvoice(inv.id)},'Edit'),
                       React.createElement('button',{'aria-label':'Delete',className:'btn btn-ghost btn-sm',style:{color:'var(--red)'},onClick:()=>deleteInvoice(inv.id)},React.createElement(IconTrash,{size:14}))
