@@ -1,3 +1,13 @@
+// Pop-up windows close only by their own buttons (Close / Save / Cancel / ✕): a click on the dark
+// background around a pop-up is ignored, so a stray click no longer loses what was typed. Caught on
+// window in the capture phase, before React sees it; clicks inside the pop-up are untouched. A pop-up
+// that should still close on an outside click carries data-outside-close (the quick search box).
+function modalOutsideClickBlocked(t){return !!(t&&t.classList&&t.classList.contains('modal-overlay')&&!t.hasAttribute('data-outside-close'));}
+(function(){
+  if(typeof window==='undefined'||window.__salonosModalGuard)return;window.__salonosModalGuard=true;
+  window.addEventListener('click',e=>{if(modalOutsideClickBlocked(e.target))e.stopPropagation();},true);
+})();
+
 
 
 // ── Small consistent line-icon set for the topbar (Feather-style, 24x24, stroke=currentColor) —

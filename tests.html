@@ -1052,6 +1052,17 @@
         eq('Tally: bank ledger is a dropdown of Tally ledgers, bank ledgers first',[sel.tagName,groups,oldShown,empty],['SELECT',['Bank ledgers:Axis OD|HDFC Bank - CA','Other ledgers:Rent'],true,'— Read ledgers from Tally first —']);
       }catch(err){results.push({name:'Tally bank ledger dropdown',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
+        let closed=0,saved=0,qs=0;const h=React.createElement;
+        const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);
+        ReactDOM.flushSync(()=>root.render(h('div',null,
+          h('div',{className:'modal-overlay',id:'tmo1',onClick:()=>closed++},h('div',{className:'modal',onClick:e=>e.stopPropagation()},h('button',{id:'tmo1b',onClick:()=>saved++},'Save'))),
+          h('div',{className:'modal-overlay','data-outside-close':'1',id:'tmo2',onClick:()=>qs++}))));
+        host.querySelector('#tmo1').click();host.querySelector('#tmo1b').click();host.querySelector('#tmo2').click();
+        root.unmount();host.remove();
+        eq('Pop-ups: outside click does not close; Save inside works; quick search still closes',[closed,saved,qs],[0,1,1]);
+      }catch(err){results.push({name:'Pop-up outside click',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Recording an advance needs a generated month-wise Deduction Plan that adds up to the Amount.
         const p=(a,m,s)=>advancePlanProblem(a,m,s)===''?'ok':'blocked';
         eq('Advance: Deduction Plan must be generated (no monthly deduction / no plan / plan ≠ amount are blocked)',
