@@ -155,6 +155,19 @@ function tnsNatureTallyLabels(sid,natures){
       out[n]=n+'  →  Tally: '+(hit||led)+(L.length?(hit?'  ✓':'  (not in Tally)'):'');});
   }catch(e){}return out;
 }
+// Map ticked lines straight to a Tally ledger: the bank type already posting to it, else the vendor whose
+// Tally ledger it is, else “Other” posted to that ledger (kept in Your ledgers for Tally, under Tally's group).
+// → {nature, extra, own:{name,group}|null, how} or {error}.
+function tnsResolveTallyPick(sid,l){
+  if(!l||!l.name)return{error:'Pick a Tally ledger.'};const nm=String(l.name).trim().toLowerCase();
+  const map=loadTallyLedgerMap(sid)||{};
+  const nat=Object.keys(TALLY_NATURE_LEDGERS||{}).find(n=>String(tallyNatureLedgerName(map,n)).trim().toLowerCase()===nm);
+  if(nat)return{nature:nat,extra:{},own:null,how:'as '+nat};
+  const vendors=loadVendors(sid)||[];const v=vendors.find(x=>String((map.vendors&&map.vendors[x.id])||x.name).trim().toLowerCase()===nm);
+  if(v)return{nature:'Vendor Payment',extra:{vendorOverride:v.name},own:null,how:'as Vendor Payment to '+v.name};
+  if(typeof blOn==='function'&&!blOn(sid))return{error:'“'+l.name+'” is not linked to a bank type or vendor. Switch on Master Settings → Controls → Bank mapping → Tally ledger for loans, capital and fixed assets to post lines to any Tally ledger.'};
+  return{nature:'Other',extra:{tallyLedger:l.name},own:{name:l.name,group:l.parent||'Suspense A/c'},how:'as Other → Tally ledger '+l.name};
+}
 function TallyLedgerTag({sid,row,sugg}){
   const h=React.createElement;const [,t]=useState(0);const [edit,setEdit]=useState(false);
   const cp=tnsTallyFor(sid,row,sugg);if(!cp)return null;

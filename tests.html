@@ -1117,6 +1117,14 @@
         eq('Map ticked as: bank types show their Tally ledger',[lb['UPI Settlement'],lb['Card Settlement'],lb['Vendor Payment']],['UPI Settlement  →  Tally: Upi Sales  ✓','Card Settlement  →  Tally: Card Settlement Receivable  (not in Tally)','Vendor Payment']);
       }catch(err){results.push({name:'Map ticked as Tally labels',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Map ticked to a Tally ledger: its bank type first, then its vendor, else Other posted to that ledger.
+        const sid=950;saveTallyLedgerMap({natures:{'UPI Settlement':'Upi Sales'},vendors:{}},sid);
+        const a=tnsResolveTallyPick(sid,{name:'Upi Sales',parent:'Sundry Debtors'});
+        const b=tnsResolveTallyPick(sid,{name:'Salary Payable',parent:'Current Liabilities'});
+        const c=tnsResolveTallyPick(sid,{name:'Director Loan',parent:'Unsecured Loans'});
+        eq('Map ticked to Tally ledger: bank type, else Other to that ledger',[a.nature,b.nature,c.nature,c.extra.tallyLedger,c.own&&c.own.group],['UPI Settlement','Salary','Other','Director Loan','Unsecured Loans']);
+      }catch(err){results.push({name:'Map ticked to Tally ledger',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);

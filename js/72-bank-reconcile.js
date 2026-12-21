@@ -502,9 +502,12 @@ function BankReconcileSheet({salon,period,onNavTab}){
   const okAll=()=>applyMany(data.items.filter(i=>i.bucket==='sure'&&i.s&&!i.dup),'“Sure” matches');
   const mapAs=(it,nature,extra)=>{if(locked){toastErr('This month is signed off — reopen it first.');return;}const row=bankRowsFor(sid).find(r=>r.id===it.x.id);if(!row)return;journalBankMapping(sid,row,'Reconcile: '+nature);saveBankLineMapping(sid,row.id,{nature,aiTagged:false,...(extra||{})});
     if(it.s)try{noteBankFeedback(sid,it.x,typeof suggestionNature==='function'?(suggestionNature(it.s)||it.s.label):it.s.label,false);}catch(e){}toast('Mapped as '+nature,'success');setOpen(null);refresh();};
-  const mapMany=nature=>{const L=data.items.filter(i=>checked.has(i.x.id));if(!L.length||locked)return;if(!window.confirm('Map '+L.length+' ticked line'+(L.length===1?'':'s')+' as '+nature+'?'))return;
-    L.forEach(it=>{const row=bankRowsFor(sid).find(r=>r.id===it.x.id);if(!row)return;journalBankMapping(sid,row,'Reconcile: '+nature);saveBankLineMapping(sid,row.id,{nature,aiTagged:false,...(/Settlement$/.test(nature)?{cradleeDate:bmapPrevDay(row.transactionDate)}:{})});});
-    toast(L.length+' line'+(L.length===1?'':'s')+' mapped as '+nature,'success');setChecked(new Set());refresh();};
+  const mapMany=(nature,extra,label,before)=>{const L=data.items.filter(i=>checked.has(i.x.id));if(!L.length||locked)return;const what=label||('as '+nature);if(!window.confirm('Map '+L.length+' ticked line'+(L.length===1?'':'s')+' '+what+'?'))return;
+    if(before)before();
+    L.forEach(it=>{const row=bankRowsFor(sid).find(r=>r.id===it.x.id);if(!row)return;journalBankMapping(sid,row,'Reconcile: '+nature);saveBankLineMapping(sid,row.id,{nature,aiTagged:false,...(/Settlement$/.test(nature)?{cradleeDate:bmapPrevDay(row.transactionDate)}:{}),...(extra||{})});});
+    toast(L.length+' line'+(L.length===1?'':'s')+' mapped '+what,'success');setChecked(new Set());refresh();};
+  const mapManyTally=l=>{const r=typeof tnsResolveTallyPick==='function'?tnsResolveTallyPick(sid,l):{error:'Not available here.'};if(r.error){toastErr(r.error);return;}
+    mapMany(r.nature,r.extra,r.how,r.own?()=>{if(typeof blOwnFind==='function'&&!blOwnFind(loadTallyLedgerMap(sid),r.own.name))blOwnAdd(sid,r.own.name,r.own.group);}:null);};
   const newVendor=it=>{const name=window.prompt('New vendor name',it.newPayee||rcPayeeName(it.x.description)||'');if(!name||!name.trim())return;const v=addVendorFromNarration(sid,name.trim(),it.x.description);
     mapAs(it,'Vendor Payment',{vendorOverride:v.name});toast('Vendor '+v.name+' added'+(v.ifsc?' with IFSC '+v.ifsc:'')+' — future payments to them match by themselves','success');};
   const toggleCheck=id=>setChecked(p=>{const n=new Set(p);n.has(id)?n.delete(id):n.add(id);return n;});
@@ -612,6 +615,7 @@ function BankReconcileSheet({salon,period,onNavTab}){
       h('b',null,checked.size+' ticked'),
       h('button',{className:'btn btn-primary btn-sm',disabled:locked,onClick:()=>applyMany(data.items.filter(i=>checked.has(i.x.id)&&i.s),'ticked lines with their best match')},'✓ OK ticked'),
       h('select',{className:'form-control',style:{width:'auto',padding:'3px 8px',fontSize:12},value:'',disabled:locked,onChange:e=>{if(e.target.value)mapMany(e.target.value);}},h('option',{value:''},'Map ticked as…'),(()=>{const lb=typeof tnsNatureTallyLabels==='function'?tnsNatureTallyLabels(sid,natureList):{};return natureList.map(n=>h('option',{key:n,value:n},lb[n]||n));})()),
+      typeof TallyLedgerCombo==='function'&&typeof blTallyLedgers==='function'?h('div',{title:'Map the ticked lines to a Tally ledger: its bank type, its vendor, or Other posted to that ledger'},h(TallyLedgerCombo,{ledgers:blTallyLedgers(sid),width:250,label:'Map ticked to a Tally ledger',placeholder:locked?'Month signed off':'…or map to Tally ledger 🔍',onPick:l=>{if(!locked)mapManyTally(l);}})):null,
       h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setChecked(new Set())},'Clear')),
     // the lines
     filter==='done'?h('div',{className:'card',style:{padding:0}},doneRows.length?h('div',{className:'table-wrap',style:{margin:0}},h('table',{className:'rc-table'},
