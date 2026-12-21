@@ -1007,6 +1007,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const [showPayModal,setShowPayModal]=useState(false);
   const [payMode,setPayMode]=useState('pay'); // 'pay' | 'paid' (mark as paid with date) | 'bank' (map with bank statement)
   const [bankAll,setBankAll]=useState(false);const [bankQ,setBankQ]=useState('');const [bankLinkFor,setBankLinkFor]=useState(null);const [payBankFor,setPayBankFor]=useState(null); // {invId,payId}
+  const [dashBankQ,setDashBankQ]=useState('');const [dashBankAll,setDashBankAll]=useState(false);
   // Payment History (edit / view invoice): each payment's bank link — 🔗 Linked, or a button to pick the bank debit.
   const payBankCtl=(invId,p0)=>{const inv=invoices.find(i=>i.id===invId);if(!inv)return null;const p=(inv.payments||[]).find(q=>q.id===p0.id)||p0;
     if(p.mode==='TDS'||!(Number(p.paidAmount)>0))return null;
@@ -2117,6 +2118,36 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
         pendingPICount>0&&React.createElement('div',{style:{background:'rgba(255,107,107,0.08)',border:'1px solid rgba(255,107,107,0.3)',borderRadius:'var(--r)',padding:'10px 14px',marginBottom:16,fontSize:12.5,color:'var(--text)'}},
           '⚠ '+pendingPICount+' Performa Invoice'+(pendingPICount===1?'':'s')+' still awaiting a Tax Invoice — see the Performa Invoice tab.'
         ),
+        // Link with Bank: payments entered without their bank line, and unpaid bills, each with the same buttons as the bills list.
+        (()=>{const isBk=p=>String(p.linkId||'').startsWith('bank-');const unOf=inv=>(inv.payments||[]).filter(p=>Number(p.paidAmount)>0&&p.mode!=='TDS'&&p.mode!=='Cash'&&!isBk(p));
+          const ok=inv=>!isReducingNote(inv)&&!invoiceNeedsApproval(inv,salonId);
+          const unl=payableInv.filter(inv=>ok(inv)&&unOf(inv).length);const unlAmt=unl.reduce((t,inv)=>t+unOf(inv).reduce((a,p)=>a+Number(p.paidAmount),0),0);
+          const due=payableInv.filter(inv=>ok(inv)&&getBalance(inv)>0.5);
+          const free=vpFreeDebits(bankRows,invoices,null).filter(r=>!r.nature);const freeAmt=free.reduce((t,r)=>t+Number(r.debit),0);
+          const [rows0]=[[...unl.map(inv=>({inv,k:'paid'})),...due.filter(inv=>!unl.includes(inv)).map(inv=>({inv,k:'due'}))]];
+          const q=(dashBankQ||'').trim().toLowerCase();const rows=rows0.filter(({inv})=>!q||(inv.invoiceNo+' '+getVendorName(inv.vendorId)).toLowerCase().includes(q));
+          const M=n=>rupee(Math.round(n));
+          return React.createElement('div',{className:'card','data-dash-banklink':'1',style:{marginBottom:16}},
+            React.createElement('div',{className:'card-title',style:{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}},'🔗 Link with Bank',
+              React.createElement('input',{className:'form-control',placeholder:'Search vendor or invoice…',value:dashBankQ,onChange:e=>setDashBankQ(e.target.value),style:{width:220,padding:'3px 8px',fontSize:12,fontWeight:400}})),
+            React.createElement('div',{style:{display:'flex',gap:10,marginBottom:10,flexWrap:'wrap'}},
+              [['Payments not linked',unl.length+' bill'+(unl.length===1?'':'s')+' · '+M(unlAmt),'var(--orange)'],['Bills to pay',due.length+' · '+M(due.reduce((t,i)=>t+getBalance(i),0)),'var(--red)'],['Unmapped bank debits',free.length+' · '+M(freeAmt),'var(--blue)']]
+                .map(([l,v,c])=>React.createElement('div',{key:l,style:{flex:1,minWidth:160,padding:'8px 10px',background:'var(--bg3)',borderRadius:'var(--r)'}},React.createElement('div',{style:{fontSize:11,color:'var(--text3)'}},l),React.createElement('div',{style:{fontWeight:700,color:c,fontSize:14}},v)))),
+            rows.length===0?React.createElement('div',{style:{fontSize:12,color:'var(--text3)',padding:'8px 0'}},rows0.length?'Nothing matches your search.':'Every payment is linked with the bank and no bill is waiting to be paid. 🎉'):
+            React.createElement('div',{className:'table-wrap',style:{maxHeight:340,overflowY:'auto'}},React.createElement('table',null,
+              React.createElement('thead',null,React.createElement('tr',null,['Invoice','Vendor','Date','Amount','Balance','Not linked','Link with Bank'].map(t=>React.createElement('th',{key:t},t)))),
+              React.createElement('tbody',null,rows.slice(0,dashBankAll?500:15).map(({inv})=>{const un=unOf(inv);const bal=getBalance(inv);
+                return React.createElement('tr',{key:inv.id},
+                  React.createElement('td',null,React.createElement('span',{style:{fontFamily:'monospace',fontSize:11,color:'var(--accent)'}},inv.invoiceNo)),
+                  React.createElement('td',{style:{fontSize:12}},getVendorName(inv.vendorId)),React.createElement('td',{style:{fontSize:12}},inv.invoiceDate||'—'),
+                  React.createElement('td',{style:{fontSize:12}},rupee(Number(inv.amount))),
+                  React.createElement('td',{style:{fontSize:12,fontWeight:600,color:bal>0.5?(isOverdue(inv)?'var(--red)':'var(--orange)'):'var(--green)'}},bal>0.5?rupee(bal):'✓ Cleared'),
+                  React.createElement('td',{style:{fontSize:12}},un.length?M(un.reduce((t,p)=>t+Number(p.paidAmount),0))+' · '+un.map(p=>p.paidDate+' '+p.mode).join(', '):'—'),
+                  React.createElement('td',null,React.createElement('div',{style:{display:'flex',gap:4,flexWrap:'wrap'}},
+                    un.length?React.createElement('button',{className:'btn btn-sm btn-ghost','data-dash-linkpaid':inv.id,style:{padding:'3px 8px',fontSize:11,whiteSpace:'nowrap'},onClick:()=>setBankLinkFor('dash:'+inv.id)},'🔗 Link paid'):null,
+                    bal>0.5?React.createElement('button',{className:'btn btn-sm btn-ghost','data-dash-linkdue':inv.id,style:{padding:'3px 8px',fontSize:11,whiteSpace:'nowrap'},onClick:()=>openPayFor(inv,'bank')},'🔗 Pay from bank'):null,
+                    bankLinkFor==='dash:'+inv.id?React.createElement(VpBankLinkModal,{sid:salonId,inv,vendor:vendors.find(x=>x.id===inv.vendorId),payments:un,bankRows,invoices,onClose:()=>setBankLinkFor(null),onLink:(pid,row)=>linkPaidToBank(inv,pid,row)}):null)));}))))
+            ,rows.length>15?React.createElement('button',{className:'btn btn-ghost btn-sm',style:{marginTop:6},onClick:()=>setDashBankAll(x=>!x)},dashBankAll?'Show fewer':'Show all '+rows.length):null);})(),
         React.createElement('div',{className:'grid2'},
           React.createElement('div',{className:'card'},
             React.createElement('div',{className:'card-title'},'Top Vendors by Outstanding Balance'),
