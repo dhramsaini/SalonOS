@@ -936,6 +936,29 @@
         eq('Outlet comparison: each outlet PBT and the all-outlets total',[cv('B'+pbtRow)||0,cv('C'+pbtRow)||0,cv('D'+pbtRow)||0],[p1,p2,p1+p2]);
       }catch(err){results.push({name:'Reports (Excel)',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Excel figure check (js/25): every saved workbook must show the app's figures, not what a formula recalculates to.
+        await loadExcelJS();
+        const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet('T');
+        ws.addRow(['Employee','Achieved','Rate %','Prod Inc','OT Inc','Total Incentive']);
+        ws.addRow(['A',4700,3,{formula:'ROUND(B2*C2/100,0)',result:235},100,{formula:'D2+E2',result:335}]);   /* typed 235, formula says 141 */
+        ws.addRow(['B',1000,3,{formula:'ROUND(B3*C3/100,0)',result:30},50,{formula:'D3+E3',result:80}]);      /* formula agrees */
+        ws.addRow(['Total','','',{formula:'SUM(D2:D3)'},null,{formula:'SUM(F2:F3)'}]);                         /* OT total missing */
+        window.__xlCheckLog=[];const buf=await wb.xlsx.writeBuffer();
+        const wb2=new ExcelJS.Workbook();await wb2.xlsx.load(buf);const E=xlEvaluator(wb2);const g=a=>E.val('T',a);
+        const f=a=>{const v=wb2.getWorksheet('T').getCell(a).value;return !!(v&&typeof v==='object'&&'formula' in v);};
+        eq('Excel figure check: a formula that disagrees with the app keeps the app figure; agreeing formulas stay live; a blank money total gets a SUM',
+          [g('D2'),f('D2'),f('F2'),g('D3'),f('D3'),g('D4'),g('E4'),g('F4'),window.__xlCheckLog.map(x=>x.kind+':'+x.cell)],
+          [235,false,true,30,true,265,150,415,['figure:D2','total:E4']]);
+        // Incentive Working Excel: typed Product incentive and membership rules come through; OT is totalled
+        const iw=[{id:1,name:'Typed',desig:'S',salary:20000,svcTarget:0,memTarget:0,prodTarget:0,totalTarget:0,totalActual:0,totalTimesRaw:0,svcActual:100000,svcRateUsed:6,svcIncAmt:6000,memActual:5000,memRateUsed:2,memIncAmt:50,prodActual:4700,prodRateUsed:3,prodIncAmt:235,mgrIncAmt:0,otAmt:1035,penaltyAmt:0,advAdj:0,totalInc:7320},
+                  {id:2,name:'Plain',desig:'S',salary:20000,svcTarget:0,memTarget:0,prodTarget:0,totalTarget:0,totalActual:0,totalTimesRaw:0,svcActual:50000,svcRateUsed:5,svcIncAmt:2500,memActual:0,memRateUsed:2,memIncAmt:0,prodActual:0,prodRateUsed:3,prodIncAmt:0,mgrIncAmt:0,otAmt:444,penaltyAmt:0,advAdj:0,totalInc:2944}];
+        const blob=await buildIncentiveWorkingExcelBlob({title:'IW',incData:iw,targetMult:{svc:3,mem:1,prod:1},includeBankDetails:false,includeOT:true});
+        const w3=new ExcelJS.Workbook();await w3.xlsx.load(await blob.arrayBuffer());const s3=w3.worksheets[0],E3=xlEvaluator(w3);
+        const hdr=[];s3.getRow(5).eachCell((c,i)=>{hdr[i]=c.value;});const col=h=>s3.getColumn(hdr.indexOf(h)).letter;const tot=h=>E3.val(s3.name,col(h)+'8');
+        eq('Incentive Working Excel: Svc / Mem / Prod / OT / Total totals equal the screen',
+          ['Svc Inc','Mem Inc','Prod Inc','OT Inc','Total Incentive'].map(tot),[8500,50,235,1479,10264]);
+      }catch(err){results.push({name:'Excel figure check',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         const A=window.alert,Cf=window.confirm,u0=sessionStorage.getItem('salonos_user');window.alert=()=>{};window.confirm=()=>true;
         saveControls({});
         const d0=[controlOn('dupInvoice',902),controlOn('invoiceApproval',902)];
