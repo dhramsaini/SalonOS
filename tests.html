@@ -1149,6 +1149,13 @@
         eq('Controls: ask for the invoice on vendor mapping (on by default)',[!!d,d&&d.group,d&&d.def,controlOn('askInvoiceOnVendor',951)],[true,'Bank mapping',true,true]);
       }catch(err){results.push({name:'Ask invoice control',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Bank reconcile: open invoices of a vendor (oldest first, unpaid only, no proforma) and when to ask.
+        const I=[{id:'a',vendorId:'V1',invoiceNo:'B2',invoiceDate:'10/11/2026',amount:500,payments:[]},{id:'b',vendorId:'V1',invoiceNo:'B1',invoiceDate:'01/11/2026',amount:300,payments:[{paidAmount:100}]},
+          {id:'c',vendorId:'V1',invoiceNo:'B0',invoiceDate:'01/10/2026',amount:200,payments:[{paidAmount:200}]},{id:'d',vendorId:'V1',invoiceNo:'P1',docNature:'Performa Invoice',amount:90,payments:[]},{id:'e',vendorId:'V2',invoiceNo:'X',amount:50,payments:[]}];
+        const ob=rcOpenBills(I,'V1');
+        eq('Bank reconcile: open invoices to ask for',[ob.map(b=>b.invoiceNo).join(','),rcBillBal(ob[0]),rcAskInvoiceFor(951,{id:'r',debit:0,credit:10},'X'),rcAskInvoiceFor(951,{id:'r',debit:10},'EMP:5'),rcAskInvoiceFor(951,{id:'r',debit:10},'')],['B1,B2',200,null,null,null]);
+      }catch(err){results.push({name:'Reconcile invoice ask',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);

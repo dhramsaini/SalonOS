@@ -462,6 +462,57 @@ function rcLearnBoost(sid,items,rows){
 // ── The screen ──
 const RC_CREDIT_CHOICES=[['Unsecured Loan','Loan received'],['Capital Introduced','Capital introduced'],['Collection','Customer payment'],['Card Settlement','Card settlement'],['UPI Settlement','UPI settlement'],['Cash Deposit','Cash deposit'],['Refund','Refund'],['Transfer','Transfer']];
 const RC_DEBIT_CHOICES=[['Loan Principal','Loan repaid'],['Drawings','Owner drawing'],['Rent','Rent'],['Transfer','Transfer'],['Other','Other']];
+// Controls → askInvoiceOnVendor: a payment line just mapped to a vendor asks which invoice(s) it pays.
+function rcBillBal(inv){return Math.round(((Number(inv.amount)||0)-(inv.payments||[]).reduce((t,p)=>t+(Number(p.paidAmount)||0),0))*100)/100;}
+function rcOpenBills(invoices,vendorId){return(invoices||[]).filter(inv=>inv&&String(inv.vendorId)===String(vendorId)&&inv.docNature!=='Performa Invoice'&&rcBillBal(inv)>0.5)
+  .sort((a,b)=>String(toISO(a.invoiceDate)||'').localeCompare(String(toISO(b.invoiceDate)||'')));}
+function rcAskInvoiceFor(sid,row,vendorName){
+  if(!row||!(Number(row.debit)>0)||!vendorName||String(vendorName).startsWith('EMP:')||vendorName==='__none__')return null;
+  if(typeof controlOn!=='function'||!controlOn('askInvoiceOnVendor',sid))return null;
+  const v=(loadVendors(sid)||[]).find(x=>x&&x.name===vendorName);return v?{rowId:row.id,vendorId:v.id}:null;}
+function RcInvoiceAsk({sid,ask,onClose}){
+  const h=React.createElement;const {toast}=useToast();
+  const row=bankRowsFor(sid).find(r=>r.id===ask.rowId);const v=(loadVendors(sid)||[]).find(x=>String(x.id)===String(ask.vendorId));
+  const bills=v?rcOpenBills(loadVendorInvoices(sid),v.id):[];const deb=row?Number(row.debit)||0:0;
+  const [alloc,setAlloc]=useState(()=>{const a={};allocateOldestFirst(bills.map(b=>({id:b.id,balance:rcBillBal(b)})),deb).forEach(r=>{if(r.alloc>0)a[r.id]=String(r.alloc);});return a;});
+  const [nb,setNb]=useState(()=>bills.length?null:{invoiceNo:'',invoiceDate:row?toISO(row.transactionDate)||'':'',amount:String(deb),category:(v&&v.cat)||defaultVendorCategoryFor(sid),gstRate:'0'});
+  const [err,setErr]=useState('');
+  if(!row||!v)return null;
+  const tot=Object.values(alloc).reduce((t,a)=>t+(Number(a)||0),0);
+  const link=()=>{const e=linkBankLineToBills(sid,row,v,Object.keys(alloc).map(id=>({id,amount:Number(alloc[id])||0})));if(e){setErr(e);return;}
+    journalBankMapping(sid,row,'Reconcile: linked to invoices of '+v.name);toast('Linked to '+v.name+'’s invoice'+(Object.keys(alloc).length>1?'s':''),'success');onClose(true);};
+  const createAndLink=()=>{const r=createBillForBankLine(sid,v,row,nb);if(r.error){setErr(r.error);return;}
+    const amt=Math.min(deb,Number(r.inv.amount)||0);const e=linkBankLineToBills(sid,row,v,[{id:r.inv.id,amount:amt}]);if(e){setErr(e);return;}
+    journalBankMapping(sid,row,'Reconcile: new invoice '+r.inv.invoiceNo+' of '+v.name);toast('Invoice '+r.inv.invoiceNo+' added and linked','success');onClose(true);};
+  const inp={padding:'4px 6px',fontSize:12};const lab={fontSize:11,color:'var(--text3)'};
+  return h('div',{className:'modal-overlay'},
+    h('div',{className:'modal','data-rc-invask':'1',style:{maxWidth:640,width:'94vw',maxHeight:'90vh',overflowY:'auto'}},
+      h('div',{className:'modal-header'},h('div',{className:'modal-title'},'🧾 Against which invoice?'),h('button',{className:'btn btn-ghost btn-sm',onClick:()=>onClose(false)},'✕')),
+      h('div',{style:{fontSize:12.5,marginBottom:8}},h('b',null,row.transactionDate),' · ',h('b',null,rupee0(deb)),' paid to ',h('b',null,v.name),
+        h('div',{style:{fontSize:11.5,color:'var(--text3)',marginTop:2,wordBreak:'break-word'}},row.description)),
+      bills.length?h('table',{className:'rc-table',style:{width:'100%'}},
+        h('thead',null,h('tr',null,['Invoice no.','Date','Balance','Pay now ₹'].map((t,i)=>h('th',{key:i,className:i>1?'num':''},t)))),
+        h('tbody',null,bills.map(b=>h('tr',{key:b.id},h('td',null,b.invoiceNo||b.id),h('td',null,b.invoiceDate||'—'),h('td',{className:'num'},rupee0(rcBillBal(b))),
+          h('td',{className:'num'},h('input',{type:'number',className:'form-control','data-rc-inv':b.id,value:alloc[b.id]||'',onChange:e=>{const val=e.target.value;setAlloc(o=>{const n={...o};if(val)n[b.id]=val;else delete n[b.id];return n;});},style:{...inp,width:110,textAlign:'right',display:'inline-block'}})))))):
+        !nb&&h('div',{style:{fontSize:12.5,color:'var(--text3)'}},v.name+' has no unpaid invoice.'),
+      bills.length>0&&h('div',{style:{fontSize:12,marginTop:6,color:Math.abs(tot-deb)>1?'#b26a00':'var(--text2)'}},'Set against invoices: '+rupee0(tot)+(Math.abs(tot-deb)>1?' — bank debit is '+rupee0(deb):' ✓')),
+      nb&&h('div',{style:{marginTop:10,padding:10,border:'1px dashed var(--border2)',borderRadius:8}},
+        h('div',{style:{fontSize:12.5,fontWeight:600,marginBottom:6}},'New invoice — added and paid by this debit'),
+        h('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8}},
+          h('label',{style:lab},'Invoice no.',h('input',{className:'form-control','data-rc-newinv':'no',style:inp,value:nb.invoiceNo,onChange:e=>setNb({...nb,invoiceNo:e.target.value})})),
+          h('label',{style:lab},'Invoice date',h('input',{type:'date',className:'form-control',style:inp,value:nb.invoiceDate,onChange:e=>setNb({...nb,invoiceDate:e.target.value})})),
+          h('label',{style:lab},'Amount incl. GST ₹',h('input',{type:'number',className:'form-control',style:{...inp,textAlign:'right'},value:nb.amount,onChange:e=>setNb({...nb,amount:e.target.value})})),
+          h('label',{style:lab},'GST in it',h('select',{className:'form-control',style:inp,value:nb.gstRate,onChange:e=>setNb({...nb,gstRate:e.target.value})},['0','5','12','18','28'].map(r=>h('option',{key:r,value:r},r==='0'?'None':r+'%')))),
+          h('label',{style:{...lab,gridColumn:'1 / -1'}},'Category',h('select',{className:'form-control',style:inp,value:nb.category,onChange:e=>setNb({...nb,category:e.target.value})},
+            h('option',{value:''},'Choose…'),withBizCategories(BANK_BILL_CATEGORIES.concat(isRestaurantOutlet(sid)?[defaultVendorCategoryFor(sid)]:[]),sid).filter((c,i,a)=>a.indexOf(c)===i).map(c=>h('option',{key:c,value:c},c))))),
+        h('div',{style:{display:'flex',gap:8,marginTop:8}},h('button',{className:'btn btn-primary btn-sm',onClick:createAndLink},'Create & link'),bills.length>0&&h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setNb(null)},'Cancel'))),
+      err&&h('div',{style:{color:'var(--red)',fontSize:12,marginTop:6}},err),
+      h('div',{style:{display:'flex',gap:8,marginTop:12,flexWrap:'wrap',alignItems:'center'}},
+        bills.length>0&&!nb&&h('button',{className:'btn btn-primary btn-sm',onClick:link},'Link '+rupee0(tot)),
+        !nb&&h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setNb({invoiceNo:'',invoiceDate:toISO(row.transactionDate)||'',amount:String(Math.max(0,Math.round((deb-tot)*100)/100)||deb),category:v.cat||defaultVendorCategoryFor(sid),gstRate:'0'})},'+ New invoice'),
+        h('button',{className:'btn btn-ghost btn-sm',style:{marginLeft:'auto'},title:'Keep the vendor on this line; link the invoice later',onClick:()=>onClose(false)},'Skip — link later'),
+        h('span',{style:{fontSize:11,color:'var(--text3)',width:'100%'}},'Turn this question off in Master Settings → Controls → Bank mapping.'))));
+}
 function BankReconcileSheet({salon,period,onNavTab}){
   const h=React.createElement;const sid=salon&&salon.id;const {toast,error:toastErr}=useToast();
   const cal=typeof periodToCalendar==='function'?periodToCalendar(period):null;
@@ -471,7 +522,7 @@ function BankReconcileSheet({salon,period,onNavTab}){
   const [view,setView]=useState(()=>{try{return localStorage.getItem('sos_rc_view')==='review'?'review':'classic';}catch(e){return'classic';}}); /* classic, or the For review layout (js/75) */
   const [typeF,setTypeF]=useState(null); // salary / vendor / settle / other
   const [panel,setPanel]=useState(null);const [checked,setChecked]=useState(()=>new Set());const [skipped,setSkipped]=useState(()=>new Set());
-  const [rule,setRule]=useState(null);const [busy,setBusy]=useState(false);const [showSet,setShowSet]=useState(false);const searchRef=useRef(null);const listRef=useRef(null);const touch=useRef(null);
+  const [rule,setRule]=useState(null);const [invAsk,setInvAsk]=useState(null);const [busy,setBusy]=useState(false);const [showSet,setShowSet]=useState(false);const searchRef=useRef(null);const listRef=useRef(null);const touch=useRef(null);
   const [phone,setPhone]=useState(()=>typeof matchMedia==='function'&&matchMedia('(max-width:640px)').matches);
   useEffect(()=>{if(typeof matchMedia!=='function')return;const mq=matchMedia('(max-width:640px)');const f=()=>setPhone(mq.matches);mq.addEventListener?mq.addEventListener('change',f):mq.addListener(f);return()=>{mq.removeEventListener?mq.removeEventListener('change',f):mq.removeListener(f);};},[]);
   const data=useMemo(()=>sid==null?null:rcBuild(sid,ym),[sid,ym,tick,storeVersion()]);
@@ -503,12 +554,14 @@ function BankReconcileSheet({salon,period,onNavTab}){
   const cur=shown[Math.min(sel,shown.length-1)];
   const bal=rcBalanceCheck(data.all);const acc=rcAccuracy(sid);
   const refresh=()=>setTick(t=>t+1);
-  const ok=(it,s)=>{if(!s)return;const e=rcApply(sid,it,s);if(e){toastErr(e);return false;}const r=rcRuleFor(sid,it,s);if(r)setRule(r);toast('Reconciled · '+s.label,'success');setOpen(null);refresh();return true;};
+  const ok=(it,s)=>{if(!s)return;const e=rcApply(sid,it,s);if(e){toastErr(e);return false;}
+    if(s.apply&&s.apply.type==='patch'){const row=bankRowsFor(sid).find(r=>r.id===it.x.id);const ask=rcAskInvoiceFor(sid,row,(s.apply.patch||{}).vendorOverride);if(ask&&!(row&&row.linkedInvoice))setInvAsk(ask);}const r=rcRuleFor(sid,it,s);if(r)setRule(r);toast('Reconciled · '+s.label,'success');setOpen(null);refresh();return true;};
   const applyMany=(L,what)=>{if(!L.length)return;if(locked){toastErr('This month is signed off — reopen it first.');return;}if(!window.confirm('Apply '+L.length+' '+what+'?'))return;setBusy(true);
     let n=0;const errs=[];L.forEach(it=>{const e=rcApply(sid,it,it.s);if(e)errs.push((it.x.date||'')+' '+M(it.x.debit||it.x.credit)+': '+e);else n++;});setBusy(false);setChecked(new Set());refresh();
     toast(n+' line'+(n===1?'':'s')+' reconciled'+(errs.length?' · '+errs.length+' skipped':''),errs.length?'warning':'success');if(errs.length)window.alert('Not applied:\n\n'+errs.slice(0,12).join('\n'));};
   const okAll=()=>applyMany(data.items.filter(i=>i.bucket==='sure'&&i.s&&!i.dup),'“Sure” matches');
   const mapAs=(it,nature,extra)=>{if(locked){toastErr('This month is signed off — reopen it first.');return;}const row=bankRowsFor(sid).find(r=>r.id===it.x.id);if(!row)return;journalBankMapping(sid,row,'Reconcile: '+nature);saveBankLineMapping(sid,row.id,{nature,aiTagged:false,...(extra||{})});
+    {const ask=rcAskInvoiceFor(sid,row,extra&&extra.vendorOverride);if(ask)setInvAsk(ask);}
     if(it.s)try{noteBankFeedback(sid,it.x,typeof suggestionNature==='function'?(suggestionNature(it.s)||it.s.label):it.s.label,false);}catch(e){}toast('Mapped as '+nature,'success');setOpen(null);refresh();};
   const mapMany=(nature,extra,label,before)=>{const L=data.items.filter(i=>checked.has(i.x.id));if(!L.length||locked)return;const what=label||('as '+nature);if(!window.confirm('Map '+L.length+' ticked line'+(L.length===1?'':'s')+' '+what+'?'))return;
     if(before)before();
@@ -609,6 +662,7 @@ function BankReconcileSheet({salon,period,onNavTab}){
       h('span',{style:{flex:1}},'🔁 Always map payments to ',h('b',null,rule.payee),' as ',h('b',null,rule.nature+(rule.vendorOverride?' · '+rule.vendorOverride:'')),'?'),
       h('button',{className:'btn btn-primary btn-sm',onClick:()=>{addBankRule(sid,{side:'Debit',sig:'',contains:rule.payee,nature:rule.nature,vendorOverride:rule.vendorOverride||'',dateMode:'setdt'});setRule(null);toast('Rule added — new lines map by themselves on import','success');}},'Add rule'),
       h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setRule(null)},'Not now')),
+    invAsk&&h(RcInvoiceAsk,{key:invAsk.rowId,sid,ask:invAsk,onClose:()=>{setInvAsk(null);refresh();}}),
     showSet&&h(RcPanel,{title:'Card / UPI settlements by sale day',onClose:()=>setShowSet(false)},
       (()=>{const S=data.settlements.reduce((t,g)=>t+g.sales,0),B=data.settlements.reduce((t,g)=>t+g.bank,0);if(!B)return null;const p=S>0?(S-B)/S*100:null;const okm=p!=null&&p>=-3&&p<=4.5;
         return h('div',{style:{fontSize:12.5,marginBottom:8,padding:'6px 10px',borderRadius:'var(--r)',background:okm?'rgba(46,160,90,0.08)':'rgba(224,165,48,0.12)'}},
