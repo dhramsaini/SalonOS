@@ -129,6 +129,14 @@ function rcColMatch(it,cf){
     &&txt(sg?[sg.label,sg.why,(sg.reasons||[]).join(' ')].join(' '):'No match found',cf.map)
     &&txt((RC_PILL_TXT[it.bucket]||'')+(sg?' '+Math.round(sg.score*100)+'%':''),cf.match);
 }
+// Same column search on the Reconciled lines: date, narration, debit, credit, nature, mapped to, reconciled by.
+function rcDoneMatch(r,cf,mapped,by){
+  if(!cf)return true;
+  const txt=(v,q)=>!q||String(v==null?'':v).toLowerCase().includes(String(q).trim().toLowerCase());
+  const num=(v,q)=>{const d=String(q||'').replace(/[^0-9.]/g,'').replace(/\.0+$/,'');if(!d)return true;const n=Number(v);if(!(n>0))return false;return String(Math.round(n*100)/100).includes(d)||String(Math.round(n)).includes(d);};
+  return txt(r.transactionDate,cf.date)&&txt((typeof rcPayeeName==='function'?rcPayeeName(r.description)+' ':'')+(r.description||''),cf.narr)
+    &&(!cf.debit||num(r.debit,cf.debit))&&(!cf.credit||num(r.credit,cf.credit))&&txt(r.nature,cf.nature)&&txt(mapped,cf.map)&&txt(by,cf.by);
+}
 function rcItemFromRow(r,problem){const cr=Number(r.credit)>0;return{id:r.id,date:r.transactionDate,description:r.description||'',credit:cr?Number(r.credit)||0:0,debit:cr?0:Number(r.debit)||0,
   side:cr?'Credit':'Debit',nature:String(r.nature||'').trim(),cradleeDate:r.cradleeDate||'',vendorOverride:r.vendorOverride||'',problem};}
 // {items:[{x,row,task,s:{conf,label,why,reasons,apply,score}|null,alts:[]}], done:[rows], settlements:[{day,nature,total,n}], all}
@@ -458,7 +466,7 @@ function BankReconcileSheet({salon,period,onNavTab}){
   const h=React.createElement;const sid=salon&&salon.id;const {toast,error:toastErr}=useToast();
   const cal=typeof periodToCalendar==='function'?periodToCalendar(period):null;
   const [ym,setYm]=useState(()=>cal?cal.year+'-'+String(cal.month+1).padStart(2,'0'):localIsoOf(new Date()).slice(0,7));
-  const [tick,setTick]=useState(0);const [filter,setFilter]=useState('todo');const [q,setQ]=useState('');const [colF,setColF]=useState({});const [sel,setSel]=useState(0);const [open,setOpen]=useState(null);
+  const [tick,setTick]=useState(0);const [filter,setFilter]=useState('todo');const [q,setQ]=useState('');const [colF,setColF]=useState({});const [doneF,setDoneF]=useState({});const [sel,setSel]=useState(0);const [open,setOpen]=useState(null);
   const [side,setSide]=useState('all'); // all / Debit / Credit
   const [view,setView]=useState(()=>{try{return localStorage.getItem('sos_rc_view')==='review'?'review':'classic';}catch(e){return'classic';}}); /* classic, or the For review layout (js/75) */
   const [typeF,setTypeF]=useState(null); // salary / vendor / settle / other
@@ -618,12 +626,19 @@ function BankReconcileSheet({salon,period,onNavTab}){
       typeof TallyLedgerCombo==='function'&&typeof blTallyLedgers==='function'?h('div',{title:'Map the ticked lines to a Tally ledger: its bank type, its vendor, or Other posted to that ledger'},h(TallyLedgerCombo,{ledgers:blTallyLedgers(sid),width:250,label:'Map ticked to a Tally ledger',placeholder:locked?'Month signed off':'…or map to Tally ledger 🔍',onPick:l=>{if(!locked)mapManyTally(l);}})):null,
       h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setChecked(new Set())},'Clear')),
     // the lines
-    filter==='done'?h('div',{className:'card',style:{padding:0}},doneRows.length?h('div',{className:'table-wrap',style:{margin:0}},h('table',{className:'rc-table'},
-        h('thead',null,h('tr',null,['Date','Narration','Debit','Credit','Nature','Mapped to','Reconciled by'].map((t,k)=>h('th',{key:k,className:k===2||k===3?'num':''},t)))),
-        h('tbody',null,doneRows.map(r=>{const j=lastBy[r.id];return h('tr',{key:r.id},h('td',{style:{whiteSpace:'nowrap'}},r.transactionDate),h('td',{className:'rc-narr'},h('div',{style:{fontWeight:600}},rcPayeeName(r.description)||'—'),h('div',{className:'rc-desc'},r.description)),
+    filter==='done'?(()=>{const byTxt=r=>{const j=lastBy[r.id];return j?(j.lastBy||j.by||'')+' · '+new Date(j.lastAt||j.at).toLocaleDateString('en-GB'):'on import / Bank Statement';};
+      const anyF=Object.values(doneF).some(Boolean);const doneShown=anyF?doneRows.filter(r=>rcDoneMatch(r,doneF,mappedTo(r)||'',byTxt(r))):doneRows;
+      return h('div',{className:'card',style:{padding:0}},(doneRows.length&&(doneShown.length||anyF))?h('div',{className:'table-wrap',style:{margin:0}},h('table',{className:'rc-table'},
+        h('thead',null,h('tr',null,['Date','Narration','Debit','Credit','Nature','Mapped to','Reconciled by'].map((t,k)=>h('th',{key:k,className:k===2||k===3?'num':''},t))),
+          h('tr',{className:'rc-colf'},[['date','dd/mm/yyyy'],['narr',doneShown.length+' record(s)'],['debit','',1],['credit','',1],['nature',''],['map',''],['by','name or date']].map((c,k)=>h('th',{key:k,style:{padding:'4px 6px'}},
+            h('div',{style:{display:'flex',gap:3,alignItems:'center'}},h('input',{className:'form-control','data-rc-donef':c[0],value:doneF[c[0]]||'',placeholder:c[1],title:'Search this column',onChange:e=>{const v=e.target.value;setDoneF(o=>({...o,[c[0]]:v}));},
+              style:{fontSize:11.5,padding:'3px 7px',minWidth:c[2]?70:0,textAlign:c[2]?'right':'left'}}),
+              k===6&&anyF?h('button',{type:'button',className:'btn btn-ghost btn-sm',style:{fontSize:11,padding:'1px 5px'},title:'Clear the column searches',onClick:()=>setDoneF({})},'✕'):null))))),
+        !doneShown.length?h('tbody',null,h('tr',null,h('td',{colSpan:7,style:{padding:'18px',textAlign:'center',color:'var(--text3)'}},'No reconciled line matches these searches.'))):
+        h('tbody',null,doneShown.map(r=>{const j=lastBy[r.id];return h('tr',{key:r.id},h('td',{style:{whiteSpace:'nowrap'}},r.transactionDate),h('td',{className:'rc-narr'},h('div',{style:{fontWeight:600}},rcPayeeName(r.description)||'—'),h('div',{className:'rc-desc'},r.description)),
           h('td',{className:'num',style:{color:'var(--red)'}},Number(r.debit)>0?M(r.debit):''),h('td',{className:'num',style:{color:'var(--green)'}},Number(r.credit)>0?M(r.credit):''),h('td',null,r.nature||'—'),h('td',null,mappedTo(r)||'—'),
           h('td',{style:{fontSize:11.5,color:'var(--text3)',whiteSpace:'nowrap'}},j?(j.lastBy||j.by||'')+' · '+new Date(j.lastAt||j.at).toLocaleDateString('en-GB'):'on import / Bank Statement'));}))))
-      :h('div',{style:{padding:'28px 16px',textAlign:'center',color:'var(--text3)',fontSize:13}},'No reconciled lines in this filter.'))
+      :h('div',{style:{padding:'28px 16px',textAlign:'center',color:'var(--text3)',fontSize:13}},'No reconciled lines in this filter.'));})()
     // #28 · phone: one card per line — swipe right = OK, left = skip
     :phone?h('div',{ref:listRef},!shown.length&&h('div',{className:'card',style:{padding:'24px 14px',textAlign:'center',color:'var(--text3)',fontSize:13}},data.items.length?'Nothing in this filter.':'✓ Every bank line of this month is reconciled.'),
       shown.map((it,i)=>{const x=it.x,s=it.s,p=pill(it.bucket),cr=x.side==='Credit',isOpen=open===x.id;

@@ -1125,6 +1125,12 @@
         eq('Map ticked to Tally ledger: bank type, else Other to that ledger',[a.nature,b.nature,c.nature,c.extra.tallyLedger,c.own&&c.own.group],['UPI Settlement','Salary','Other','Director Loan','Unsecured Loans']);
       }catch(err){results.push({name:'Map ticked to Tally ledger',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Reconciled lines: the same search box per column.
+        const R=[{transactionDate:'01/11/2026',description:'UPI/CR/667100856709/SAINATH /ICIC',credit:368,debit:0,nature:'UPI Settlement'},{transactionDate:'01/11/2026',description:'UPI/CR/630556044897/GOPALAKR/HSBC',credit:420,debit:0,nature:'UPI Settlement'}];
+        const by=['Dharmender Saini · 03/11/2026','on import / Bank Statement'];const m=cf=>R.filter((r,i)=>rcDoneMatch(r,cf,'Sale day 01/11/2026',by[i])).length;
+        eq('Reconciled lines column search',[m({}),m({narr:'sainath'}),m({credit:'420'}),m({debit:'1'}),m({nature:'upi'}),m({map:'sale day'}),m({by:'import'}),m({date:'02/11'})],[2,1,1,0,2,2,1,0]);
+      }catch(err){results.push({name:'Reconciled column search',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);
