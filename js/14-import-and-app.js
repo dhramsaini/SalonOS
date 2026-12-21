@@ -262,7 +262,9 @@ const SALON_TABS=[
   {id:'inventory',label:'Inventory',icon:'📦',group:'Today',biz:'salon'},
   {id:'attendance',label:'Attendance',icon:'✅',group:'Staff & Pay'},
   {id:'daily-incentive',label:'Daily Incentive',icon:'🎯',group:'Staff & Pay'},
-  {id:'incentive-working',label:'Incentive Working',icon:'🏆',group:'Staff & Pay',biz:'salon'},
+  // Shown for restaurants too: P&L can't be marked Final until Incentive Working is locked, even in a
+  // month (or an outlet) with no incentive — so every outlet needs the sheet to lock it.
+  {id:'incentive-working',label:'Incentive Working',icon:'🏆',group:'Staff & Pay'},
   {id:'service-charge',label:'Service Charge',icon:'🍽',group:'Staff & Pay',biz:'restaurant'},
   {id:'advance',label:'Advances',icon:'💳',group:'Staff & Pay'},
   {id:'penalty',label:'Penalties',icon:'⚠️',group:'Staff & Pay'},

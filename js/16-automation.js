@@ -73,7 +73,7 @@ function monthCloseStepsFor(sid,year,month){
     {key:'dse-final',label:'Daily Sales marked Month Final',tab:'daily-sales',done:isManagerFinalMonth(sid,'dse',year,month)||isPnlFinal(sid,fy,mi),detail:''},
     {key:'att-final',label:'Attendance marked Month Final',tab:'attendance',done:salaryAttendanceReady(sid,year,month),detail:''},
     {key:'salary',label:'Salary Working approved',tab:'salary-working',done:salaryDone,detail:emps.length?approved+' of '+emps.length+' approved':'No employees'},
-    ...(rest?[]:[{key:'incentive',label:'Incentive Working approved',tab:'incentive-working',done:isIWEffectiveLockedFor(sid,year,month),detail:''}]),
+    {key:'incentive',label:'Incentive Working locked',tab:'incentive-working',done:isIWEffectiveLockedFor(sid,year,month),detail:rest?'Lock it even with no incentive — P&L Final needs it':''},
     ...(rest?[]:[{key:'cradle',label:'CRADLE collection imported',tab:'collection-sheet',done:coll.hasCradle,detail:coll.hasCradle?'':'No Collection Reco import for this month'}]),
     ...(rest?[]:[{key:'coll-diff',label:'Collection differences explained',tab:'outlet-pnl',done:coll.hasCradle&&coll.unexplained.length===0,
       detail:!coll.hasCradle?'Waiting for CRADLE import':coll.unexplained.length?coll.unexplained.length+' of '+coll.flagged.length+' flagged day(s) need a reason':(coll.flagged.length?coll.flagged.length+' flagged, all explained':'No differences over ₹'+coll.limit)}]),
