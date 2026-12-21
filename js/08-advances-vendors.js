@@ -1636,7 +1636,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const [invBox,setInvBox]=useState(()=>typeof gridMemGet==='function'?gridMemGet('inv'):{});
   useEffect(()=>{if(typeof gridMemSet==='function')gridMemSet('inv',invBox);},[invBox]);
   const invStatusText=inv=>isPI(inv)?(isPIOpen(inv)?'Pending Tax Invoice':'Settled'):isReducingNote(inv)?inv.docNature:getBalance(inv)<=0?'Cleared':isOverdue(inv)?'Overdue':'Pending';
-  const INV_BOX={invoiceNo:inv=>inv.invoiceNo,docNature:inv=>inv.docNature||'Tax Invoice',vendor:inv=>getVendorName(inv.vendorId)+' '+inv.vendorId,cat:inv=>invGroupOf(inv)+' '+invCategoryOf(inv)+(typeof accCatTallyLedgerOf==='function'?' '+accCatTallyLedgerOf(salonId,invCategoryOf(inv)):''),desc:inv=>inv.desc,
+  const INV_BOX={invoiceNo:inv=>inv.invoiceNo,docNature:inv=>inv.docNature||'Tax Invoice',vendor:inv=>getVendorName(inv.vendorId)+' '+inv.vendorId,cat:inv=>invGroupOf(inv)+' '+invCategoryOf(inv)+(typeof accCatTallyLedgerOf==='function'?' '+(inv.tallyLedger||accCatTallyLedgerOf(salonId,invCategoryOf(inv))):''),desc:inv=>inv.desc,
     invoiceDate:inv=>inv.invoiceDate,dueDate:inv=>isPI(inv)?'':inv.dueDate,amount:inv=>Number(inv.amount)+' '+rupee(Number(inv.amount)),pnl:inv=>{const s=invPnlStatus(inv);return s?s.short+' '+s.where:'';},
     paid:inv=>{const p=getPaid(inv);return p+' '+rupee(p);},balance:inv=>{const b=getBalance(inv);return b<=0?'Cleared':b+' '+rupee(b);},status:invStatusText};
   const invBoxOn=Object.keys(invBox).filter(k=>String(invBox[k]||'').trim()&&INV_BOX[k]);
@@ -1931,7 +1931,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                   React.createElement('td',{'data-xr':i,'data-xc':3,style:{background:sel(3)}},(invCategoryOf(inv)||invGroupOf(inv))?React.createElement('div',null,
                     React.createElement('div',{style:{fontSize:12,fontWeight:500,whiteSpace:'nowrap'}},invCategoryOf(inv)||'—'),
                     invGroupOf(inv)&&React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:2,whiteSpace:'nowrap'},title:inv.ledgerGroup?'Ledger group saved on this invoice':'Group of its ledger — saved when the invoice is next saved'},invGroupOf(inv)),
-                    typeof AccTallyLedgerLine==='function'&&invCategoryOf(inv)?React.createElement(AccTallyLedgerLine,{sid:salonId,cat:invCategoryOf(inv)}):null)
+                    typeof AccTallyLedgerLine==='function'&&invCategoryOf(inv)?React.createElement(AccTallyLedgerLine,{sid:salonId,cat:invCategoryOf(inv),own:inv.tallyLedger}):null)
                     :React.createElement('span',{style:{color:'var(--red)',fontSize:11.5}},'No ledger')),
                   React.createElement('td',{'data-xr':i,'data-xc':4,style:{background:sel(4)}},React.createElement('span',{style:{fontSize:12,color:'var(--text2)'}},inv.desc||'—')),
                   React.createElement('td',{'data-xr':i,'data-xc':5,style:{background:sel(5)}},React.createElement('span',{style:{fontSize:12}},inv.invoiceDate||'—')),
@@ -2892,7 +2892,16 @@ function BankPaymentSheet({period,salon,onNavTab}={}){
   const LAYOUT_KEY=outletKey('salonos_bank_payment_layout',salonId);
   const [layout,setLayout]=useState(()=>{try{const v=JSON.parse(cachedLocalGet(LAYOUT_KEY)||'null');if(v&&Array.isArray(v.cols))return v;}catch(e){}
     return{cols:BANK_LAYOUT_DEFAULT_COLS.map(f=>({field:f,header:BANK_LAYOUT_FIELDS[f]})),headerRow:true,sep:',',typeCodes:false,ext:'csv'};});
-  const saveLayout=(next)=>{setLayout(next);safeLocalSet(LAYOUT_KEY,JSON.stringify(next));};
+  const saveLayout=(next)=>{setLayout(next);safeLocalSet(LAYOUT_KEY,JSON.stringify(next));
+    // The account paid from has its own template (Master → Bank accounts): keep it there too.
+    if(payFrom&&typeof mbRaw==='function'){const raw=mbRaw(salonId);const a=(typeof mbFind==='function'&&mbFind(salonId,payFrom))||{};if(a.payFormat==='Custom layout'){const has=raw.some(x=>x.id===payFrom);mbSaveRaw(salonId,has?raw.map(x=>x.id===payFrom?{...x,payLayout:next}:x):[...raw,{id:payFrom,payLayout:next}]);}}};
+  // Pay from: one of the outlet's bank accounts — its account number is the Debit Account, its file format / template is used.
+  const payAccts=typeof mbAccounts==='function'?mbAccounts(salonId):[];
+  const [payFrom,setPayFrom]=useState('');
+  // One account with its own format (or the Primary has one): use it straight away.
+  useEffect(()=>{const a=payAccts.find(x=>x.payFormat)||null;if(a&&(payAccts.length===1||a.primary))pickPayFrom(a.id);},[salonId]);
+  const pickPayFrom=id=>{setPayFrom(id);const a=payAccts.find(x=>x.id===id);if(!a)return;if(a.accountNo)setDebitAccount(String(a.accountNo));
+    if(a.payFormat){setBankChoice(a.payFormat);if(a.payFormat==='Custom layout'&&a.payLayout&&Array.isArray(a.payLayout.cols)){setLayout(a.payLayout);safeLocalSet(LAYOUT_KEY,JSON.stringify(a.payLayout));}}};
 
   const [refreshTick,setRefreshTick]=useState(0);
   const doRefresh=()=>setRefreshTick(t=>t+1);
@@ -3082,6 +3091,9 @@ function BankPaymentSheet({period,salon,onNavTab}={}){
           React.createElement('select',{className:'form-control',value:bankChoice,onChange:e=>setBankChoice(e.target.value)},Object.keys(BANK_NOTES).map(b=>React.createElement('option',{key:b,value:b},b)))),
         React.createElement('div',{className:'form-group'},React.createElement('label',null,'Payment Mode'),
           React.createElement('select',{className:'form-control',value:paymentMode,onChange:e=>setPaymentMode(e.target.value)},[{v:'Auto',l:'Auto (NEFT/RTGS by amount)'},{v:'NEFT',l:'NEFT (force all)'},{v:'RTGS',l:'RTGS (force all)'},{v:'IMPS',l:'IMPS (force all)'}].map(m=>React.createElement('option',{key:m.v,value:m.v},m.l)))),
+        payAccts.length?React.createElement('div',{className:'form-group'},React.createElement('label',null,'Pay from (bank account)'),
+          React.createElement('select',{className:'form-control','data-bp-payfrom':'1',value:payFrom,onChange:e=>pickPayFrom(e.target.value)},React.createElement('option',{value:''},'— choose —'),
+            payAccts.map(a=>React.createElement('option',{key:a.id,value:a.id},(typeof mbLabel==='function'?mbLabel(a):a.bank)+(a.payFormat?' · '+(a.payFormat==='Custom layout'?'own template':a.payFormat):''))))):null,
         React.createElement('div',{className:'form-group'},React.createElement('label',null,'Debit Account Number *'),
           React.createElement('input',{className:'form-control',value:debitAccount,onChange:e=>setDebitAccount(e.target.value),placeholder:'This outlet\'s own bank account'})),
         React.createElement('div',{className:'form-group'},React.createElement('label',null,'Value Date'),

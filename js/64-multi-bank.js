@@ -83,10 +83,28 @@ function mbLatestBalance(sid,rows,asOfIso){
 }
 
 // ── Master Sheet → Bank Details: other bank accounts (saved straight away) ──
-function MbMasterAccounts({sid}){
+// Bulk payment file formats (Bank Payment). 'Custom layout' = the account's own columns (payLayout), e.g. read from the bank's sample file.
+const MB_PAY_FORMATS=['Generic','HDFC Bank','ICICI Bank','State Bank of India','IDFC First Bank','Axis Bank','Kotak Mahindra Bank','Custom layout'];
+// Bank's sample bulk-upload file → a custom layout: its header row, each column matched to a SalonOS field by name.
+const MB_HEAD_GUESS=[[/payment\s*type|txn\s*type|transaction\s*type|pay\s*mode|mode/i,'paymentType'],[/ifsc/i,'ifsc'],[/debit|remitter|from\s*a\/?c|corporate\s*a\/?c|source/i,'debit'],
+  [/benef.*(a\/?c|acc|account)|credit\s*a\/?c|to\s*a\/?c|account\s*(no|number)|a\/c\s*no/i,'account'],[/benef.*name|payee|name/i,'name'],[/amount|amt/i,'amount'],[/e-?mail/i,'email'],
+  [/mobile|phone|contact/i,'mobile'],[/remark|narration|purpose|description|reference|ref/i,'remarks'],[/date/i,'dateDmy'],[/code|emp.*id|vendor.*id/i,'code']];
+function mbLayoutFromHeaders(headers,sep,ext){const used=new Set();const cols=(headers||[]).map(x=>String(x==null?'':x).trim()).map(hd=>{
+    let f='blank';for(const[re,k]of MB_HEAD_GUESS){if(re.test(hd)&&!(used.has(k)&&k!=='blank')){f=k;break;}}if(f!=='blank')used.add(f);return{field:f,header:hd};});
+  return{cols,headerRow:true,sep:sep||',',typeCodes:false,ext:ext||'csv',fromSample:true};}
+async function mbReadSampleFile(file){const name=String(file&&file.name||'');const isX=/\.xlsx?$/i.test(name);
+  if(isX){if(typeof XLSX==='undefined')throw new Error('Excel reader not loaded');const wb=XLSX.read(await file.arrayBuffer(),{type:'array'});const ws=wb.Sheets[wb.SheetNames[0]];
+    const rows=XLSX.utils.sheet_to_json(ws,{header:1,blankrows:false});const hdr=(rows.find(r=>r&&r.filter(c=>String(c==null?'':c).trim()).length>=2)||[]);return mbLayoutFromHeaders(hdr,',','csv');}
+  const txt=await file.text();const first=(txt.split(/\r?\n/).find(l=>l.trim())||'').replace(/^\uFEFF/,'');
+  const sep=[['\t','tab'],['|','|'],['~','~'],[';',';'],[',',',']].find(([c])=>first.split(c).length>2)||[',',','];
+  return mbLayoutFromHeaders(first.split(sep[0]).map(x=>x.replace(/^"|"$/g,'')),sep[1],/\.txt$/i.test(name)?'txt':'csv');}
+function MbMasterAccounts({sid,outlet,onPrimary}){
   const h=React.createElement;const [,t]=useState(0);const [form,setForm]=useState(null);const [msg,setMsg]=useState('');
   if(sid==null||sid===''||!mbOn(sid))return null;
-  const acc=mbAccounts(sid);const raw=mbRaw(sid);
+  const raw=mbRaw(sid);
+  // While the outlet form is open its bank fields are the Primary (saved with the outlet).
+  const acc=mbAccounts(sid).map(a=>a.id==='primary'&&outlet?{...a,bank:outlet.bankName||'',accountNo:outlet.bankAccountNo||'',ifsc:outlet.bankIFSC||'',branch:outlet.bankBranch||'',holder:outlet.bankAccountHolder||'',last4:mbLast4(outlet.bankAccountNo)}:a)
+    .filter(a=>!(a.id==='primary'&&outlet&&!a.bank&&!a.accountNo));
   const put=(list)=>{mbSaveRaw(sid,list);t(x=>x+1);};
   const setExtra=(id,patch)=>{const has=raw.some(a=>a.id===id);put(has?raw.map(a=>a.id===id?{...a,...patch}:a):[...raw,{id,...patch}]);};
   const save=()=>{
@@ -97,13 +115,17 @@ function MbMasterAccounts({sid}){
     const l4=mbLast4(no)||mbLast4(f.last4);
     if(acc.some(a=>a.id!==f.id&&a.last4&&a.last4===l4&&(!no||!a.accountNo||String(a.accountNo).replace(/\s/g,'')===no))){setMsg('This account is already in the list.');return;}
     const clean={...(raw.find(a=>a.id===f.id)||{}),id:f.id||('ba'+Date.now().toString(36)),bank,accountNo:no,last4:l4,ifsc:String(f.ifsc||'').toUpperCase().trim(),branch:String(f.branch||'').trim(),
-      holder:String(f.holder||'').trim(),type:f.type||'Current',label:String(f.label||'').trim()||bank+' '+(f.type||'Current'),settle:f.settle!==false};
-    put(f.id?raw.map(a=>a.id===f.id?clean:a):[...raw,clean]);setForm(null);setMsg('Saved '+mbLabel(clean)+'.');
+      holder:String(f.holder||'').trim(),type:f.type||'Current',label:String(f.label||'').trim()||bank+' '+(f.type||'Current'),settle:f.settle!==false,payFormat:f.payFormat||'',payLayout:f.payFormat==='Custom layout'?(f.payLayout||null):null};
+    if(f.id==='primary'&&onPrimary){onPrimary({bankName:bank,bankAccountNo:no,bankIFSC:clean.ifsc,bankBranch:clean.branch,bankAccountHolder:clean.holder});
+      setExtra('primary',{type:clean.type,label:clean.label,settle:clean.settle,payFormat:clean.payFormat||'',payLayout:clean.payLayout||null});setForm(null);setMsg('Saved '+mbLabel(clean)+' — click Save on the outlet to keep the bank details.');return;}
+    put(f.id?(raw.some(a=>a.id===f.id)?raw.map(a=>a.id===f.id?clean:a):[...raw,clean]):[...raw,clean]);setForm(null);setMsg('Saved '+mbLabel(clean)+'.');
   };
   const remove=(a)=>{
-    const n=(typeof loadBankStatementRows==='function'?loadBankStatementRows(sid):[]).filter(r=>r.acct===a.id).length;
+    const n=(typeof loadBankStatementRows==='function'?loadBankStatementRows(sid):[]).filter(r=>a.primary?(!r.acct||r.acct===a.id):r.acct===a.id).length;
     if(n){window.alert(mbLabel(a)+' has '+n+' statement line'+(n===1?'':'s')+' in Bank Statement. Remove those lines first (filter by this bank there), then remove the account.');return;}
-    if(!window.confirm('Remove '+mbLabel(a)+' from this outlet?'))return;put(raw.filter(x=>x.id!==a.id));
+    if(!window.confirm('Remove '+mbLabel(a)+' from this outlet?'+(a.id==='primary'?'\n\nIt is the Primary account: its bank details are cleared from the outlet when you click Save on the outlet.':'')))return;
+    if(a.id==='primary'){if(onPrimary)onPrimary({bankName:'',bankAccountNo:'',bankIFSC:'',bankBranch:'',bankAccountHolder:''});put(raw.filter(x=>x.id!=='primary'));setMsg('Saved — Primary removed. Click Save on the outlet to keep it.');return;}
+    put(raw.filter(x=>x.id!==a.id));
   };
   const lookup=async()=>{if(!form||!form.ifsc||typeof fetchIfscDetails!=='function')return;try{const d=await fetchIfscDetails(form.ifsc);if(d)setForm(f=>({...f,bank:f.bank||d.BANK||'',branch:f.branch||((d.BRANCH||'')+(d.CITY?', '+d.CITY:''))}));}catch(e){}};
   const F=(label,el)=>h('div',{className:'form-group',style:{marginBottom:8}},h('label',null,label),el);
@@ -118,8 +140,9 @@ function MbMasterAccounts({sid}){
       h('span',{style:{color:'var(--text3)'}},[a.bank,a.type,a.accountNo?'A/c '+a.accountNo:'',a.ifsc].filter(Boolean).join(' · ')),
       h('label',{style:{marginLeft:'auto',display:'flex',alignItems:'center',gap:5,fontSize:11.5,cursor:'pointer'},title:'Card / UPI settlement credits of this account are matched in Collection Reco'},
         h('input',{type:'checkbox',checked:a.settle!==false,onChange:e=>setExtra(a.id,{settle:e.target.checked})}),'Card/UPI settlements land here'),
-      !a.primary&&h('button',{type:'button',className:'btn btn-ghost btn-sm',onClick:()=>{setMsg('');setForm({...a});}},'Edit'),
-      !a.primary&&h('button',{type:'button',className:'btn btn-ghost btn-sm',style:{color:'var(--red)'},onClick:()=>remove(a)},'Remove')))),
+      a.payFormat?h('span',{className:'badge badge-gray',title:'Bulk payment file format (Bank Payment)'},'📄 '+(a.payFormat==='Custom layout'?'Own template ('+((a.payLayout&&a.payLayout.cols||[]).length)+' columns)':a.payFormat)):null,
+      (a.id==='primary'?!!onPrimary:true)&&h('button',{type:'button',className:'btn btn-ghost btn-sm','data-mb-edit':a.id,onClick:()=>{setMsg('');setForm({...a});}},'Edit'),
+      (a.id==='primary'?!!onPrimary:true)&&h('button',{type:'button',className:'btn btn-ghost btn-sm','data-mb-del':a.id,style:{color:'var(--red)'},onClick:()=>remove(a)},'Delete')))),
     form&&h('div',{style:{marginTop:10,padding:12,borderRadius:'var(--r)',border:'1px solid rgba(47,95,224,0.35)',background:'rgba(47,95,224,0.05)'}},
       h('div',{className:'form-row cols3'},
         F('Bank *',h(BankNameField,{value:form.bank,ifsc:form.ifsc,onChange:v=>setForm(f=>({...f,bank:v}))})),
@@ -132,6 +155,14 @@ function MbMasterAccounts({sid}){
       h('div',{className:'form-row cols2'},
         F('Short name (shown in Bank Statement)',inp('label','e.g. SBI Current')),
         h('label',{style:{display:'flex',alignItems:'center',gap:6,fontSize:12,marginTop:22,cursor:'pointer'}},h('input',{type:'checkbox',checked:form.settle!==false,onChange:e=>setForm({...form,settle:e.target.checked})}),'Card/UPI settlements land in this account')),
+      h('div',{className:'form-row cols2'},
+        F('Payment file format (Bank Payment)',h('select',{className:'form-control','data-mb-payformat':'1',value:form.payFormat||'',onChange:e=>setForm({...form,payFormat:e.target.value})},
+          h('option',{value:''},'— as chosen on Bank Payment —'),MB_PAY_FORMATS.map(x=>h('option',{key:x,value:x},x==='Custom layout'?'Bank’s own template (upload its sample)':x)))),
+        form.payFormat==='Custom layout'?F('Bank’s sample bulk-upload file (Excel / CSV / TXT)',h('div',null,
+          h('input',{type:'file',accept:'.xlsx,.xls,.csv,.txt','data-mb-sample':'1',onChange:async e=>{const fl=e.target.files&&e.target.files[0];e.target.value='';if(!fl)return;
+            try{const L=await mbReadSampleFile(fl);if(!L.cols.length){setMsg('No header row found in '+fl.name+'.');return;}setForm(f=>({...f,payLayout:L}));setMsg('Read '+L.cols.length+' columns from '+fl.name+' — check them below, then save.');}catch(err){setMsg('Could not read '+fl.name+': '+(err.message||err));}}}),
+          form.payLayout&&form.payLayout.cols?h('div',{style:{fontSize:11,color:'var(--text2)',marginTop:4}},form.payLayout.cols.length+' columns: '+form.payLayout.cols.map(c=>c.header||'—').join(' · ')):null)):null),
+      form.payFormat==='Custom layout'&&form.payLayout&&typeof BankLayoutEditor==='function'?h(BankLayoutEditor,{layout:form.payLayout,onChange:L=>setForm(f=>({...f,payLayout:L}))}):null,
       h('div',{style:{display:'flex',gap:8,marginTop:4}},
         h('button',{type:'button',className:'btn btn-primary btn-sm',onClick:save},form.id?'Save changes':'Add account'),
         h('button',{type:'button',className:'btn btn-ghost btn-sm',onClick:()=>{setForm(null);setMsg('');}},'Cancel'))),

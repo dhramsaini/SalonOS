@@ -1250,6 +1250,17 @@
         eq('Link with Bank: sure matches',sm.map(x=>x.p.id+'>'+x.r.id),['a>11']);
       }catch(err){results.push({name:'Bank link review fixes',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // P&L head follows the Tally ledger; billing software naming + tabs; bank sample file → layout.
+        const C=['Purchase of Cosmetic','Rent','Staff Room Rent','Electricity Expenses','Telephone & Internet Expenses','Marketing','Other'];
+        const ph=['Staff Room Rent','Shop Rent','BESCOM Electricity','Airtel Broadband','Google Ads','Misc Charges'].map(n=>accPlHeadFor('__t_none__',n,C));
+        const ids=sn=>salonTabsFor(sn).map(x=>x.id);
+        const was=billSoftNow();setBillSoftNow('Zenoti');const tx=billSoftText('As per Cradlee ₹');setBillSoftNow(was);
+        const lay=mbLayoutFromHeaders(['Txn Type','Beneficiary Name','Beneficiary A/c No','IFSC Code','Amount','Debit A/c','Narration']);
+        eq('Billing software, P&L head from Tally, bank template',[ph.join(';'),ids({businessType:'Salon'}).includes('billing'),ids({businessType:'Salon',billingSoftware:'Cradlee'}).includes('billing'),
+          ids({businessType:'Salon',billingSoftware:'Cradlee'}).includes('clients'),ids({businessType:'Salon',billingSoftware:'SalonOS'}).includes('appointments'),tx,billSoftName({billingSoftware:'SalonOS'}),lay.cols.map(c=>c.field).join(',')],
+          ['Staff Room Rent;Rent;Electricity Expenses;Telephone & Internet Expenses;Marketing;Other',true,false,false,true,'As per Zenoti ₹','SalonOS Billing','paymentType,name,account,ifsc,amount,debit,remarks']);
+      }catch(err){results.push({name:'Billing software and bank template',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);

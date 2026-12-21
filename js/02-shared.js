@@ -1843,7 +1843,7 @@ function tallyBankBills(r,invoices){if(!r||!(Number(r.debit)>0))return null;cons
 function buildTallyPurchaseVouchersXml(invoices,vendorLedgerNameFor,categoryLedgerNameFor,gstInputBlocked,opts){
   const msgs=invoices.filter(inv=>inv.docNature!=='Performa Invoice').map(inv=>{
     const vendorLedger=vendorLedgerNameFor(inv.vendorId);
-    const catLedger=categoryLedgerNameFor(inv.category)||'Purchase Accounts';
+    const catLedger=inv.tallyLedger||categoryLedgerNameFor(inv.category)||'Purchase Accounts'; // a bill's own Tally ledger first
     const taxable=Number(inv.taxable)||0;
     const total=Number(inv.amount)||0;
     const entries=[];

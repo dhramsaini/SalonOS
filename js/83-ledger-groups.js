@@ -310,7 +310,26 @@ function VendorTallyLedgerField({sid,form,setForm}){const soft=accSoftOf(sid);
     prefill:{address:form.address,state:form.state,pan:form.pan,terms:form.terms,accountNo:form.accountNo,ifsc:form.ifsc,accountHolder:form.accountHolder,bankName:form.bankName},
     onSet:(n,g)=>setForm(f=>({...f,tallyLedger:n,...(g?{ledgerGroup:g,ledgerSoftware:soft}:{})}))});}
 // Bills: the expense ledger ("Rent") ↔ its Tally ledger, kept per outlet in map.categories[ledger]; saved with the bill (accFillGroup).
-function accCatTallyName(sid,form,cat){if(form&&form.__tallyCat!==undefined)return form.__tallyCat||'';try{const m=loadTallyLedgerMap(sid)||{};return(cat&&m.categories&&m.categories[cat])||'';}catch(e){return'';}}
+function accCatTallyName(sid,form,cat){if(form&&form.__tallyCat!==undefined)return form.__tallyCat||'';if(form&&form.tallyLedger)return form.tallyLedger;try{const m=loadTallyLedgerMap(sid)||{};return(cat&&m.categories&&m.categories[cat])||'';}catch(e){return'';}}
+// P&L head (SalonOS ledger) of a bill, from its Tally ledger: the head that posts to it, the same name, what was
+// worked out before (map.plHeads), the words in the name, then the Tally group it sits under; else Other.
+const ACC_PL_WORDS=[[/staff\s*room|staff\s*accom|hostel|pg\b/i,'Staff Room Rent'],[/\bdg\b|generator|diesel/i,'DG Rent'],[/rent|lease/i,'Rent'],[/electric|power|bescom|discom/i,'Electricity Expenses'],
+  [/water/i,'Water Expenses'],[/phone|mobile|internet|broadband|telecom|airtel|jio|wifi/i,'Telephone & Internet Expenses'],[/repair|maint|amc|service\s*charge/i,'Maintenance Expenses'],
+  [/advert|market|promot|campaign|social\s*media|google\s*ads|meta\s*ads/i,'Marketing'],[/uniform/i,'Uniform Expenses'],[/dry\s*clean|laundr|linen/i,'Drycleaning Expenses'],
+  [/professional|legal|audit|consult|\bca\b|chartered|advocate/i,'Professional Fee'],[/royalt|franchise/i,'Royalty'],[/housekeep|cleaning|sanit|toilet/i,'Housekeeping'],
+  [/equip|machine|tool|appliance/i,'Equipment'],[/cosmetic|product|consumable|salon\s*material|purchase/i,'Purchase of Cosmetic'],[/utilit/i,'Utilities'],[/pest/i,'Pest Control'],
+  [/gas|lpg/i,'Gas / LPG'],[/packag/i,'Packaging Material'],[/licen|permit|fees/i,'Licences & Fees'],[/food|raw\s*material|grocer|vegetable/i,'Food & Raw Material Purchase'],[/liquor|beer|wine/i,'Liquor Purchase']];
+function accPlHeadFor(sid,tallyName,cats){const n=String(tallyName||'').trim();if(!n)return'';const k=n.toLowerCase();const C=(cats||[]).filter(Boolean);const has=c=>C.includes(c)?c:'';
+  let m={};try{m=loadTallyLedgerMap(sid)||{};}catch(e){}const cm=m.categories||{};
+  const byMap=C.find(c=>String(cm[c]||'').trim().toLowerCase()===k);if(byMap)return byMap;
+  const same=C.find(c=>String(c).trim().toLowerCase()===k);if(same)return same;
+  const mem=m.plHeads&&m.plHeads[k];if(mem&&has(mem))return mem;
+  for(const[re,c]of ACC_PL_WORDS)if(re.test(n)&&has(c))return c;
+  const L=typeof blTallyLedgers==='function'?blTallyLedgers(sid):[];const led=L.find(l=>String(l.name).trim().toLowerCase()===k);const par=String(led&&led.parent||'');
+  if(/fixed\s*asset/i.test(par)&&has('Fixed Assets'))return'Fixed Assets';
+  if(/purchase|direct\s*exp/i.test(par))return has('Purchase of Cosmetic')||has('Food & Raw Material Purchase')||has('Other');
+  return has('Other')||C[C.length-1]||'';}
+function accPlHeadRemember(sid,tallyName,cat){const k=String(tallyName||'').trim().toLowerCase();if(!k||!cat)return;try{const m=loadTallyLedgerMap(sid)||{};if(m.plHeads&&m.plHeads[k]===cat)return;m.plHeads={...(m.plHeads||{}),[k]:cat};saveTallyLedgerMap(m,sid);}catch(e){}}
 function accCatTallySave(sid,cat,nm){if(!cat||nm===undefined)return;try{const m=loadTallyLedgerMap(sid)||{};m.categories={...(m.categories||{})};const v=String(nm||'').trim();
   if((m.categories[cat]||'')===v)return;if(v)m.categories[cat]=v;else delete m.categories[cat];saveTallyLedgerMap(m,sid);
   try{logAuditEvent(sid,{entity:'Ledger',entityId:cat,action:'Tally ledger',summary:cat+' → '+(v||'(own name)')});}catch(e){}}catch(e){}}
@@ -336,7 +355,11 @@ function LedgerGroupField({sid,form,setForm,kind,category}){
 }
 // Before saving a vendor or a bill: fill the usual group if left blank, and clean helper fields.
 function accFillGroup(sid,obj,kind,category){if(!obj)return obj;const o={...obj};delete o.__catAuto;delete o.__catAutoNote;
-  if(o.__tallyCat!==undefined){if(kind!=='vendor')accCatTallySave(sid,category||o.category,o.__tallyCat);delete o.__tallyCat;}
+  if(o.__tallyCat!==undefined){if(kind!=='vendor'){const c=category||o.category;const nm=String(o.__tallyCat||'').trim();let cur='';try{cur=String(((loadTallyLedgerMap(sid)||{}).categories||{})[c]||'').trim();}catch(e){}
+    if(!nm){if(o.tallyLedger)delete o.tallyLedger;else accCatTallySave(sid,c,'');}
+    else if(!cur||cur.toLowerCase()===nm.toLowerCase()){if(!cur)accCatTallySave(sid,c,nm);delete o.tallyLedger;}
+    else o.tallyLedger=nm;} // this bill only: “c” bills keep posting to their usual Tally ledger
+    delete o.__tallyCat;}
   if(accActive(sid)&&!String(o.ledgerGroup||'').trim())o.ledgerGroup=kind==='vendor'?accVendorDefault(sid):accCatDefault(sid,category||o.category);
   if(o.ledgerGroup)o.ledgerSoftware=accSoftOf(sid);return kind==='vendor'&&typeof gstStateFill==='function'?gstStateFill(o):o;}
 
@@ -360,15 +383,13 @@ function BillLedgerField({sid,form,setForm,cats,onCategory,fixedCat}){
   // Books in Tally: one field — the Tally ledger. The SalonOS ledger (P&L head) follows it when the names match, else it is picked in the small line under it.
   if(!fixedCat&&accTallyOn(sid)&&typeof TallyLedgerCombo==='function'&&typeof AccTallyLedgerField==='function'){
     const tm=(()=>{try{return(loadTallyLedgerMap(sid)||{}).categories||{};}catch(e){return{};}})();
-    const catFor=n=>{const k=String(n||'').trim().toLowerCase();return(cats||[]).find(c=>String(tm[c]||'').trim().toLowerCase()===k)||(cats||[]).find(c=>String(c).trim().toLowerCase()===k)||'';};
+    const catFor=n=>accPlHeadFor(sid,n,cats);void tm;
     return h('div',{style:{gridColumn:'1 / -1'}},
       h(AccTallyLedgerField,{sid,value:cat?accCatTallyName(sid,form,cat):(form.__tallyCat||''),own:cat,defGroup:grp||(cat?accCatDefault(sid,cat):'Indirect Expenses'),party:false,
-        hint:cat?'Every “'+cat+'” bill of this outlet posts to this Tally ledger.':null,
-        onSet:(n,g)=>{const c=n?catFor(n):'';if(c&&c!==cat&&onCategory)onCategory(c);setForm(f=>({...f,__tallyCat:n,...(g?{ledgerGroup:g,ledgerSoftware:soft}:{}),__catAuto:false,__catAutoNote:''}));}}),
+        hint:null,
+        onSet:(n,g)=>{const c=n?catFor(n):'';if(c&&c!==cat&&onCategory)onCategory(c);if(n&&c)accPlHeadRemember(sid,n,c);setForm(f=>({...f,__tallyCat:n,...(g?{ledgerGroup:g,ledgerSoftware:soft}:c&&c!==cat?{ledgerGroup:accCatDefault(sid,c),ledgerSoftware:soft}:{}),__catAuto:false,__catAutoNote:''}));}}),
       h('div',{style:{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',fontSize:12,margin:'-4px 0 10px'}},
-        h('span',{style:{color:'var(--text3)'}},'P&L head in SalonOS *'),
-        h('select',{className:'form-control','data-bill-plhead':'1',value:cat,onChange:e=>{const v=e.target.value;if(onCategory)onCategory(v);setForm(f=>({...f,ledgerGroup:f.__tallyCat?f.ledgerGroup:(v?accCatDefault(sid,v):''),ledgerSoftware:soft,__catAuto:false,__catAutoNote:''}));},style:{width:'auto',minWidth:200,padding:'3px 8px',fontSize:12,borderColor:cat?undefined:'var(--red)'}},
-          h('option',{value:''},'— choose —'),groups.map(g=>h('optgroup',{key:g,label:g},by[g].map(c=>h('option',{key:c,value:c},c))))),
+        h('span',{'data-bill-plhead':cat||'',style:{color:'var(--text3)'}},cat?['P&L: counted under ',h('b',{key:'b',style:{color:'var(--text2)'}},cat),' — follows the Tally ledger']:'Pick the Tally ledger — the P&L head follows it.'),
         form.__catAuto&&form.__catAutoNote?h('span',{style:{color:'var(--green)',fontWeight:600}},'✨ '+form.__catAutoNote):null));
   }
   return h('div',{className:'form-group',style:{gridColumn:'1 / -1'}},
@@ -495,7 +516,7 @@ function BankSentButtons({sid,ids,rows,onDone}){
 function accVendorTallyLedgerOf(sid,v){try{const m=loadTallyLedgerMap(sid)||{};return(v&&m.vendors&&m.vendors[v.id])||'';}catch(e){return'';}}
 // Bills list: the Tally ledger a bill's expense ledger posts to ('' when the books are not in Tally).
 function accCatTallyLedgerOf(sid,cat){if(!cat||!accTallyOn(sid))return'';try{const m=loadTallyLedgerMap(sid)||{};return(m.categories&&m.categories[cat])||cat;}catch(e){return cat;}}
-function AccTallyLedgerLine({sid,cat}){const nm=accCatTallyLedgerOf(sid,cat);if(!nm)return null;const h=React.createElement;
+function AccTallyLedgerLine({sid,cat,own}){const nm=own||accCatTallyLedgerOf(sid,cat);if(!nm)return null;const h=React.createElement;
   const L=typeof blTallyLedgers==='function'?blTallyLedgers(sid):[];const inT=L.some(l=>String(l.name).trim().toLowerCase()===String(nm).trim().toLowerCase());
   const linked=nm!==cat;
   return h('div',{'data-bill-tally':'1',style:{fontSize:10.5,marginTop:2,whiteSpace:'nowrap',color:linked?'var(--text2)':'var(--text3)'},

@@ -837,6 +837,7 @@ function MasterSheet({onSelect,salons,setSalons,user}){
   const save=()=>{
     if(!form.name.trim()){toast(outletWord+' name is required','error');return;}
     if(!form.city.trim()){toast('City is required','error');return;}
+    if(!billSoftOf(form)){toast('Choose the Software used for Billing','error');return;}
     if(typeof msmeSaveOk==='function'&&!msmeSaveOk(form))return;
     const bankMismatch=bankIfscMismatch(form.bankName,form.bankIFSC);
     if(bankMismatch){toast(bankMismatch,'error');return;}
@@ -985,6 +986,7 @@ function MasterSheet({onSelect,salons,setSalons,user}){
                   React.createElement('div',{style:{fontWeight:600,color:'var(--text)'}},s.name),
                   React.createElement('div',{style:{display:'flex',gap:6,alignItems:'center',marginTop:3}},
                     React.createElement('span',{className:'badge '+(s.businessType==='Restaurant'?'badge-amber':'badge-blue')},s.businessType==='Restaurant'?'🍽 Restaurant':'💈 Salon'),
+                    billSoftOf(s)?React.createElement('span',{className:'badge badge-gray','data-outlet-billsoft-badge':'1',title:'Software used for Billing'},'🧾 '+(billSoftOf(s)===BILL_SOFT_SELF?'This Software':billSoftOf(s))):null,
                     s.est&&React.createElement('span',{style:{fontSize:10,color:'var(--text3)'}},'Est. '+s.est))
                 ),
                 React.createElement('td',null,
@@ -1035,8 +1037,14 @@ function MasterSheet({onSelect,salons,setSalons,user}){
         ),
         React.createElement('div',{className:'form-row cols2'},
           FG('Line of Business',SEL(form.businessType||'Salon',fc('businessType'),['Salon','Restaurant'])),
+          FG('Software used for Billing *',(()=>{const others=[...new Set((salons||[]).map(s=>billSoftOf(s)).filter(v=>v&&v!==BILL_SOFT_SELF&&v!=='Cradlee'))].sort();const v=billSoftOf(form);
+            return React.createElement('select',{className:'form-control','data-outlet-billsoft':'1',value:v,onChange:e=>{let x=e.target.value;if(x==='__add__'){x=String(window.prompt('Name of the billing software used at this outlet:')||'').trim();if(!x)return;if(/^salonos$|^this software$/i.test(x))x=BILL_SOFT_SELF;}setForm(f=>({...f,billingSoftware:x}));}},
+              React.createElement('option',{value:''},'— choose —'),React.createElement('option',{value:BILL_SOFT_SELF},'This Software (SalonOS)'),React.createElement('option',{value:'Cradlee'},'Cradlee'),
+              [...others,...(v&&v!==BILL_SOFT_SELF&&v!=='Cradlee'&&!others.includes(v)?[v]:[])].map(o=>React.createElement('option',{key:o,value:o},o)),React.createElement('option',{value:'__add__'},'＋ Add other software…'));})()),
           React.createElement('div',{style:{fontSize:11.5,color:'var(--text3)',alignSelf:'center',lineHeight:1.5}},
             form.businessType==='Restaurant'?'Restaurant sheets: Swiggy & Zomato, Food Cost and Service Charge. Salon-only sheets (Appointments, Billing, Clients, Inventory, Incentive Working, Cradlee imports) are hidden.'
+              :billSoftIsOther(form)?'Billing is done in '+billSoftOf(form)+': Appointments, Billing and Clients are hidden for this outlet, and collection figures are imported from '+billSoftOf(form)+'.'
+              :billSoftOf(form)===BILL_SOFT_SELF?'Billing is done in this software: Appointments, Billing and Clients are used.'
               :'Salon sheets: Appointments, Billing, Clients, Inventory, Incentive Working and the Cradlee imports.')
         ),
         form.businessType==='Restaurant'&&React.createElement('div',{style:{background:'var(--bg3)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:'12px 14px',marginBottom:14}},
@@ -1198,7 +1206,7 @@ function MasterSheet({onSelect,salons,setSalons,user}){
         ),
         (()=>{const mismatch=bankIfscMismatch(form.bankName,form.bankIFSC);return mismatch&&React.createElement('div',{style:{display:'flex',alignItems:'center',gap:8,background:'rgba(255,107,107,0.1)',border:'1px solid rgba(255,107,107,0.35)',borderRadius:'var(--r)',padding:'10px 14px',marginBottom:14,fontSize:12,color:'var(--red)'}},
           '⚠ ',mismatch);})(),
-        typeof MbMasterAccounts==='function'&&form.id?React.createElement(MbMasterAccounts,{sid:form.id}):null,
+        typeof MbMasterAccounts==='function'&&form.id?React.createElement(MbMasterAccounts,{sid:form.id,outlet:form,onPrimary:p=>setForm(f=>({...f,...p}))}):null,
 
         React.createElement('div',{style:{fontSize:11,fontWeight:700,color:'var(--accent)',textTransform:'uppercase',letterSpacing:'0.06em',margin:'18px 0 4px',paddingTop:14,borderTop:'1px solid var(--border)'}},'Statutory Compliance'),
         React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)',marginBottom:10,lineHeight:1.5}},'Portal login details are stored in this browser like everything else in this app — there\'s no backend here. These are real government portal credentials, more sensitive than an ordinary password, so treat this the same as you would any other place you\'d store them, and don\'t rely on this as your only record.'),

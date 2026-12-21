@@ -733,7 +733,7 @@ try{
 function appYears(){const out=[];for(let y=2023;y<=new Date().getFullYear()+1;y++)out.push(y);return out;}
 // Bumped with every release, together with version.json next to this file — the app compares the
 // two to offer "A new version is available — Update now" instead of people running stale code.
-const APP_VERSION='2026.12.21.360';
+const APP_VERSION='2026.12.21.361';
 const SUPABASE_URL='https://cuvcxxjbcmctsajhctju.supabase.co';
 const SUPABASE_ANON_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImN1dmN4eGpiY21jdHNhamhjdGp1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY1NTQ5NTYsImV4cCI6MjEwMjEzMDk1Nn0.lyBbyZcX9vP8XoJ0ADoZ8K3JTwSqQeIvMEY66lqXMow';
 const CLOUD_SYNC_ENABLED=!!(SUPABASE_URL&&SUPABASE_ANON_KEY);
@@ -1663,8 +1663,37 @@ function dmyFixText(s){if(typeof s!=='string'||s.length<8||!DMY_TEST.test(s))ret
   return s.replace(/\b(\d{4})-(\d{2})-(\d{2})(?![\d-])/g,'$3/$2/$1').replace(/\b(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*,? (\d{4})\b/g,(m,d,mo,y)=>String(d).padStart(2,'0')+'/'+DMY_MON[mo.toLowerCase()]+'/'+y);}
 function dmyFixKids(k){return Array.isArray(k)?k.map(dmyFixKids):dmyFixText(k);}
 const DMY_SKIP=new Set(['input','textarea','code','pre','script','style','kbd']);
+// ── Billing software of the outlet (Master → outlet: billingSoftware) ──
+// '' = not chosen yet (works as before: Cradlee imports, Appointments / Billing / Clients shown); 'SalonOS' = this
+// software's own Billing; any other name = that software. On screen "Cradlee" reads as the outlet's software.
+const BILL_SOFT_SELF='SalonOS';
+function billSoftOf(sn){return String(sn&&sn.billingSoftware||'').trim();}
+function billSoftName(sn){const v=billSoftOf(sn);return v===''?'Cradlee':v===BILL_SOFT_SELF?'SalonOS Billing':v;}
+function billSoftIsOther(sn){const v=billSoftOf(sn);return v!==''&&v!==BILL_SOFT_SELF;}
+let _billSoftNow='Cradlee';
+function billSoftNow(){return _billSoftNow;}
+function setBillSoftNow(n){_billSoftNow=n||'Cradlee';}
+function billSoftText(s){if(_billSoftNow==='Cradlee'||typeof s!=='string'||s.indexOf('Cradlee')<0)return s;return s.replace(/Cradlee eSoft/g,'Cradlee').split('Cradlee').join(_billSoftNow);}
+function billSoftKids(k){return Array.isArray(k)?k.map(billSoftKids):billSoftText(k);}
+// Excel downloads: the same wording in cells (and sheet names, with the formulas that point at them).
+function billSoftWorkbook(wb){if(_billSoftNow==='Cradlee'||!wb||typeof wb.eachSheet!=='function')return;try{
+  const ren=[];wb.eachSheet(ws=>{if(ws.name.indexOf('Cradlee')>=0)ren.push(ws);});const okRen=ren.every(ws=>billSoftText(ws.name).length<=31);
+  if(okRen)ren.forEach(ws=>{ws.name=billSoftText(ws.name);});
+  wb.eachSheet(ws=>ws.eachRow({includeEmpty:false},row=>row.eachCell({includeEmpty:false},c=>{const v=c.value;if(typeof v==='string'){if(v.indexOf('Cradlee')>=0)c.value=billSoftText(v);return;}
+    if(v&&typeof v==='object'){if(Array.isArray(v.richText)){if(v.richText.some(t=>String(t.text).indexOf('Cradlee')>=0))c.value={...v,richText:v.richText.map(t=>({...t,text:billSoftText(t.text)}))};return;}
+      if(typeof v.formula==='string'&&okRen&&v.formula.indexOf('Cradlee')>=0){c.value={...v,formula:billSoftText(v.formula)};return;}
+      if(typeof v.text==='string'&&v.text.indexOf('Cradlee')>=0)c.value={...v,text:billSoftText(v.text)};}})));}catch(e){}}
+function billSoftPatchExcel(){try{if(!window.ExcelJS||window.__bsXl)return;const X=Object.getPrototypeOf(new ExcelJS.Workbook().xlsx);const w=X.writeBuffer;if(typeof w!=='function')return;
+  X.writeBuffer=function(){billSoftWorkbook(this.workbook);return w.apply(this,arguments);};window.__bsXl=true;}catch(e){}}
+try{['alert','confirm','prompt'].forEach(fn=>{const o=window[fn];if(typeof o!=='function')return;window[fn]=function(m){const a=Array.prototype.slice.call(arguments);a[0]=billSoftText(m);return o.apply(window,a);};});}catch(e){}
+const BS_PROPS=['title','placeholder','aria-label','label'];
 React.createElement=function(type,props){
   if(type==='input'&&props&&props.type==='date'&&!props['data-native']&&dmyDatesOn())return _salonosCreateElement.apply(this,[DmyDateInput,props,...Array.prototype.slice.call(arguments,2)]);
+  const bs=_billSoftNow!=='Cradlee'&&typeof type==='string';
+  if(bs){const a=Array.prototype.slice.call(arguments);const p=a[1];
+    if(p&&BS_PROPS.some(k=>typeof p[k]==='string'&&p[k].indexOf('Cradlee')>=0)){const q={...p};BS_PROPS.forEach(k=>{if(typeof q[k]==='string')q[k]=billSoftText(q[k]);});a[1]=q;}
+    if(!DMY_SKIP.has(type)||type==='option'){const dm=dmyDatesOn();for(let i=2;i<a.length;i++)a[i]=dm&&!DMY_SKIP.has(type)?dmyFixKids(billSoftKids(a[i])):billSoftKids(a[i]);}
+    return _salonosCreateElement.apply(this,a);}
   if(typeof type==='string'&&arguments.length>2&&!DMY_SKIP.has(type)&&dmyDatesOn()){const a=Array.prototype.slice.call(arguments);for(let i=2;i<a.length;i++)a[i]=dmyFixKids(a[i]);return _salonosCreateElement.apply(this,a);}
   return _salonosCreateElement.apply(this,arguments);
 };

@@ -250,7 +250,10 @@ const SALON_TAB_GROUP_COLORS_RGB={
 const REPORTS_ONLY_ROLES=['Owner','Reviewer'];
 const REPORTS_ONLY_TAB_IDS=['outlet-dashboard','outlet-pnl','previous-pnl','reports','collection','collection-sheet','due-dates','audit-log'];
 // Sheets of one outlet — salon-only / restaurant-only sheets (biz) appear only on that kind of outlet.
-function salonTabsFor(sn){const k=sn&&sn.businessType==='Restaurant'?'restaurant':'salon';return SALON_TABS.filter(t=>!t.biz||t.biz===k);}
+// Billing done in another software (Master → outlet → Software used for Billing): no Appointments, Billing or Clients here.
+const BILL_SOFT_TABS=['appointments','billing','clients'];
+function salonTabsFor(sn){const k=sn&&sn.businessType==='Restaurant'?'restaurant':'salon';const other=typeof billSoftIsOther==='function'&&billSoftIsOther(sn);
+  return SALON_TABS.filter(t=>(!t.biz||t.biz===k)&&!(other&&BILL_SOFT_TABS.includes(t.id)));}
 // Listed in menu order, one section after another (SALON_MENU_GROUPS). The outlet's side menu
 // shows these sections; Tools (rarely used) starts folded.
 const SALON_TABS=[
@@ -525,6 +528,8 @@ function App(){
   const closeSidebar=()=>setSidebarOpen(false);
   const [activePage,setActivePage]=useState('dashboard');
   const [selectedSalon,setSelectedSalon]=useState(null);
+  // On-screen “Cradlee” follows the open outlet’s billing software; with no outlet open, the one all outlets share.
+  if(typeof setBillSoftNow==='function'){const names=[...new Set((SALONS||[]).map(billSoftName))];setBillSoftNow(selectedSalon?billSoftName(SALONS.find(s=>s.id===selectedSalon.id)||selectedSalon):names.length===1?names[0]:'Cradlee');billSoftPatchExcel();}
   const [salonTab,setSalonTab]=useState('master-salary');
   // Outlet side menu: which sections are folded (remembered on this device; Tools starts folded)
   // and the "Find a sheet" box above it.
