@@ -3727,6 +3727,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
     const gst=String(f.gst||'').trim().toUpperCase();if(gst&&!/^[0-9]{2}[A-Z0-9]{13}$/.test(gst)){faError('GSTIN should be 15 characters, e.g. 29ABCDE1234F1Z5 — or leave it blank.');return;}
     const v={id:nextPrefixedId(list,'V',3),name,address:'',gst,cat:String(f.cat||'').trim()||'Other',contact:'',phone:String(f.phone||'').trim(),terms:'30 days',status:'Active',tdsApplicable:false,tdsSection:'',tdsRate:''};
     const next=[...list,v];saveVendors(next,salonId);setVendorsBS(next);updateVendorPick(row.id,v.name,true);setAddVendorRow(null);
+    {const r0=rows.find(r=>r.id===row.id);if(r0)askInvoiceForRow({...r0,vendorOverride:v.name,nature:'Vendor Payment'},v.name,next);}
     try{logAuditEvent(salonId,{entity:'Vendor',entityId:v.id,action:'Created',summary:'Vendor “'+name+'” added from Bank Statement'});}catch(e){}
     if(thenInvoice)openAddInvoiceModal(row,v);
   };
@@ -3796,10 +3797,15 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
     return{...r,vendorOverride,nature:pickedRealVendor?'Vendor Payment':r.nature};
   }));
     if(quiet||!value||value==='__none__'||value.startsWith('EMP:'))return;
-    const row=rows.find(r=>r.id===id);if(!row||!(Number(row.debit)>0)||row.linkedInvoice)return;
-    const v=(vendors||[]).find(x=>x.name===value);if(!v)return;
+    const row=rows.find(r=>r.id===id);if(row)askInvoiceForRow({...row,vendorOverride:value,nature:'Vendor Payment'},value);};
+  // Controls → askInvoiceOnVendor: a payment line given a vendor asks which invoice it pays — the vendor's unpaid
+  // bills (Link pop-up), or, when none is pending, add the invoice / record an advance.
+  const askInvoiceForRow=(row,vendorName,vendorList)=>{
+    if(!row||!(Number(row.debit)>0)||row.linkedInvoice||row.vendorAdvance||!vendorName||vendorName==='__none__'||String(vendorName).startsWith('EMP:'))return;
+    if(typeof controlOn==='function'&&!controlOn('askInvoiceOnVendor',salonId))return;
+    const v=(vendorList||vendors||[]).find(x=>x.name===vendorName);if(!v)return;
     const open=(loadVendorInvoices(salonId)||[]).filter(i=>i&&i.docNature!=='Performa Invoice'&&String(i.vendorId)===String(v.id)&&invBalance(i)>0);
-    const r2={...row,vendorOverride:value,nature:'Vendor Payment'};
+    const r2={...row,vendorOverride:vendorName,nature:'Vendor Payment'};
     setTimeout(()=>{if(open.length)openLinkModal(r2);else setVAdvFor({row:r2,vendor:v});},0);};
   const recordVendorAdvance=()=>{const {row,vendor}=vAdvFor||{};if(!row)return;
     // #10 (js/79): with Controls → rcApproveAbove on, every vendor advance needs a Super Admin's OK
@@ -4938,7 +4944,8 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
                 )
               );
             })(),
-            React.createElement('td',{'data-xr':ri,'data-xc':8,style:{minWidth:165,background:cellRange.isSelected(ri,8)?'rgba(47,95,224,0.12)':undefined}},React.createElement('div',{style:{display:'flex',alignItems:'center',gap:4}},r.aiTagged&&React.createElement('span',{title:'Suggested by AI — change it if it’s wrong',style:{fontSize:12}},'🤖'),BS_RO?React.createElement('span',{style:{fontSize:12}},r.nature||'—'):React.createElement(LazySelect,{className:'form-control',value:r.nature,onChange:e=>{update(r.id,'nature',e.target.value);if(r.aiTagged)update(r.id,'aiTagged',false);},style:{padding:'6px 8px',fontSize:11}},natures.map(n=>React.createElement('option',{key:n,value:n},n||'Select Nature')))),BS_RO?(r.tallyLedger?React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)'}},'Ledger: '+r.tallyLedger):null):typeof BankLedgerField==='function'&&React.createElement(BankLedgerField,{sid:salonId,row:r,onSet:v=>update(r.id,'tallyLedger',v)})),
+            React.createElement('td',{'data-xr':ri,'data-xc':8,style:{minWidth:165,background:cellRange.isSelected(ri,8)?'rgba(47,95,224,0.12)':undefined}},React.createElement('div',{style:{display:'flex',alignItems:'center',gap:4}},r.aiTagged&&React.createElement('span',{title:'Suggested by AI — change it if it’s wrong',style:{fontSize:12}},'🤖'),BS_RO?React.createElement('span',{style:{fontSize:12}},r.nature||'—'):React.createElement(LazySelect,{className:'form-control',value:r.nature,onChange:e=>{const nv=e.target.value;update(r.id,'nature',nv);if(r.aiTagged)update(r.id,'aiTagged',false);
+                if(nv==='Vendor Payment'&&r.nature!=='Vendor Payment'){const vn=vendorNameFor(r);if(vn)askInvoiceForRow({...r,nature:'Vendor Payment'},vn);}},style:{padding:'6px 8px',fontSize:11}},natures.map(n=>React.createElement('option',{key:n,value:n},n||'Select Nature')))),BS_RO?(r.tallyLedger?React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)'}},'Ledger: '+r.tallyLedger):null):typeof BankLedgerField==='function'&&React.createElement(BankLedgerField,{sid:salonId,row:r,onSet:v=>update(r.id,'tallyLedger',v)})),
             React.createElement('td',{'data-xr':ri,'data-xc':9,style:{minWidth:150,background:cellRange.isSelected(ri,9)?'rgba(47,95,224,0.12)':undefined}},BS_RO?React.createElement('span',{style:{fontSize:12,whiteSpace:'nowrap'}},r.cradleeDate||'—'):React.createElement('input',{type:'date',className:'form-control',value:toISO(r.cradleeDate),onChange:e=>update(r.id,'cradleeDate',e.target.value?fmtDate(e.target.value):''),style:{padding:'6px 8px',fontSize:11}})),
             (()=>{
               // "O/S Invoices" — reads the vendor OR employee resolved from the column above.

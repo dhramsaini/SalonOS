@@ -1167,6 +1167,11 @@
         eq('Send to Tally: vendor payments with no invoice',tnsNoInvoice(951,R,V),[{rowId:1,vendorId:'V1'},{rowId:6,vendorId:'V2'}]);
       }catch(err){results.push({name:'Send to Tally invoice ask',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Bank Statement: vendor pick, new vendor and Nature → Vendor Payment all go through the switch-aware invoice question.
+        const S=String(BankStatement);
+        eq('Bank Statement: ask for the invoice (vendor, new vendor, nature)',[/askInvoiceOnVendor/.test(S),(S.split("askInvoiceForRow(")).length>=4],[true,true]);
+      }catch(err){results.push({name:'Bank Statement invoice ask',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);
