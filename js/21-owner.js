@@ -42,7 +42,7 @@ async function buildAuditPack(salon,y,m){
     dr.push([opsDMY(iso),n(0),n(1),n(2),n(3),n(4),n(11),s[17]!=null?n(17):'',Object.values(ex[iso]||{}).reduce((t,v)=>t+(Number(v)||0),0)]);}
   await add('02_Daily_Sales_'+tag+'.xlsx','Daily Sales & Exp '+tag,dr);
   const cc=collectionComparisonRowsFor(sid,y,m);const rs=loadCollectionDiffReasons(sid);
-  await add('03_Collection_Comparison_'+tag+'.xlsx','Collection Comparison',[['Date','CRADLE total','Daily Sales total','Diff','Reason'],...cc.filter(r=>r.hasC||r.hasD).map(r=>[opsDMY(r.iso),r.ct,r.et,r.et-r.ct,rs[r.iso]||''])]);
+  await add('03_Collection_Comparison_'+tag+'.xlsx','Collection Comparison',[['Date','Cradlee total','Daily Sales total','Diff','Reason'],...cc.filter(r=>r.hasC||r.hasD).map(r=>[opsDMY(r.iso),r.ct,r.et,r.et-r.ct,rs[r.iso]||''])]);
   const br=bankRecoFor(sid,y,m);
   await add('04_Bank_Statement_'+tag+'.xlsx','Bank statement',[['Date','Description','Debit','Credit','Nature'],...br.rows.map(r=>[opsDMY(r.iso),r.description||'',Number(r.debit)||0,Number(r.credit)||0,r.nature||''])]);
   await add('05_Bank_Reco_'+tag+'.xlsx','Bank reconciliation',[['Type','Date','Detail','Amount'],...br.unrecorded.map(x=>['Not recorded in SalonOS',opsDMY(x.iso),x.description||'',(Number(x.debit)||0)-(Number(x.credit)||0)]),...br.notInBank.map(x=>['Not in bank',opsDMY(x.iso),x.vendor+' '+(x.inv.invoiceNo||''),x.amt])]);

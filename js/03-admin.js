@@ -1043,8 +1043,8 @@ function MasterSheet({onSelect,salons,setSalons,user}){
               [...others,...(v&&v!==BILL_SOFT_SELF&&v!=='Cradlee'&&!others.includes(v)?[v]:[])].map(o=>React.createElement('option',{key:o,value:o},o)),React.createElement('option',{value:'__add__'},'＋ Add other software…'));})()),
           React.createElement('div',{style:{fontSize:11.5,color:'var(--text3)',alignSelf:'center',lineHeight:1.5}},
             form.businessType==='Restaurant'?'Restaurant sheets: Swiggy & Zomato, Food Cost and Service Charge. Salon-only sheets (Appointments, Billing, Clients, Inventory, Incentive Working, Cradlee imports) are hidden.'
-              :billSoftIsOther(form)?'Billing is done in '+billSoftOf(form)+': Appointments, Billing and Clients are hidden for this outlet, and collection figures are imported from '+billSoftOf(form)+'.'
-              :billSoftOf(form)===BILL_SOFT_SELF?'Billing is done in this software: Appointments, Billing and Clients are used, and the day-wise Cash / Card / UPI collection is taken from Billing (no Cradlee import needed).'
+              :billSoftIsOther(form)?'Billing is done in '+billSoftOf(form)+': Appointments, Billing, Clients and Inventory are hidden for this outlet, and collection figures are imported from '+billSoftOf(form)+'.'
+              :billSoftOf(form)===BILL_SOFT_SELF?'Billing is done in this software: Appointments, Billing, Clients and Inventory are used, and the day-wise Cash / Card / UPI collection is taken from Billing (no Cradlee import needed).'
               :'Salon sheets: Appointments, Billing, Clients, Inventory, Incentive Working and the Cradlee imports.')
         ),
         form.businessType==='Restaurant'&&React.createElement('div',{style:{background:'var(--bg3)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:'12px 14px',marginBottom:14}},
@@ -1264,7 +1264,7 @@ function MasterSheet({onSelect,salons,setSalons,user}){
         ),
 
         React.createElement('div',{style:{fontSize:11,fontWeight:700,color:'var(--accent)',textTransform:'uppercase',letterSpacing:'0.06em',margin:'18px 0 4px',paddingTop:14,borderTop:'1px solid var(--border)'}},'Controls'),
-        React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)',marginBottom:10,lineHeight:1.5}},'Collection check compares Collection Reco (CRADLE) with Daily Sales & Exp day by day (P&L (Monthly) → Collection Comparison). Advance limit applies to new advances (Advances sheet and Daily Sales & Exp cash advances).'),
+        React.createElement('div',{style:{fontSize:10.5,color:'var(--text3)',marginBottom:10,lineHeight:1.5}},'Collection check compares Collection Reco (Cradlee) with Daily Sales & Exp day by day (P&L (Monthly) → Collection Comparison). Advance limit applies to new advances (Advances sheet and Daily Sales & Exp cash advances).'),
         React.createElement('div',{style:{background:'var(--bg3)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:'10px 14px',marginBottom:14}},
           React.createElement('div',{className:'form-row cols2',style:{marginBottom:6}},
             FG('Collection difference limit per day (₹)',INP({type:'number',min:0,value:form.collDiffLimit,onChange:fc('collDiffLimit'),placeholder:'e.g. 100'})),
@@ -1878,7 +1878,7 @@ function AutomationSettingsCard(){
           React.createElement('input',{type:'number',min:0,max:30,className:'form-control',style:small,value:s.dueDaysAhead,onChange:e=>set('dueDaysAhead',e.target.value)}),'days ahead',
           React.createElement('span',{style:{display:'block',fontSize:11.5,color:'var(--text3)'}},'Unpaid vendor invoices with a due date (closes once paid). The same days-ahead applies to fixed recurring items below. Overdue ones turn red.'))),
       box('recurringReminders','Recurring expenses','Fixed items on their due day; variable invoices (electricity, water…) once their period is over and no invoice is entered.'),
-      box('collectionCheck','CRADLE vs Daily Sales','Days in the last 45 where Collection Reco and Daily Sales differ by more than the outlet’s limit (Master Sheet → Controls) and no reason is entered.'),
+      box('collectionCheck','Cradlee vs Daily Sales','Days in the last 45 where Collection Reco and Daily Sales differ by more than the outlet’s limit (Master Sheet → Controls) and no reason is entered.'),
       box('cashCountCheck','Cash count differences','Days where the physical cash counted differs from the book closing by more than the outlet’s limit and no reason is entered.'),
       box('absenceCheck','Frequent absences','Staff with more than 3 absences this month.'),
       box('cashDepositCheck','Cash not deposited','Cash sales keep coming in but no Cash Deposit has been entered in Daily Sales & Exp for over 7 days.'),

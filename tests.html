@@ -1301,8 +1301,8 @@
         SALONS.push({id:953,name:'Zen — Z',status:'Active',billingSoftware:'Zenoti'});
         const N=collNormalizeRows([{Date:'05/10/2026','Credit Card':100,'Debit Card':50,GPay:20,PhonePe:30,Cash:10},{Date:'05/10/2026',Cash:5}],953);
         eq('Review fixes: restaurant, MDR, GST set-off, Tally, imports, tabs',[R.income,ml('Card & UPI Charges (MDR)'),ml('Card Settlement Receivable'),J.includes('lb|sale|2026-10-05'),J.includes('lb|gst|2026-10'),
-          N.length,N[0]['Center Name'],N[0].Card,N[0].UPI,N[0].Cash,fdTabOk({id:953},'billing'),fdTabOk({id:952},'billing'),collCanon('Bill Date')],
-          [1000,21,0,true,true,1,'Zen',150,50,15,false,true,'InvoiceDate']);
+          N.length,N[0]['Center Name'],N[0].Card,N[0].UPI,N[0].Cash,fdTabOk({id:953},'billing'),fdTabOk({id:952},'billing'),collCanon('Bill Date'),fdTabOk({id:953},'inventory'),fdTabOk({id:952},'inventory')],
+          [1000,21,0,true,true,1,'Zen',150,50,15,false,true,'InvoiceDate',false,true]);
       }catch(err){results.push({name:'Review fixes: restaurant, MDR, GST set-off, Tally, imports, tabs',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.

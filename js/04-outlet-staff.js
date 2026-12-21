@@ -1666,7 +1666,7 @@ function collectionSalesSumFor(salonId,year,month){
   return{cash,card,upi};
 }
 // Where a salon's P&L takes Cash / Card / UPI Sale from: 'collection' (Collection Reco's imported
-// CRADLE data, the original source) or 'dse' (Daily Sales & Exp — Luzo Sale is added to UPI Sale).
+// Cradlee data, the original source) or 'dse' (Daily Sales & Exp — Luzo Sale is added to UPI Sale).
 // Chosen per month on the P&L; the last choice becomes the default for months not yet chosen.
 // Months already P&L Final are pinned to the source they were finalised with before a new
 // default is saved, so changing it never alters a finalised month.

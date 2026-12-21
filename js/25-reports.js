@@ -286,7 +286,7 @@ async function buildStylistWorkbook(sid,salon,year,month){
   const inc={};(incWorkingsFor(sid,year,month)||[]).forEach(e=>{inc[e.id]=e;});
   const ready=salaryAttendanceReady(sid,year,month);
   const ws=K.sheet('Stylist performance'),COLS=15;
-  K.banner(ws,'Stylist performance — '+outlet+' · '+lbl,'Sales per stylist (CRADLE staff report, else Incentive Working), days worked from Attendance, salary cost from Salary Working'+(ready?'':' (attendance not final — salary shown as Master Salary gross)')+', incentive from Incentive Working. Totals, per-day sale and cost % are formulas.',COLS);
+  K.banner(ws,'Stylist performance — '+outlet+' · '+lbl,'Sales per stylist (Cradlee staff report, else Incentive Working), days worked from Attendance, salary cost from Salary Working'+(ready?'':' (attendance not final — salary shown as Master Salary gross)')+', incentive from Incentive Working. Totals, per-day sale and cost % are formulas.',COLS);
   K.head(ws,4,['Employee','Designation','Days worked','Service sale ₹','Product sale ₹','Membership sale ₹','Total sale ₹','Sale per day ₹','Salary cost ₹','Incentive ₹','Total staff cost ₹','Cost % of sale','Clients','Repeat clients %','Chair use %'],3);
   let r=5;const st=r;
   rows.forEach(x=>{const e=x.e,s=sw[e.id]||{},sal=ready?R((s.grossAfterLop||0)+(s.tea||0)+(s.pfEr||0)+(s.esicEr||0)):R(e.gross),ic=R((inc[e.id]||{}).totalInc);

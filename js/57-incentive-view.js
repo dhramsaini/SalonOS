@@ -129,7 +129,7 @@ function IncSimpleView({salon,year,month,rows,onChanged}){
       h('button',{className:'btn btn-sm '+(simple?'btn-primary':'btn-ghost'),onClick:()=>setView('simple')},'Simple'),h('button',{className:'btn btn-sm '+(!simple?'btn-primary':'btn-ghost'),onClick:()=>setView('detailed')},'Detailed')),
     // Checks before approving: one bar that opens to the list, instead of several red lines.
     (()=>{const checks=[];
-      if(ivOn('incSourceLabel',sid)&&monthOver&&!anyReport&&W.length>0)checks.push({t:'No CRADLE Staff Work report for '+IV_MON[month]+' — all sales are typed by hand. Import the report (Staff Work Report) so the figures come from billing.',c:'var(--orange,#c27711)'});
+      if(ivOn('incSourceLabel',sid)&&monthOver&&!anyReport&&W.length>0)checks.push({t:'No Cradlee Staff Work report for '+IV_MON[month]+' — all sales are typed by hand. Import the report (Staff Work Report) so the figures come from billing.',c:'var(--orange,#c27711)'});
       const tieTxt=tie&&('Stylists’ sales '+ivM(tie.stylists)+' vs outlet '+ivM(tie.outlet)+' ('+tie.src+')'+(tie.pct!=null?' — difference '+ivM(tie.diff)+' ('+tie.pct+'%)':''));
       if(tie&&tie.flag)checks.push({t:tieTxt+' — more than '+ivLim('incTieOut',5,sid)+'%, check before approving',c:'var(--red)'});
       const ok=tie&&!tie.flag&&h('div',{style:{fontSize:12,marginBottom:6,color:'var(--text3)'}},'✓ '+tieTxt);
@@ -144,7 +144,7 @@ function IncSimpleView({salon,year,month,rows,onChanged}){
       h('thead',null,h('tr',null,['Stylist','Service','Membership','Product','Service ₹','Membership ₹','Product ₹','Manager ₹','Less','Total',ivOn('incDeltaLM',sid)?'vs last month':null].filter(Boolean).map((x,i)=>h('th',{key:i,style:{textAlign:i?'right':'left',padding:'8px'}},x)))),
       h('tbody',null,W.map(w=>{const less=(Number(w.penaltyAmt)||0)+(Number(w.advAdj)||0);const adj=w.incAdj?Number(w.incAdj.adj)||0:0;const d=prev[w.id]!=null?(Number(w.totalInc)||0)-prev[w.id]:null;const why=ivOn('incWhyZero',sid)?incWhyZero(sid,w,appl):'';
         return h('tr',{key:w.id,style:{borderTop:'1px solid var(--border)',cursor:ivOn('incBreakdown',sid)?'pointer':'default'},onClick:()=>ivOn('incBreakdown',sid)&&setOpen(w),title:ivOn('incBreakdown',sid)?'Click for the breakdown':''},
-          h('td',{style:{padding:'8px'}},h('div',{style:{fontWeight:600}},w.name),h('div',{style:{fontSize:11,color:'var(--text3)'}},(w.desig||'')+(ivOn('incSourceLabel',sid)?' · '+(w.fromReport?'📄 CRADLE report':'✍ typed'):''))),
+          h('td',{style:{padding:'8px'}},h('div',{style:{fontWeight:600}},w.name),h('div',{style:{fontSize:11,color:'var(--text3)'}},(w.desig||'')+(ivOn('incSourceLabel',sid)?' · '+(w.fromReport?'📄 Cradlee report':'✍ typed'):''))),
           h('td',{style:{textAlign:'right',padding:'8px'}},cell(w.svcActual,w.svcTarget,w.svcPct)),h('td',{style:{textAlign:'right',padding:'8px'}},cell(w.memActual,w.memTarget,w.memPct)),h('td',{style:{textAlign:'right',padding:'8px'}},cell(w.prodActual,w.prodTarget,w.prodPct)),
           ...['svcIncAmt','memIncAmt','prodIncAmt','mgrIncAmt'].map(k=>h('td',{key:k,style:{textAlign:'right',padding:'8px'}},Number(w[k])?ivM(w[k]):'—')),
           h('td',{style:{textAlign:'right',padding:'8px',color:'var(--red)'}},less?'− '+ivM(less):'—',adj?h('div',{style:{fontSize:10.5,color:adj<0?'var(--red)':'var(--green)'}},'adj '+(adj>0?'+':'')+ivM(adj)):null),

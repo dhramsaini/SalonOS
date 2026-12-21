@@ -107,7 +107,7 @@ function pwIncentive(sid,y,m,S,o){
     ATT_WEEKLY_OFFS.forEach(d=>{IR.getRow(row).getCell(1).value=d;row++;});const weekdays=pwRef(IRn)+'$A$'+wd0+':$A$'+(row-1);
     // Sales — every incentive employee (the pools need everyone)
     const sales=W.map(w=>{const rep=staffWorkReportRowFor(sid,y,m,w.billingId);const a=actuals[incActualKey(w.id,y,m)]||{};
-      return rep?{id:w.id,name:w.name,src:'CRADLE Staff Work report',svc:Number(rep['ServiceSale'])||0,pkg:Number(rep['PackageSale'])||0,comp:Number(rep['ComplementarySale'])||0,mem:Number(rep['MemberShipSale'])||0,prod:Number(rep['ProductSale'])||0}
+      return rep?{id:w.id,name:w.name,src:'Cradlee Staff Work report',svc:Number(rep['ServiceSale'])||0,pkg:Number(rep['PackageSale'])||0,comp:Number(rep['ComplementarySale'])||0,mem:Number(rep['MemberShipSale'])||0,prod:Number(rep['ProductSale'])||0}
         :{id:w.id,name:w.name,src:'Typed in Incentive Working',svc:Number(a.svcActual)||0,pkg:0,comp:0,mem:Number(a.memActual)||0,prod:Number(a.prodActual)||0};});
     pwTitle(S.sales,'Sales per employee — Service counted = Service + Package + ½ Complementary');
     const ST=pwTable(S.sales,2,[{key:'id',h:'Emp ID',w:10,input:true},{key:'name',h:'Employee',w:24,input:true},{key:'src',h:'Source',w:26,input:true},{key:'svc',h:'Service sale',input:true},{key:'pkg',h:'Package sale',input:true},
@@ -426,7 +426,7 @@ function pwSheetExceptions(ws,c){
     if(w.penaltyAmt>0)out.push({emp:nm,issue:'Incentive penalty',detail:(w.manualInc&&w.manualInc.pen!=null)?'Typed in ✍ Manual incentive':'Entered on Incentive Working',amt:w.penaltyAmt});
     if(w.manualInc&&w.manualInc.total!=null)out.push({emp:nm,issue:'Incentive typed in by hand',detail:'Whole amount (✍ Manual incentive), before advance recovery',amt:w.manualInc.total});
     if(w.manualInc&&w.manualInc.mgr!=null)out.push({emp:nm,issue:'Incentive typed in by hand',detail:'Manager amount',amt:w.mgrIncAmt});
-    if(!w.fromReport&&(w.svcActual||w.memActual||w.prodActual))out.push({emp:nm,issue:'Sales typed in (no CRADLE report)',detail:'Service '+Math.round(w.svcActual)+' · Membership '+Math.round(w.memActual)+' · Product '+Math.round(w.prodActual),amt:null});});
+    if(!w.fromReport&&(w.svcActual||w.memActual||w.prodActual))out.push({emp:nm,issue:'Sales typed in (no Cradlee report)',detail:'Service '+Math.round(w.svcActual)+' · Membership '+Math.round(w.memActual)+' · Product '+Math.round(w.prodActual),amt:null});});
   pwTitle(ws,'Exceptions — '+out.length+' item(s) to look at before approving · '+PW_MONTHS[c.m]+' '+c.y);
   pwTable(ws,2,[{key:'emp',h:'Employee',w:24},{key:'issue',h:'What',w:34},{key:'detail',h:'Detail',w:52},{key:'amt',h:'Amount ₹'}],out.length?out:[{emp:'—',issue:'Nothing unusual found',detail:'',amt:null}],{xSplit:1});
 }

@@ -348,7 +348,7 @@ function BankBulkBar({sid,ids,rows,natures,update,onDone}){
 // ════════════ Collection ════════════
 const MC_PROV=[['Pine Labs',/pine/i],['Razorpay',/razorpay|rzp/i],['Paytm',/paytm/i],['PhonePe',/phonepe/i],['BharatPe',/bharatpe/i],['Mswipe',/mswipe/i],['Ezetap',/ezetap|razorpay pos/i],['Innoviti',/innoviti/i],['HDFC',/hdfc/i],['ICICI',/icici/i],['Axis',/axis/i],['SBI',/sbi|state bank/i],['Kotak',/kotak/i],['Yes Bank',/yes ?bank/i]];
 function mcProvider(desc){if(/^UPI\/CR\//i.test(String(desc||'').trim()))return'Direct UPI';const x=MC_PROV.find(([,re])=>re.test(String(desc||'')));return x?x[0]:'Other';}
-// Sales by mode for a day — POS (CRADLE) when imported, else Daily Sales & Exp.
+// Sales by mode for a day — POS (Cradlee) when imported, else Daily Sales & Exp.
 function mcDaySales(sid,cmpByIso,iso){const r=cmpByIso[iso];if(!r)return null;const s=r.hasC?r.c:r.e;return{cash:s.cash,card:s.card,upi:s.upi,src:r.hasC?'POS':'Daily Sales',pos:r.ct,dse:r.et,hasC:r.hasC,hasD:r.hasD};}
 function mcCmpMap(sid,from,to){const m={};let d=new Date(from.slice(0,7)+'-01T00:00:00');const e=new Date(to+'T00:00:00');
   while(d<=e){try{(collectionComparisonRowsFor(sid,d.getFullYear(),d.getMonth())||[]).forEach(r=>{m[r.iso]=r;});}catch(x){}d=new Date(d.getFullYear(),d.getMonth()+1,1);}return m;}
@@ -403,7 +403,7 @@ function ThreeWayCalendar({sid}){
       rows.map(r=>{const c=cell(r);return h('button',{key:r.iso,type:'button',onClick:()=>setSel(r.iso),style:{background:C[c.col],border:sel===r.iso?'2px solid var(--accent)':'1px solid var(--border)',borderRadius:8,padding:'5px 6px',textAlign:'left',cursor:'pointer',minHeight:56,color:'var(--text)'}},
         h('div',{style:{fontWeight:700,fontSize:12}},Number(r.iso.slice(8))),h('div',{style:{fontSize:10.5,color:'var(--text2)'}},r.hasC||r.hasD?MC_M(r.hasC?r.ct:r.et):''),!c.posOk?h('div',{style:{fontSize:10,color:'var(--red)'}},'POS ≠ DSE'):c.noSt&&c.cu?h('div',{style:{fontSize:10,color:'var(--text3)'}},'no statement'):!c.bankOk&&c.col!=='grey'?h('div',{style:{fontSize:10,color:c.col==='amber'?'#b45309':'var(--red)'}},'bank'):null);})),
       selR?h('div',{style:{marginTop:10,padding:10,border:'1px solid var(--border)',borderRadius:8,fontSize:12.5}},h('b',null,mcDmy(selR.iso)),
-        mcTable(['','Cash','Card','UPI','Total'],[['POS (CRADLE)',...(selR.hasC?[selR.c.cash,selR.c.card,selR.c.upi,selR.ct].map(MC_M):['—','—','—','not imported'])],['Daily Sales & Exp',...(selR.hasD?[selR.e.cash,selR.e.card,selR.e.upi,selR.et].map(MC_M):['—','—','—','not entered'])],
+        mcTable(['','Cash','Card','UPI','Total'],[['POS (Cradlee)',...(selR.hasC?[selR.c.cash,selR.c.card,selR.c.upi,selR.ct].map(MC_M):['—','—','—','not imported'])],['Daily Sales & Exp',...(selR.hasD?[selR.e.cash,selR.e.card,selR.e.upi,selR.et].map(MC_M):['—','—','—','not entered'])],
           ['Bank (settled for this date)','—',MC_M(sc.st.card),MC_M(sc.st.upi),MC_M(sc.bank)+' (expected '+MC_M(sc.exp)+')']],{right:[1,2,3,4],max:200})):null)});
 }
 function CreditSalesAgeing({sid}){

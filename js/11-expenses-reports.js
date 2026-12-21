@@ -1807,7 +1807,7 @@ function StaffReportSheet({period,salon}={}){
               )
             ),
             autoStatus&&React.createElement('div',{style:{marginTop:8,fontSize:12,color:autoStatus.indexOf('failed')>-1||autoStatus.indexOf('not')>-1?'var(--red)':'var(--green)'}},autoStatus),
-            React.createElement('div',{style:{fontSize:11,color:'var(--text3)',marginTop:8,lineHeight:1.6}},'It looks for the most recently modified file in that folder whose name contains "Cradle", "Staff", or "Work" (.csv, .xlsx, or .xls). You still export the report from Cradlee yourself \u2014 this just removes the manual browse-and-select step afterwards.')
+            React.createElement('div',{style:{fontSize:11,color:'var(--text3)',marginTop:8,lineHeight:1.6}},'It looks for the most recently modified file in that folder whose name contains "Cradlee", "Staff", or "Work" (.csv, .xlsx, or .xls). You still export the report from Cradlee yourself \u2014 this just removes the manual browse-and-select step afterwards.')
           )
         )
       )

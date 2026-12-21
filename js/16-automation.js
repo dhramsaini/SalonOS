@@ -1,6 +1,6 @@
 // ── Automation & controls ────────────────────────────────────────────────────────────────────
 // 1. Collection difference rule (per outlet, Master Sheet → Controls): a day where Collection
-//    Reco (CRADLE) and Daily Sales & Exp differ by more than the outlet's limit is "flagged"; with
+//    Reco (Cradlee) and Daily Sales & Exp differ by more than the outlet's limit is "flagged"; with
 //    "block" on, Daily Sales Month Final and P&L Final can't be set until each flagged day has a
 //    reason in P&L (Monthly) → Collection Comparison.
 // 2. Month-End Close checklist — every step of closing a month, ticked automatically from the
@@ -25,7 +25,7 @@ function collectionDiffStatusFor(sid,year,month){
   const rows=collectionComparisonRowsFor(sid,year,month);
   const hasCradle=rows.some(r=>r.hasC);
   const reasons=loadCollectionDiffReasons(sid);
-  // Without any CRADLE import for the month there is nothing to compare against yet.
+  // Without any Cradlee import for the month there is nothing to compare against yet.
   const flagged=hasCradle?rows.filter(r=>(r.hasC||r.hasD)&&collectionDayOverLimit(r,limit)):[];
   const unexplained=flagged.filter(r=>!String(reasons[r.iso]||'').trim());
   return{applicable:true,hasCradle,flagged,unexplained,limit,block};
@@ -35,7 +35,7 @@ function collectionFinalBlockMessage(sid,year,month){
   const st=collectionDiffStatusFor(sid,year,month);
   if(!st.applicable||!st.block||!st.unexplained.length)return'';
   const ds=st.unexplained.slice(0,6).map(r=>r.iso.split('-').reverse().slice(0,2).join('/')).join(', ')+(st.unexplained.length>6?'…':'');
-  return st.unexplained.length+' day'+(st.unexplained.length===1?'':'s')+' where CRADLE and Daily Sales differ by more than ₹'+st.limit.toLocaleString('en-IN')+' have no reason yet ('+ds+'). Add the reasons in P&L (Monthly) → Collection Comparison first.';
+  return st.unexplained.length+' day'+(st.unexplained.length===1?'':'s')+' where Cradlee and Daily Sales differ by more than ₹'+st.limit.toLocaleString('en-IN')+' have no reason yet ('+ds+'). Add the reasons in P&L (Monthly) → Collection Comparison first.';
 }
 
 // ── Month-End Close ──
@@ -74,9 +74,9 @@ function monthCloseStepsFor(sid,year,month){
     {key:'att-final',label:'Attendance marked Month Final',tab:'attendance',done:salaryAttendanceReady(sid,year,month),detail:''},
     {key:'salary',label:'Salary Working approved',tab:'salary-working',done:salaryDone,detail:emps.length?approved+' of '+emps.length+' approved':'No employees'},
     {key:'incentive',label:'Incentive Working locked',tab:'incentive-working',done:isIWEffectiveLockedFor(sid,year,month),detail:rest?'Lock it even with no incentive — P&L Final needs it':''},
-    ...(rest?[]:[{key:'cradle',label:'CRADLE collection imported',tab:'collection-sheet',done:coll.hasCradle,detail:coll.hasCradle?'':'No Collection Reco import for this month'}]),
+    ...(rest?[]:[{key:'cradle',label:'Cradlee collection imported',tab:'collection-sheet',done:coll.hasCradle,detail:coll.hasCradle?'':'No Collection Reco import for this month'}]),
     ...(rest?[]:[{key:'coll-diff',label:'Collection differences explained',tab:'outlet-pnl',done:coll.hasCradle&&coll.unexplained.length===0,
-      detail:!coll.hasCradle?'Waiting for CRADLE import':coll.unexplained.length?coll.unexplained.length+' of '+coll.flagged.length+' flagged day(s) need a reason':(coll.flagged.length?coll.flagged.length+' flagged, all explained':'No differences over ₹'+coll.limit)}]),
+      detail:!coll.hasCradle?'Waiting for Cradlee import':coll.unexplained.length?coll.unexplained.length+' of '+coll.flagged.length+' flagged day(s) need a reason':(coll.flagged.length?coll.flagged.length+' flagged, all explained':'No differences over ₹'+coll.limit)}]),
     {key:'bank',label:'Bank statement imported',tab:'bank-statement',done:bankN>0,detail:bankN?bankN+' entries':'Nothing imported for this month'},
     ...(bankN>0&&typeof bankMonthReadiness==='function'?(()=>{const rd=bankMonthReadiness(sid,year,month);return[{key:'bank-map',label:'Bank lines mapped',tab:'bank-statement',done:rd.pct===100,detail:rd.mapped+' of '+rd.total+' mapped'}];})():[]),
     {key:'pnl',label:'P&L marked Final',tab:'outlet-pnl',done:isPnlFinal(sid,fy,mi),detail:''},
@@ -127,7 +127,7 @@ function MonthCloseBoard({accessibleSalons,onOpenOutletTab}){
   const data=outlets.map(s=>({s,steps:monthCloseStepsFor(s.id,cal.year,cal.month)}));
   const keys=[];const labels={};
   data.forEach(d=>d.steps.forEach(st=>{if(!labels[st.key]){keys.push(st.key);labels[st.key]=st.label;}}));
-  const short={'sales':'Daily Sales','dse-final':'DSR Final','att-final':'Attendance Final','salary':'Salary','incentive':'Incentive','cradle':'CRADLE','coll-diff':'Coll. diffs','bank':'Bank','bank-map':'Bank mapped','pnl':'P&L Final'};
+  const short={'sales':'Daily Sales','dse-final':'DSR Final','att-final':'Attendance Final','salary':'Salary','incentive':'Incentive','cradle':'Cradlee','coll-diff':'Coll. diffs','bank':'Bank','bank-map':'Bank mapped','pnl':'P&L Final'};
   return h('div',null,
     h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12,flexWrap:'wrap',gap:8}},
       h('div',null,h('div',{className:'page-title'},'Month-End Close'),h('div',{className:'page-sub'},'Where every outlet stands on closing the month — click a red step to open it')),
@@ -227,7 +227,7 @@ const CLOSE_CHECKLIST=[
     {id:'d-bills',text:'Vendor invoices booked in the week received',tab:'vendors'},
     {id:'d-alerts',text:'Bell alerts for the month cleared'}]},
   {phase:'2 · Sales and collection close',items:[
-    {id:'s-cradle',text:'CRADLE collection report imported for the full month',auto:'cradle',tab:'collection-sheet'},
+    {id:'s-cradle',text:'Cradlee collection report imported for the full month',auto:'cradle',tab:'collection-sheet'},
     {id:'s-settle',text:'Card and UPI settlements matched to the bank in Collection Reco',tab:'collection-sheet'},
     {id:'s-diff',text:'Collection Comparison: every flagged day has a reason',auto:'coll-diff',tab:'outlet-pnl'},
     {id:'s-outst',text:'Outstanding Sale / Recovery agree with the customer list',tab:'daily-sales'},
@@ -256,7 +256,7 @@ const CLOSE_CHECKLIST=[
     {id:'y-plan',text:'Monthly Incentive Plan approved by Owner / ASM',plan:true,tab:'incentive-working'},
     {id:'y-salary',text:'Salary Working checked and all rows approved',auto:'salary',tab:'salary-working'},
     {id:'y-reviews',text:'Salary and incentive summaries reviewed by Manager, Owner and ASM',tab:'salary-working'},
-    {id:'y-staffrep',text:'CRADLE Staff Work report imported for incentive',tab:'incentive-working'},
+    {id:'y-staffrep',text:'Cradlee Staff Work report imported for incentive',tab:'incentive-working'},
     {id:'y-inc',text:'Incentive Working approved',auto:'incentive',tab:'incentive-working'},
     {id:'y-pay',text:'Salary and incentive paid (bank file / cash entries) by the due day',tab:'bank-payment'},
     {id:'y-slips',text:'Payslips sent',tab:'salary-working'},

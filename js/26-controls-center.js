@@ -298,7 +298,7 @@ const CONTROL_DEFS=[
   {id:'incBreakdown',group:'Employees',label:'Breakdown per stylist',hint:'Simple view: click a stylist to see every step — sales, target, ×times, slab, each incentive, deductions and adjustments — to the total.',def:true},
   {id:'incProgress',group:'Employees',label:'Progress bars',hint:'Simple view: a bar under each % of target, coloured by how close it is.',def:true},
   {id:'incWhyZero',group:'Employees',label:'Why ₹0',hint:'Simple view: the reason under any ₹0 total (no salary, no sales, below the first slab, all taken by penalty / advance …).',def:true},
-  {id:'incSourceLabel',group:'Employees',label:'Data source label',hint:'Simple view: 📄 CRADLE report or ✍ typed on each row, and a warning when the month is over with no report imported.',def:true},
+  {id:'incSourceLabel',group:'Employees',label:'Data source label',hint:'Simple view: 📄 Cradlee report or ✍ typed on each row, and a warning when the month is over with no report imported.',def:true},
   {id:'incDeltaLM',group:'Employees',label:'Change against last month',hint:'Simple view: ↑ / ↓ ₹ against last month’s total for each stylist.',def:true},
   {id:'incStatement',group:'Employees',label:'Incentive statement per stylist',hint:'From the breakdown: a statement set out like a payslip, as PDF or on WhatsApp to the stylist.',def:true},
   {id:'incPools',group:'Employees',label:'Pool lines',hint:'Above the Simple view: the manager pool and membership pool totals with each manager’s share.',def:true},

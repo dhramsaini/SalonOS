@@ -250,8 +250,8 @@ const SALON_TAB_GROUP_COLORS_RGB={
 const REPORTS_ONLY_ROLES=['Owner','Reviewer'];
 const REPORTS_ONLY_TAB_IDS=['outlet-dashboard','outlet-pnl','previous-pnl','fin-statements','reports','collection','collection-sheet','due-dates','audit-log'];
 // Sheets of one outlet — salon-only / restaurant-only sheets (biz) appear only on that kind of outlet.
-// Billing done in another software (Master → outlet → Software used for Billing): no Appointments, Billing or Clients here.
-const BILL_SOFT_TABS=['appointments','billing','clients'];
+// Billing done in another software (Master → outlet → Software used for Billing): no Appointments, Billing, Clients or Inventory here.
+const BILL_SOFT_TABS=['appointments','billing','clients','inventory'];
 function salonTabsFor(sn){const k=sn&&sn.businessType==='Restaurant'?'restaurant':'salon';const other=typeof billSoftIsOther==='function'&&billSoftIsOther(sn);
   return SALON_TABS.filter(t=>(!t.biz||t.biz===k)&&!(other&&BILL_SOFT_TABS.includes(t.id)));}
 // Listed in menu order, one section after another (SALON_MENU_GROUPS). The outlet's side menu

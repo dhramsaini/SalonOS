@@ -996,7 +996,7 @@ function OutletPnLCore({salon,period,onNavTab}){
             title:'Where Cash / Card / UPI Sale come from for this month (Luzo Sale is added to UPI Sale when using Daily Sales & Exp)',
             onChange:e=>{if(isPnlFinal(sid,fy,mi)){toast('This month\u2019s P&L is Final — un-finalize it to change the revenue source.','error');return;}
               setPlRevenueSource(sid,c.year,c.month,e.target.value);setRevSrcTick(t=>t+1);toast('Revenue now taken from '+(e.target.value==='dse'?'Daily Sales & Exp':'Collection Reco')+' for '+PL_MONTHS[mi]+' (and new months)','success');}},
-            h('option',{value:'collection'},'Collection Reco (CRADLE)'),
+            h('option',{value:'collection'},'Collection Reco (Cradlee)'),
             h('option',{value:'dse'},'Daily Sales & Exp')));})(),
       h('span',{style:{fontSize:11,color:'var(--text3)'}},'Compare with'),
       h('select',{className:'form-control',style:{width:'auto',fontSize:12,padding:'6px 10px'},value:cmp,onChange:e=>setCmp(e.target.value)},
@@ -1765,7 +1765,7 @@ function askContextFor(user,salonId,asOf){
   if(can('bank-statement'))parts.push('BANK STATEMENT, LAST 150 ROWS (date, narration, debit, credit, nature):\n'+loadBankStatementRows(salonId).slice(-150).map(r=>[r.transactionDate,String(r.description||'').slice(0,60),r.debit||'',r.credit||'',r.nature||''].join(', ')).join('\n'));
   return parts.join('\n\n').slice(0,110000);
 }
-// ── Collection Comparison — day by day, what Collection Reco's CRADLE import says was collected
+// ── Collection Comparison — day by day, what Collection Reco's Cradlee import says was collected
 // vs what the outlet entered in Daily Sales & Exp (Luzo Sale counted with UPI), with the
 // difference per mode, so a missed or mistyped day stands out. Gross amounts (incl. GST). ──
 function collectionComparisonRowsFor(sid,year,month){
@@ -1826,7 +1826,7 @@ function CollectionComparisonSheet({salon,period}={}){
   const withKeys=list=>list.map((x,i)=>React.cloneElement(x,{key:i}));
   const exportXlsx=async()=>{
     try{
-      const hdr=['Date','Cash – CRADLE','Cash – Daily Sales','Cash Diff','Card – CRADLE','Card – Daily Sales','Card Diff','UPI – CRADLE','UPI + Luzo – Daily Sales','UPI Diff','Total – CRADLE','Total – Daily Sales','Total Diff','Reason for difference'];
+      const hdr=['Date','Cash – Cradlee','Cash – Daily Sales','Cash Diff','Card – Cradlee','Card – Daily Sales','Card Diff','UPI – Cradlee','UPI + Luzo – Daily Sales','UPI Diff','Total – Cradlee','Total – Daily Sales','Total Diff','Reason for difference'];
       const body=rows.map(r=>[fmtD(r.iso),r.c.cash,r.e.cash,r.e.cash-r.c.cash,r.c.card,r.e.card,r.e.card-r.c.card,r.c.upi,r.e.upi,r.e.upi-r.c.upi,r.ct,r.et,r.et-r.ct,reasons[r.iso]||'']);
       const tot=['Total',T.cc,T.ec,T.ec-T.cc,T.cd,T.ed,T.ed-T.cd,T.cu,T.eu,T.eu-T.cu,T.ct,T.et,T.et-T.ct,''];
       const blob=await exportReportExcelBlob('Collection Comparison',[hdr,...body,tot]);
@@ -1840,7 +1840,7 @@ function CollectionComparisonSheet({salon,period}={}){
     h('div',{className:'section-header'},
       h('div',null,
         h('div',{className:'page-title'},'Collection Comparison'),
-        h('div',{className:'page-sub'},'Day-wise: Collection Reco (imported from CRADLE) vs Daily Sales & Exp · amounts incl. GST · Luzo Sale counted with UPI · Diff = Daily Sales − CRADLE · flagged when over ₹'+cds.limit.toLocaleString('en-IN')+(cds.block?' (reasons needed before Final)':'')+' — set per outlet in Master Sheet')),
+        h('div',{className:'page-sub'},'Day-wise: Collection Reco (imported from Cradlee) vs Daily Sales & Exp · amounts incl. GST · Luzo Sale counted with UPI · Diff = Daily Sales − Cradlee · flagged when over ₹'+cds.limit.toLocaleString('en-IN')+(cds.block?' (reasons needed before Final)':'')+' — set per outlet in Master Sheet')),
       h('div',{style:{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}},
         h('div',{className:'fd-date'},
           h('button',{onClick:()=>shift(-1)},'‹'),
@@ -1850,7 +1850,7 @@ function CollectionComparisonSheet({salon,period}={}){
           h('input',{type:'checkbox',checked:onlyDiff,onChange:e=>setOnlyDiff(e.target.checked)}),'Only flagged days'),
         h('button',{className:'btn btn-ghost btn-sm',onClick:exportXlsx},'⬇ Export Excel'))),
     h('div',{className:'grid4',style:{marginBottom:14}},
-      [['CRADLE (Collection Reco)',m(T.ct),'var(--blue)'],['Daily Sales & Exp',m(T.et),'var(--teal)'],['Difference',dm(T.et-T.ct),Math.abs(T.et-T.ct)<0.5?'var(--green)':'var(--red)'],['Days not matching',String(mismatchDays),mismatchDays?'var(--orange)':'var(--green)']].map(([l,v,c])=>
+      [['Cradlee (Collection Reco)',m(T.ct),'var(--blue)'],['Daily Sales & Exp',m(T.et),'var(--teal)'],['Difference',dm(T.et-T.ct),Math.abs(T.et-T.ct)<0.5?'var(--green)':'var(--red)'],['Days not matching',String(mismatchDays),mismatchDays?'var(--orange)':'var(--green)']].map(([l,v,c])=>
         h('div',{key:l,className:'metric-card'},h('div',{className:'metric-label'},l),h('div',{className:'metric-value',style:{color:c,fontSize:22}},v)))),
     h('div',{className:'card',style:{padding:0}},
       h('div',{className:'table-wrap'},
@@ -1859,12 +1859,12 @@ function CollectionComparisonSheet({salon,period}={}){
             h('tr',null,h('th',{rowSpan:2},'Date'),
               ...['Cash','Card','UPI (+ Luzo)','Total'].map(g=>h('th',{key:g,colSpan:3,style:{textAlign:'center'}},g)),
               h('th',{key:'reason',rowSpan:2,style:{minWidth:220}},'Reason for difference')),
-            h('tr',null,...withKeys([0,1,2,3].flatMap(()=>['CRADLE','Daily Sales','Diff'].map(t=>h('th',{style:{textAlign:'right',whiteSpace:'nowrap'}},t)))))),
+            h('tr',null,...withKeys([0,1,2,3].flatMap(()=>['Cradlee','Daily Sales','Diff'].map(t=>h('th',{style:{textAlign:'right',whiteSpace:'nowrap'}},t)))))),
           h('tbody',null,
             rows.length===0?h('tr',null,h('td',{colSpan:14,style:{textAlign:'center',padding:28,color:'var(--text3)'}},onlyDiff?'Every day matches.':'Nothing imported or entered for this month yet.')):
             rows.map(r=>h('tr',{key:r.iso},
               h('td',{style:{whiteSpace:'nowrap'}},fmtD(r.iso),
-                !r.hasC&&r.hasD&&h('div',{style:{fontSize:10,color:'var(--orange)'}},'not in CRADLE import'),
+                !r.hasC&&r.hasD&&h('div',{style:{fontSize:10,color:'var(--orange)'}},'not in Cradlee import'),
                 r.hasC&&!r.hasD&&h('div',{style:{fontSize:10,color:'var(--orange)'}},'not entered in Daily Sales')),
               ...withKeys([...group(r.c.cash,r.e.cash),...group(r.c.card,r.e.card,'rgba(47,95,224,0.04)'),...group(r.c.upi,r.e.upi),...group(r.ct,r.et,'rgba(47,95,224,0.07)')]),
               h('td',{style:{minWidth:220}},
