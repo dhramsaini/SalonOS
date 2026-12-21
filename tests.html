@@ -1073,6 +1073,20 @@
           ['Indirect Income',['IT Refund Receivable|Current Assets'],['IT Refund Receivable','Rent']]);
       }catch(err){results.push({name:'Tally own ledger link',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Tally ledger search box: lists all Tally ledgers, narrows by typed name or group, a click picks.
+        const L=[{name:'Rent',parent:'Indirect Expenses'},{name:'HDFC Bank',parent:'Bank Accounts'},{name:'Nisha Yadav',parent:'Unsecured Loans'}];
+        let got=null;const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);
+        ReactDOM.flushSync(()=>root.render(React.createElement(TallyLedgerCombo,{ledgers:L,onPick:l=>{got=l.name;}})));
+        const inp=host.querySelector('input');const ph=inp.placeholder;
+        ReactDOM.flushSync(()=>{inp.focus();inp.dispatchEvent(new FocusEvent('focusin',{bubbles:true}));});const allN=host.querySelectorAll('[role=option]').length;
+        const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+        ReactDOM.flushSync(()=>{set.call(inp,'loans');inp.dispatchEvent(new Event('input',{bubbles:true}));});
+        const opts=[...host.querySelectorAll('[role=option]')].map(o=>o.firstChild.textContent);
+        ReactDOM.flushSync(()=>host.querySelector('[role=option]').dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true})));
+        root.unmount();host.remove();
+        eq('Tally ledger search box: all ledgers listed, search by name or group, click picks',[ph,allN,opts,got],['🔍 Search 3 Tally ledgers',3,['Nisha Yadav'],'Nisha Yadav']);
+      }catch(err){results.push({name:'Tally ledger search box',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Recording an advance needs a generated month-wise Deduction Plan that adds up to the Amount.
         const p=(a,m,s)=>advancePlanProblem(a,m,s)===''?'ok':'blocked';
         eq('Advance: Deduction Plan must be generated (no monthly deduction / no plan / plan ≠ amount are blocked)',

@@ -75,13 +75,43 @@ function blLinkToTally(sid,oldName,tl){
   if(lo!==ln){const rows=loadBankStatementRows(sid)||[];let n=0;const next=rows.map(r=>r&&String(r.tallyLedger||'').trim().toLowerCase()===lo?(n++,{...r,tallyLedger:tl.name}):r);if(n)saveBankStatementRows(next,sid);}
   return true;
 }
-function BlTallyPick({sid,value,onPick,width,label}){
-  const h=React.createElement;const tl=blTallyLedgers(sid);
-  return h('select',{className:'form-control',style:{width:width||'auto',maxWidth:260,fontSize:11.5,padding:'2px 6px'},'aria-label':label||'Tally ledger',value:'',
-      title:tl.length?'Pick the existing ledger in Tally':'Read ledgers from Tally first (Tally Integration → Ledgers → ⟳ Read ledgers from Tally)',
-      onChange:e=>{const l=tl.find(x=>x.name===e.target.value);if(l)onPick(l);}},
-    h('option',{value:''},tl.length?(value?'Tally ledger: link to existing…':'— Pick from Tally ledgers —'):'— Read ledgers from Tally first —'),
-    tl.map(l=>h('option',{key:l.name,value:l.name},l.name+(l.parent?' · '+l.parent:''))));
+// A search box over all of Tally's ledgers: type part of a name or group, pick with the mouse or
+// ↑ ↓ Enter. Only ledgers from Tally's list can be picked.
+function TallyLedgerCombo({ledgers,onPick,placeholder,width,label}){
+  const h=React.createElement;const [q,setQ]=useState('');const [open,setOpen]=useState(false);const [hi,setHi]=useState(0);
+  const all=Array.isArray(ledgers)?ledgers:[];const t=q.trim().toLowerCase();
+  const list=t?all.filter(l=>String(l.name).toLowerCase().includes(t)||String(l.parent||'').toLowerCase().includes(t)):all;
+  const shown=list.slice(0,300);
+  const pick=l=>{setOpen(false);setQ('');setHi(0);onPick&&onPick(l);};
+  return h('div',{style:{position:'relative',width:width||250}},
+    h('input',{className:'form-control',style:{fontSize:11.5,padding:'4px 8px'},'aria-label':label||'Tally ledger',value:q,disabled:!all.length,
+      placeholder:all.length?(placeholder||'🔍 Search '+all.length+' Tally ledgers'):'— Read ledgers from Tally first —',
+      onFocus:()=>setOpen(true),onBlur:()=>setTimeout(()=>setOpen(false),150),onChange:e=>{setQ(e.target.value);setOpen(true);setHi(0);},
+      onKeyDown:e=>{if(e.key==='ArrowDown'){e.preventDefault();setOpen(true);setHi(i=>Math.min(i+1,shown.length-1));}
+        else if(e.key==='ArrowUp'){e.preventDefault();setHi(i=>Math.max(i-1,0));}
+        else if(e.key==='Enter'){e.preventDefault();const l=shown[hi]||shown[0];if(l&&(open||t))pick(l);}
+        else if(e.key==='Escape'&&open){e.preventDefault();e.stopPropagation();setOpen(false);}}}),
+    open&&all.length>0&&h('div',{role:'listbox',style:{position:'absolute',top:'100%',left:0,minWidth:'100%',width:340,maxWidth:'80vw',zIndex:5000,marginTop:2,background:'var(--bg2)',border:'1px solid var(--border)',borderRadius:8,boxShadow:'0 8px 24px rgba(0,0,0,.18)',maxHeight:280,overflowY:'auto'}},
+      shown.length?shown.map((l,i)=>h('div',{key:l.name,role:'option','aria-selected':i===hi,onMouseDown:e=>{e.preventDefault();pick(l);},onMouseEnter:()=>setHi(i),
+          style:{padding:'5px 10px',fontSize:12,cursor:'pointer',display:'flex',justifyContent:'space-between',gap:10,background:i===hi?'var(--bg3)':'transparent'}},
+          h('span',null,l.name),h('span',{style:{fontSize:11,color:'var(--text3)',whiteSpace:'nowrap'}},l.parent||''))):
+        h('div',{style:{padding:'8px 10px',fontSize:12,color:'var(--text3)'}},'No Tally ledger matches “'+q+'”'),
+      list.length>shown.length&&h('div',{style:{padding:'6px 10px',fontSize:11,color:'var(--text3)'}},'Showing 300 of '+list.length+' — type more to narrow')));
+}
+function BlTallyPick({sid,onPick,width,label}){
+  return React.createElement(TallyLedgerCombo,{ledgers:blTallyLedgers(sid),onPick,width,label});
+}
+// Reads Tally's ledger list for the outlet through the SalonOS Tally Connector → {ok, msg}.
+async function blReadTallyLedgers(sid){
+  let c=loadTallyConnectorCfg();
+  if(c.disconnected)return{ok:false,msg:'Tally is disconnected on this computer — Tally Export → Settings → Connect.'};
+  try{const f=await tallyFindConnector(c);if(f.url!==String(c.url||'').replace(/\/+$/,'')){c={...c,url:f.url};saveTallyConnectorCfg(c);}
+    if(!f.status.tallyReachable)return{ok:false,msg:'The connector is running, but Tally is not answering — open Tally and your company, then try again.'};
+    const L=parseTallyLedgersDetailed(await tallySend(c,buildTallyLedgerListRequestXml(c.company)));
+    if(!L.length)return{ok:false,msg:c.company?'Tally answered, but the company “'+c.company+'” is not open.':'Tally answered, but no company is open — open your company in Tally.'};
+    saveTallyLedgerCache(sid,{ledgers:L,company:c.company||'',fetchedAt:new Date().toISOString()});
+    return{ok:true,msg:'Read '+L.length+' ledgers from Tally'+(c.company?' ('+c.company+')':'')+'.'};
+  }catch(e){return{ok:false,msg:e&&e.notRunning?'The SalonOS Tally Connector is not running on this computer — set it up in Tally Export → Settings, open Tally, then try again.':((e&&e.message)||String(e))};}
 }
 // "+ New ledger": name and group; returns the name through onDone.
 function BlNewLedger({sid,nature,defName,onDone,onClose}){
@@ -107,12 +137,15 @@ function BlLedgersButton({sid}){
 }
 // Tally Export → Ledgers: the list, with add / change group / remove.
 function BlLedgerManager({sid,inTally,onChanged}){
-  const h=React.createElement;const [,t]=useState(0);const [adding,setAdding]=useState(false);if(sid==null||!blOn(sid))return null;
+  const h=React.createElement;const [,t]=useState(0);const [adding,setAdding]=useState(false);const [rd,setRd]=useState(null);if(sid==null||!blOn(sid))return null;
   const list=blOwn(sid);const by={};list.forEach(l=>{(by[l.group]=by[l.group]||[]).push(l);});
   const ch=()=>{t(x=>x+1);onChanged&&onChanged();};
   return h('div',{className:'card',style:{marginBottom:14}},
     h('div',{style:{display:'flex',alignItems:'center',gap:8,marginBottom:8}},h('b',{style:{fontSize:13}},'📒 Your ledgers for Tally'),
-      h('button',{className:'btn btn-primary btn-sm',style:{marginLeft:'auto'},onClick:()=>setAdding(true)},'+ New ledger')),
+      h('button',{className:'btn btn-ghost btn-sm',style:{marginLeft:'auto'},disabled:rd==='busy',title:'Fill the Tally ledger lists below from Tally',onClick:async()=>{setRd('busy');const r=await blReadTallyLedgers(sid);setRd(r);ch();}},rd==='busy'?'Reading…':'⟳ Read ledgers from Tally'),
+      h('button',{className:'btn btn-primary btn-sm',onClick:()=>setAdding(true)},'+ New ledger')),
+    rd&&rd!=='busy'&&h('div',{style:{fontSize:12,marginBottom:6,color:rd.ok?'var(--green)':'var(--orange)'}},rd.msg),
+    (()=>{const c=typeof loadTallyLedgerCache==='function'?loadTallyLedgerCache(sid):null;return c&&c.ledgers&&c.ledgers.length?h('div',{style:{fontSize:11,color:'var(--text3)',marginBottom:6}},c.ledgers.length+' Tally ledgers'+(c.company?' ('+c.company+')':'')+' · read '+new Date(c.fetchedAt).toLocaleString('en-IN')):null;})(),
     h('div',{style:{fontSize:11.5,color:'var(--text3)',marginBottom:8}},'Lenders, partners, owners, assets — or any ledger under any group. Choose them on bank lines mapped as a loan, capital, drawings, fixed asset or Other. Pick a ledger from Tally’s list to use the one already there; missing ones are created in Tally with the other ledgers.'),
     !list.length&&h('div',{style:{fontSize:12,color:'var(--text3)'}},'None yet.'),
     Object.keys(by).sort().map(g=>h('div',{key:g,style:{marginBottom:8}},h('div',{style:{fontSize:11,fontWeight:700,color:'var(--text2)',textTransform:'uppercase',letterSpacing:'0.05em',marginBottom:4}},g),
@@ -121,7 +154,7 @@ function BlLedgerManager({sid,inTally,onChanged}){
         it!==null&&h('span',{style:{fontSize:11,color:it?'var(--green)':'var(--orange)'}},it?'✓ in Tally':'will be created'),
         h('span',{style:{fontSize:11,color:'var(--text3)'}},used?used+' bank line(s)':''),
         h('select',{className:'form-control',style:{width:'auto',fontSize:11.5,padding:'2px 6px',marginLeft:'auto'},'aria-label':'Group of '+l.name,value:l.group,onChange:e=>{blOwnAdd(sid,l.name,e.target.value);ch();}},blGroupOptions(l.group).map(x=>h('option',{key:x,value:x},x))),
-        h(BlTallyPick,{sid,value:it?l.name:'',label:'Tally ledger for '+l.name,onPick:tl=>{if(String(tl.name).toLowerCase()===String(l.name).toLowerCase()&&tl.parent===l.group)return;if(!window.confirm('Use Tally’s ledger “'+tl.name+'”'+(tl.parent?' ('+tl.parent+')':'')+' in place of “'+l.name+'”?'+(used?'\n'+used+' bank line(s) move to it.':'')+'\nNo new ledger is created in Tally for it.'))return;blLinkToTally(sid,l.name,tl);ch();}}),
+        h(BlTallyPick,{sid,label:'Tally ledger for '+l.name,onPick:tl=>{if(String(tl.name).toLowerCase()===String(l.name).toLowerCase()&&tl.parent===l.group)return;if(!window.confirm('Use Tally’s ledger “'+tl.name+'”'+(tl.parent?' ('+tl.parent+')':'')+' in place of “'+l.name+'”?'+(used?'\n'+used+' bank line(s) move to it.':'')+'\nNo new ledger is created in Tally for it.'))return;blLinkToTally(sid,l.name,tl);ch();}}),
         h('button',{className:'btn btn-ghost btn-sm',style:{color:'var(--red)'},onClick:()=>{if(used){window.alert(l.name+' is used on '+used+' bank line(s) — change those lines first.');return;}if(window.confirm('Remove '+l.name+' from this list?')){blOwnRemove(sid,l.name);ch();}}},'Remove'));}))),
     adding&&h(BlNewLedger,{sid,nature:'Unsecured Loan',onDone:ch,onClose:()=>setAdding(false)}));
 }
