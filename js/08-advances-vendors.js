@@ -2333,36 +2333,45 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     tab==='dashboard'&&(()=>{
       const activeVendors=vendors.filter(v=>v.status==='Active').length;
       const payableInv=invoices.filter(inv=>!isPI(inv));
-      const totalOut=payableInv.reduce((s,inv)=>s+getBalance(inv),0);
-      const totalOver=payableInv.filter(isOverdue).reduce((s,inv)=>s+getBalance(inv),0);
-      const totalPaidAll=payableInv.reduce((s,inv)=>s+getPaid(inv),0);
+      /* Same basis as Outstanding & Ageing: bills with a balance (paise left by rounding are not one), less Credit / Debit Notes not yet set off. Overpaid bills don't lower it. */
+      const dBills=payableInv.filter(inv=>!isReducingNote(inv));
+      const dDue=dBills.filter(inv=>getBalance(inv)>0.5);
+      const dNotesAmt=-outNotes.reduce((s,inv)=>s+getBalance(inv),0);
+      const totalOut=Math.round(dDue.reduce((s,inv)=>s+getBalance(inv),0)-dNotesAmt);
+      const totalOver=Math.round(dDue.filter(isOverdue).reduce((s,inv)=>s+getBalance(inv),0));
+      const dAdv=Math.round(vendors.reduce((t,v)=>t+vendorAdvOf(v.id),0));
+      /* Money actually paid to vendors: TDS is deducted, not paid (as in Invoices & Payments). */
+      const dPaid=p=>p&&p.mode!=='TDS'?(Number(p.paidAmount)||0):0;
+      const totalPaidAll=Math.round(invoices.reduce((s,inv)=>s+(inv.payments||[]).reduce((a,p)=>a+dPaid(p),0),0));
       const pendingPICount=invoices.filter(isPIOpen).length;
       const byVendor={};
-      payableInv.forEach(inv=>{const b=getBalance(inv);if(b>0){byVendor[inv.vendorId]=(byVendor[inv.vendorId]||0)+b;}});
-      const topVendors=Object.entries(byVendor).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([vid,amt])=>({name:getVendorName(vid),amt}));
+      [...dDue,...outNotes].forEach(inv=>{byVendor[inv.vendorId]=(byVendor[inv.vendorId]||0)+getBalance(inv);});
+      const topVendors=Object.entries(byVendor).filter(([,a])=>a>0.5).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([vid,amt])=>({vid,name:getVendorName(vid),amt:Math.round(amt)}));
       const maxTopVendor=Math.max(1,...topVendors.map(v=>v.amt));
       const monthLabels=[];
       const now=new Date();
-      for(let i=5;i>=0;i--){const d=new Date(now.getFullYear(),now.getMonth()-i,1);monthLabels.push({key:d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'),label:d.toLocaleString('en-IN',{month:'short'})});}
+      for(let i=5;i>=0;i--){const d=new Date(now.getFullYear(),now.getMonth()-i,1);monthLabels.push({key:d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'),label:d.toLocaleString('en-IN',{month:'short'})+' '+String(d.getFullYear()).slice(2)});}
       const paidByMonth=monthLabels.map(m=>{
-        const total=payableInv.reduce((s,inv)=>s+inv.payments.filter(p=>p.paidDate&&p.paidDate.slice(0,7)===m.key).reduce((a,p)=>a+Number(p.paidAmount),0),0);
-        return{...m,total};
+        const total=invoices.reduce((s,inv)=>s+(inv.payments||[]).filter(p=>String(toISO(p.paidDate)||'').slice(0,7)===m.key).reduce((a,p)=>a+dPaid(p),0),0);
+        return{...m,total:Math.round(total)};
       });
       const maxPaidMonth=Math.max(1,...paidByMonth.map(m=>m.total));
       const catCounts={};
-      vendors.forEach(v=>{catCounts[v.cat]=(catCounts[v.cat]||0)+1;});
+      vendors.forEach(v=>{const c=v.cat||'No ledger';catCounts[c]=(catCounts[c]||0)+1;});
       const catList=Object.entries(catCounts).sort((a,b)=>b[1]-a[1]);
       const maxCat=Math.max(1,...catList.map(c=>c[1]));
       const statusCounts={Cleared:0,Pending:0,Overdue:0};
-      payableInv.forEach(inv=>{const b=getBalance(inv);if(b<=0)statusCounts.Cleared++;else if(isOverdue(inv))statusCounts.Overdue++;else statusCounts.Pending++;});
+      dBills.forEach(inv=>{const b=getBalance(inv);if(b<=0.5)statusCounts.Cleared++;else if(isOverdue(inv))statusCounts.Overdue++;else statusCounts.Pending++;});
+      const statusTotal=Math.max(1,dBills.length);
       const statusColors={Cleared:'var(--green)',Pending:'var(--accent2)',Overdue:'var(--red)'};
 
       return React.createElement('div',null,
         React.createElement('div',{className:'grid4',style:{marginBottom:16}},
           React.createElement('div',{className:'metric-card blue'},React.createElement('div',{className:'metric-label'},'Active Vendors'),React.createElement('div',{className:'metric-value'},activeVendors+' / '+vendors.length)),
-          React.createElement('div',{className:'metric-card amber'},React.createElement('div',{className:'metric-label'},'Total Outstanding'),React.createElement('div',{className:'metric-value'},rupee(totalOut))),
+          React.createElement('div',{className:'metric-card amber'},React.createElement('div',{className:'metric-label','data-dash-out':totalOut},'Total Outstanding',dNotesAmt>0.5?React.createElement('span',{style:{display:'block',fontSize:10.5,fontWeight:400},title:'Credit / Debit Notes not yet set off against a bill'},'after notes of '+rupee(Math.round(dNotesAmt))):null),React.createElement('div',{className:'metric-value'},rupee(totalOut)),
+            dAdv>0.5?React.createElement('div',{style:{fontSize:11,color:'var(--text3)',marginTop:2},title:'Paid in advance (Bank → Mapping), not yet adjusted against a bill'},'Less advances '+rupee(dAdv)+' → net '+rupee(totalOut-dAdv)):null),
           React.createElement('div',{className:'metric-card red'},React.createElement('div',{className:'metric-label'},'Overdue Amount'),React.createElement('div',{className:'metric-value'},rupee(totalOver))),
-          React.createElement('div',{className:'metric-card green'},React.createElement('div',{className:'metric-label'},'Total Paid (all time)'),React.createElement('div',{className:'metric-value'},rupee(totalPaidAll)))
+          React.createElement('div',{className:'metric-card green'},React.createElement('div',{className:'metric-label','data-dash-paid':totalPaidAll,title:'TDS deducted is not counted as paid'},'Total Paid (all time)'),React.createElement('div',{className:'metric-value'},rupee(totalPaidAll)))
         ),
         pendingPICount>0&&React.createElement('div',{style:{background:'rgba(255,107,107,0.08)',border:'1px solid rgba(255,107,107,0.3)',borderRadius:'var(--r)',padding:'10px 14px',marginBottom:16,fontSize:12.5,color:'var(--text)'}},
           '⚠ '+pendingPICount+' Performa Invoice'+(pendingPICount===1?'':'s')+' still awaiting a Tax Invoice — see the Performa Invoice tab.'
@@ -2374,7 +2383,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
             React.createElement('div',{className:'card-title'},'Top Vendors by Outstanding Balance'),
             topVendors.length===0
               ?React.createElement('div',{style:{textAlign:'center',padding:24,color:'var(--text3)',fontSize:12}},'Nothing outstanding — every invoice is fully paid.')
-              :topVendors.map(v=>React.createElement('div',{key:v.name,style:{marginBottom:10}},
+              :topVendors.map(v=>React.createElement('div',{key:v.vid,'data-dash-top':v.vid+'|'+v.amt,style:{marginBottom:10}},
                   React.createElement('div',{style:{display:'flex',justifyContent:'space-between',fontSize:12,marginBottom:3}},
                     React.createElement('span',{style:{color:'var(--text2)'}},v.name),
                     React.createElement('span',{style:{color:'var(--text)',fontWeight:600}},rupee(v.amt))
@@ -2385,11 +2394,11 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                 ))
           ),
           React.createElement('div',{className:'card'},
-            React.createElement('div',{className:'card-title'},'Payments Received — Last 6 Months'),
+            React.createElement('div',{className:'card-title'},'Payments Made to Vendors — Last 6 Months'),
             React.createElement('div',{style:{display:'flex',alignItems:'flex-end',gap:8,height:140,paddingTop:10}},
               paidByMonth.map(m=>React.createElement('div',{key:m.key,style:{flex:1,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'flex-end',height:'100%'}},
                 React.createElement('div',{style:{fontSize:9.5,color:'var(--text3)',marginBottom:4}},m.total>0?'₹'+(m.total>=1000?Math.round(m.total/1000)+'k':m.total):''),
-                React.createElement('div',{title:m.label+': ₹'+m.total.toLocaleString('en-IN'),style:{width:'100%',height:Math.max(3,Math.round(m.total/maxPaidMonth*100))+'px',background:'linear-gradient(180deg,var(--green),rgba(76,175,125,0.4))',borderRadius:'3px 3px 0 0'}}),
+                React.createElement('div',{'data-dash-month':m.key+'|'+m.total,title:m.label+': '+rupee(m.total)+(m.total?'':' (no payments)'),style:{width:'100%',height:Math.max(3,Math.round(m.total/maxPaidMonth*100))+'px',background:'linear-gradient(180deg,var(--green),rgba(76,175,125,0.4))',borderRadius:'3px 3px 0 0'}}),
                 React.createElement('div',{style:{fontSize:10,color:'var(--text3)',marginTop:6}},m.label)
               ))
             )
@@ -2419,7 +2428,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
               ))
             ),
             React.createElement('div',{style:{display:'flex',height:14,borderRadius:7,overflow:'hidden'}},
-              Object.entries(statusCounts).filter(([,c])=>c>0).map(([label,count])=>React.createElement('div',{key:label,title:label+': '+count,style:{width:(count/Math.max(1,invoices.length)*100)+'%',background:statusColors[label]}}))
+              Object.entries(statusCounts).filter(([,c])=>c>0).map(([label,count])=>React.createElement('div',{key:label,'data-dash-status':label+'|'+count,title:label+': '+count,style:{width:(count/statusTotal*100)+'%',background:statusColors[label]}}))
             )
           )
         )

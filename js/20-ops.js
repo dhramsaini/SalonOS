@@ -84,26 +84,32 @@ function VendorMessagesPanel({salonId,salon}){
   const sent=loadSentMarks(salonId,'vendor');const short=opsShort(salon||outletSettings(salonId));
   const due=[],paid=[];
   (loadVendorInvoices(salonId)||[]).forEach(inv=>{
-    if(!inv||inv.docNature==='Performa Invoice')return;
+    if(!inv||inv.docNature==='Performa Invoice'||(typeof isReducingNote==='function'&&isReducingNote(inv)))return;
     const pays=inv.payments||[];const bal=(Number(inv.amount)||0)-pays.reduce((t,p)=>t+(Number(p.paidAmount)||0),0);
-    const dIso=toISO(inv.dueDate);
-    if(bal>0.5&&dIso&&dIso<=in7)due.push({inv,bal,dIso});
-    pays.forEach(p=>{const pIso=toISO(p.paidDate);if(pIso&&pIso>=ago7&&pIso<=t0)paid.push({inv,p,pIso});});
+    /* Due = the due date, else invoice date + the vendor's payment terms (as Overdue is worked out on the Dashboard). */
+    const dIso=toISO(inv.dueDate)||(typeof vendorDueFromTerms==='function'?vendorDueFromTerms(inv.invoiceDate,vOf(inv.vendorId)):'');
+    const needsAppr=typeof invoiceNeedsApproval==='function'&&invoiceNeedsApproval(inv,salonId);
+    if(bal>0.5&&dIso&&dIso<=in7)due.push({inv,bal,dIso,needsAppr});
+    /* Only money actually paid: TDS is deducted, and an advance adjusted against the bill was paid (and acknowledged) earlier. */
+    pays.forEach(p=>{if(!p||p.mode==='TDS'||p.advanceAdjusted||!(Number(p.paidAmount)>0))return;const pIso=toISO(p.paidDate);if(pIso&&pIso>=ago7&&pIso<=t0)paid.push({inv,p,pIso});});
   });
-  const row=(key,v,text,title,sub)=>h('div',{key,style:{display:'flex',gap:10,alignItems:'center',padding:'8px 0',borderBottom:'1px solid var(--border)'}},
+  paid.sort((a,b)=>b.pIso.localeCompare(a.pIso));
+  const invDate=inv=>{const i=toISO(inv.invoiceDate);return i?opsDMY(i):String(inv.invoiceDate||'');};
+  const row=(key,v,text,title,sub,block)=>h('div',{key,'data-vmsg':key,style:{display:'flex',gap:10,alignItems:'center',padding:'8px 0',borderBottom:'1px solid var(--border)'}},
     h('div',{style:{flex:1,minWidth:0}},h('div',{style:{fontWeight:600,fontSize:13}},title),h('div',{style:{fontSize:11.5,color:'var(--text3)'}},sub)),
     sent[key]&&h('span',{style:{fontSize:11,color:'var(--green)'}},'✓ sent'),
-    h('button',{className:'btn btn-ghost btn-sm',disabled:!waPhoneOk(v.phone),title:waPhoneOk(v.phone)?'':'No mobile on the vendor',onClick:()=>{window.open(waLink(v.phone,text),'_blank');markSent(salonId,'vendor',key);setTick(x=>x+1);}},sent[key]?'Again':'📤 Send'));
+    h('button',{className:'btn btn-ghost btn-sm',disabled:!!block||!waPhoneOk(v.phone),title:block||(waPhoneOk(v.phone)?'':'No mobile on the vendor'),onClick:()=>{window.open(waLink(v.phone,text),'_blank');markSent(salonId,'vendor',key);setTick(x=>x+1);}},sent[key]?'Again':'📤 Send'));
   return h('div',null,
     h('div',{className:'help-note',style:{marginBottom:12}},'Each Send opens WhatsApp with the message ready for the vendor’s mobile (from Vendor Master) — you press send there.'),
     h('div',{className:'card',style:{marginBottom:14}},h('div',{className:'card-title'},'Invoices due in the next 7 days or overdue ('+due.length+')'),
-      due.length?due.sort((a,b)=>a.dIso.localeCompare(b.dIso)).map(({inv,bal,dIso})=>{const v=vOf(inv.vendorId);
-        return row('due|'+inv.id+'|'+dIso,v,'Dear '+(v.contact||v.name||'Sir/Madam')+', your invoice no. '+(inv.invoiceNo||'')+' dated '+String(inv.invoiceDate||'')+' for '+opsMoney(bal)+' is scheduled for payment on '+opsDMY(dIso<t0?t0:dIso)+'. — '+short,
-          (v.name||'Vendor')+' — '+(inv.invoiceNo||''),'Balance '+opsMoney(bal)+' · due '+opsDMY(dIso)+(dIso<t0?' (overdue)':''));})
+      due.length?due.sort((a,b)=>a.dIso.localeCompare(b.dIso)).map(({inv,bal,dIso,needsAppr})=>{const v=vOf(inv.vendorId);const od=dIso<t0;
+        /* The key carries the balance: after a part payment the new balance shows as not sent. */
+        return row('due|'+inv.id+'|'+dIso+'|'+Math.round(bal),v,'Dear '+(v.contact||v.name||'Sir/Madam')+', your invoice no. '+(inv.invoiceNo||'')+' dated '+invDate(inv)+' for a balance of '+opsMoney(bal)+(od?' was due on '+opsDMY(dIso)+'. We will process the payment shortly.':' is due for payment on '+opsDMY(dIso)+'.')+' — '+short,
+          (v.name||'Vendor')+' — '+(inv.invoiceNo||''),'Balance '+opsMoney(bal)+' · due '+opsDMY(dIso)+(od?' (overdue)':'')+(needsAppr?' · ⚠ needs approval':''),needsAppr?'Approve the bill (Invoices & Payments) before telling the vendor about payment':'');})
         :h('div',{style:{fontSize:12,color:'var(--text3)'}},'Nothing due this week.')),
     h('div',{className:'card'},h('div',{className:'card-title'},'Payments made in the last 7 days ('+paid.length+')'),
       paid.length?paid.map(({inv,p,pIso})=>{const v=vOf(inv.vendorId);
-        return row('paid|'+inv.id+'|'+(p.id||pIso)+'|'+p.paidAmount,v,'Dear '+(v.contact||v.name||'Sir/Madam')+', we have paid '+opsMoney(p.paidAmount)+' on '+opsDMY(pIso)+' by '+(p.mode||'')+(p.ref?' (ref '+p.ref+')':'')+' against invoice no. '+(inv.invoiceNo||'')+'. Please acknowledge. — '+short,
+        return row('paid|'+inv.id+'|'+(p.id||pIso)+'|'+p.paidAmount,v,'Dear '+(v.contact||v.name||'Sir/Madam')+', we have paid '+opsMoney(p.paidAmount)+' on '+opsDMY(pIso)+' by '+(p.mode||'')+(p.ref?' (ref '+p.ref+')':'')+' against invoice no. '+(inv.invoiceNo||'')+' dated '+invDate(inv)+'. Please acknowledge. — '+short,
           (v.name||'Vendor')+' — '+opsMoney(p.paidAmount),opsDMY(pIso)+' · '+(p.mode||'')+(p.ref?' · '+p.ref:''));})
         :h('div',{style:{fontSize:12,color:'var(--text3)'}},'No payments in the last 7 days.')));
 }

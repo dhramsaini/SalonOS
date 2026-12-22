@@ -146,13 +146,16 @@ function InventoryTools({sid,items}){
         :h('div',{style:{fontSize:12.5,color:'var(--text3)'}},'Set standard usage and issue stock to the back bar to see this.')));
 }
 // 7 · vendor bill price watch: same vendor and category, bill amount more than 5% above the previous one
+/* An old bill with no ledger of its own goes under the vendor's ledger (as elsewhere in Vendors). */
+function vpwCat(i,vendors){return i.category||((vendors.find(v=>v.id===i.vendorId)||{}).cat)||'';}
+function vpwDate(d){const i=toISO(d);return i?i.split('-').reverse().join('/'):String(d||'');}
 function vendorPriceWatch(sid){
   const vendors=loadVendors(sid)||[];const by={};
-  (loadVendorInvoices(sid)||[]).filter(i=>i&&i.docNature!=='Performa Invoice'&&Number(i.amount)>0).forEach(i=>{const k=i.vendorId+'|'+(i.category||'');(by[k]=by[k]||[]).push(i);});
+  (loadVendorInvoices(sid)||[]).filter(i=>i&&i.docNature!=='Performa Invoice'&&Number(i.amount)>0).forEach(i=>{const k=i.vendorId+'|'+vpwCat(i,vendors);(by[k]=by[k]||[]).push(i);});
   const out=[];
   Object.values(by).forEach(list=>{list.sort((a,b)=>String(toISO(a.invoiceDate)).localeCompare(String(toISO(b.invoiceDate))));
     if(list.length<2)return;const last=list[list.length-1],prev=list[list.length-2];const ch=(Number(last.amount)/Number(prev.amount)-1)*100;
-    if(ch>5&&localIsoOf(new Date(Date.now()-60*864e5))<=String(toISO(last.invoiceDate)))out.push({vendor:(vendors.find(v=>v.id===last.vendorId)||{}).name||last.vendorId,category:last.category||'',prev,last,ch});});
+    if(ch>5&&localIsoOf(new Date(Date.now()-60*864e5))<=String(toISO(last.invoiceDate)))out.push({vendor:(vendors.find(v=>v.id===last.vendorId)||{}).name||last.vendorId,category:vpwCat(last,vendors),prev,last,ch});});
   return out.sort((a,b)=>b.ch-a.ch);
 }
 function VendorPriceWatchCard({salonId}){
@@ -161,5 +164,5 @@ function VendorPriceWatchCard({salonId}){
   return h('div',{className:'card',style:{marginBottom:14}},h('div',{className:'card-title'},'📈 Bills up more than 5% on the last one (last 60 days)'),
     h('div',{style:{fontSize:12,color:'var(--text3)',marginBottom:6}},'Same vendor and ledger. Check whether the rate or the quantity went up.'),
     h('div',{className:'table-wrap'},h('table',null,h('thead',null,h('tr',null,['Vendor','Category','Previous bill','Latest bill','Change'].map((t,i)=>h('th',{key:i},t)))),
-      h('tbody',null,list.map((x,i)=>h('tr',{key:i},h('td',null,x.vendor),h('td',null,x.category),h('td',null,S5M(x.prev.amount)+' · '+(x.prev.invoiceDate||'')),h('td',null,S5M(x.last.amount)+' · '+(x.last.invoiceDate||'')),h('td',{style:{fontWeight:600,color:'var(--red)'}},'+'+Math.round(x.ch)+'%')))))));
+      h('tbody',null,list.map((x,i)=>h('tr',{key:i},h('td',null,x.vendor),h('td',null,x.category),h('td',null,S5M(x.prev.amount)+' · '+vpwDate(x.prev.invoiceDate)),h('td',null,S5M(x.last.amount)+' · '+vpwDate(x.last.invoiceDate)),h('td',{style:{fontWeight:600,color:'var(--red)'}},'+'+Math.round(x.ch)+'%')))))));
 }

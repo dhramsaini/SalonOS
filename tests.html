@@ -1002,6 +1002,22 @@
           [[500,1000,0,0],1500,300,1200,1500,['1:2026-09-16*','2:2026-09-25*'],[200,1100,0,0],1000]);
       }catch(err){results.push({name:'Outstanding & Ageing review',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Dashboard & Messages review: no TDS / advance-adjusted "we have paid" messages, due from terms when blank, price watch uses the vendor's ledger for bills without one.
+        const D=n=>localIsoOf(new Date(Date.now()+n*864e5));const dmy=iso=>iso.split('-').reverse().join('/');
+        safeLocalSet(outletKey('salonos_vendors',907),JSON.stringify([{id:'V1',name:'Msg Co',phone:'9876543210',terms:'15 days',cat:'Housekeeping',status:'Active'}]));
+        safeLocalSet(outletKey('salonos_vendor_invoices',907),JSON.stringify([
+          {id:'B1',vendorId:'V1',invoiceNo:'M1',invoiceDate:D(-20),dueDate:'',amount:1000,category:'Housekeeping',payments:[{id:'P1',paidAmount:100,paidDate:D(-1),mode:'TDS'},{id:'P2',paidAmount:200,paidDate:D(-2),mode:'Bank Transfer',advanceAdjusted:true},{id:'P3',paidAmount:300,paidDate:D(-1),mode:'NEFT',ref:'R1'}]},
+          {id:'B2',vendorId:'V1',invoiceNo:'M2',invoiceDate:D(-40),dueDate:'',amount:1000,payments:[{id:'P4',paidAmount:1000,paidDate:D(-30),mode:'NEFT'}]},
+          {id:'B3',vendorId:'V1',invoiceNo:'M3',invoiceDate:D(-3),dueDate:'',amount:1100,payments:[]}]));
+        const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);
+        ReactDOM.flushSync(()=>root.render(React.createElement(VendorMessagesPanel,{salonId:907,salon:{id:907,name:'Msg Outlet'}})));
+        const txt=host.textContent;const keys=[...host.querySelectorAll('[data-vmsg]')].map(x=>x.getAttribute('data-vmsg'));root.unmount();host.remove();
+        const pw=vendorPriceWatch(907);
+        eq('Dashboard & Messages review: only real payments messaged, due from terms, price watch by vendor ledger',
+          [txt.includes('Payments made in the last 7 days (1)'),txt.includes('TDS'),txt.includes('due '+dmy(D(-5))+' (overdue)'),keys.filter(k=>k.startsWith('due|')),pw.map(x=>x.category+':'+Math.round(x.ch))],
+          [true,false,true,['due|B1|'+D(-5)+'|400'],['Housekeeping:10']]);
+      }catch(err){results.push({name:'Dashboard & Messages review',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         const e={id:'PL1',name:'Leave Test',doj:'01/07/2026',weeklyOff:'None',gross:30000};
         const days=Array(30).fill('present');days[2]='absent';days[3]='absent';days[4]='absent';
         const base=attSummaryFor(e,2026,8,{days:days.concat([null]),adjustment:0}),pl=attSummaryFor(e,2026,8,{days:days.concat([null]),adjustment:0,paidLeave:9});
