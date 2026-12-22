@@ -266,3 +266,56 @@ function bankMappingSla(sid,year,month,rows){
     if(!bankLineProblem(r,vendors)){const at=first[r.id];if(!at||at<=due)on++;else late++;}else if(now>due)late++;else pending++;});
   return{days,on,late,pending,pct:on+late?Math.round(on/(on+late)*100):100};
 }
+
+// ════════════════════════════════════════════════════════════════════════════════════════════════
+// Bank Statement review fixes (2026.12.22.371)
+// ════════════════════════════════════════════════════════════════════════════════════════════════
+// Line ids are never used twice in an outlet: a new line never takes the id of a deleted one (its links
+// to bills, salary and advances, and its "already in Tally" record, would otherwise pass to the new line).
+function bankIdKey(sid){return outletKey('salonos_bank_id_hw',sid);}
+function bankAllocIds(sid,rows,n){
+  let hw=Number(cachedLocalGet(bankIdKey(sid)))||0;const big=x=>{const v=Number(x);if(isFinite(v)&&v>hw&&v<9e15)hw=v;};
+  (rows||[]).forEach(r=>big(r&&r.id));try{(typeof bdLoad==='function'?bdLoad(sid):[]).forEach(b=>b.rows.forEach(r=>big(r.id)));}catch(e){}
+  try{Object.keys(loadTallyPushed(sid).bank||{}).forEach(big);}catch(e){}
+  try{(loadVendorInvoices(sid)||[]).forEach(i=>(i.payments||[]).forEach(p=>{const m=/^bank-(\d+)$/.exec(String(p.linkId||''));if(m)big(m[1]);}));}catch(e){}
+  const out=[];for(let i=0;i<(n||0);i++)out.push(++hw);safeLocalSet(bankIdKey(sid),String(hw));return out;}
+// Rows saved by this screen are merged line by line into what is stored now, so a line mapped meanwhile
+// elsewhere (another tab, another device, Vendors, the automation) is not overwritten by an older copy.
+// base = the rows as last read / saved here, mine = this screen's rows, theirs = stored now. Mine wins a clash.
+function bankMergeRows(base,mine,theirs){
+  const S=r=>JSON.stringify(r);const B=new Map((base||[]).map(r=>[r.id,S(r)])),M=new Set((mine||[]).map(r=>r.id));
+  const out=new Map((theirs||[]).map(r=>[r.id,r]));
+  (mine||[]).forEach(r=>{if(!B.has(r.id)||B.get(r.id)!==S(r))out.set(r.id,r);});
+  B.forEach((v,id)=>{if(!M.has(id))out.delete(id);});
+  return[...out.values()];}
+// A copy of a line without its links (kept in 🗂 Deleted lines: its payments were taken off the bills).
+function bankUnlinked(r){const n={...r,linkedInvoice:''};['linkedInvoices','linkedEmployeePay','linkedAdvance','vendorAdvance'].forEach(k=>delete n[k]);return n;}
+function bankLineLinked(r){return!!(r&&(r.linkedInvoice||(r.linkedEmployeePay&&r.linkedEmployeePay.length)||(r.linkedAdvance&&r.linkedAdvance.length)||r.vendorAdvance));}
+// Removing lines also removes what they did: payments they made come off the bills (hand-entered ones stay,
+// unlinked), salary / incentive they settled goes back to Not Paid, advances are unlinked (not deleted).
+function bankReleaseLinks(sid,list){
+  const out={bills:0,salary:0,advances:0};let inv=null,invCh=false;
+  (list||[]).forEach(r=>{const lid='bank-'+r.id;inv=inv||loadVendorInvoices(sid)||[];
+    if(inv.some(i=>(i.payments||[]).some(p=>p.linkId===lid))){inv=bankStripLink(inv,lid);out.bills++;invCh=true;}
+    (r.linkedEmployeePay||[]).forEach(e=>{try{unsettleEmployeePayFor(sid,e.employeeId,e.year,e.month,{salary:e.salarySettled,incentive:e.incentiveSettled});out.salary++;}catch(x){}});});
+  if(invCh)saveVendorInvoices(inv,sid);
+  const ids=new Set((list||[]).flatMap(r=>(r.linkedAdvance||[]).map(a=>a.advanceId)));const rowIds=new Set((list||[]).map(r=>String(r.id)));
+  try{const A=loadAdvances(sid)||[];let n=0;const next=A.map(a=>a&&a.bankRowId!=null&&(ids.has(a.id)||rowIds.has(String(a.bankRowId)))?(n++,{...a,bankRowId:undefined}):a);if(n){saveAdvances(next,sid);out.advances=n;}}catch(e){}
+  return out;}
+// Before lines are removed: month Final (unlock asked), lines already in Tally (Changes after Tally).
+// null = stop; otherwise a note for the confirmation.
+function bankDeleteCheck(sid,list){
+  const seen=new Set();for(const r of list||[]){if(!bankLineLocked(sid,r))continue;const ym=bankLineYM(r);if(seen.has(ym))continue;seen.add(ym);if(!bankLockOk(sid,r,'delete bank lines'))return null;}
+  const sent=(list||[]).filter(r=>bankInTally(sid,r));
+  if(sent.length&&controlOn('tallyChangeGuard',sid)&&!isSuperAdminUser(currentSessionUser())){window.alert(sent.length+' of these lines are already in Tally — only a Super Admin can delete them (Master Settings → 🎛 Controls → Changes after Tally).');return null;}
+  const linked=(list||[]).filter(bankLineLinked).length;
+  return(linked?'\n\n'+linked+' of them '+(linked===1?'is':'are')+' linked: payments made from '+(linked===1?'it':'them')+' come off the bills, salary / incentive goes back to Not Paid, advances are unlinked.':'')
+    +(sent.length?'\n\n'+sent.length+' '+(sent.length===1?'is':'are')+' already in Tally — Tally Export will then offer to delete '+(sent.length===1?'it':'them')+' there too.':'');}
+// Bulk / automatic changes leave out a line they may not change without asking: month Final, already in
+// Tally (always — a bulk change would make it differ from Tally), salary lines for roles that can't map
+// them, or (for Nature changes) a linked line. '' = may change; otherwise the reason.
+function bankBulkBlocker(sid,r,nature,opt){
+  if(!r)return'gone';if(bankLineLocked(sid,r))return'month Final';if(bankInTally(sid,r))return'already in Tally';
+  if(!bankPayrollAllowed(sid)&&(BANK_PAYROLL_NATURES.includes(nature)||BANK_PAYROLL_NATURES.includes(r.nature)))return'salary line';
+  if(!(opt&&opt.linkedOk)&&bankLineLinked(r))return'linked';return'';}
+

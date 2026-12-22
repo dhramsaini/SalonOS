@@ -21,17 +21,20 @@ function bdStash(sid,rows,why){
 }
 const bdKeyOf=r=>[r.transactionDate,r.description,r.debit,r.credit,r.closingBalance].join('|');
 // Puts a batch back into rows; returns {next, restored, skipped}.
-function bdMerge(cur,batchRows){
+function bdMerge(cur,batchRows,sid){
   const ids=new Set(cur.map(r=>r.id)),keys=new Set(cur.map(bdKeyOf));let nid=cur.reduce((m,r)=>Math.max(m,Number(r.id)||0),0)+1;
+  // a line whose id is taken gets a new one never used before in this outlet
+  const fresh=sid!=null&&typeof bankAllocIds==='function'?()=>bankAllocIds(sid,cur,1)[0]:()=>nid++;
   const add=[];let skipped=0;
-  batchRows.forEach(r=>{if(keys.has(bdKeyOf(r))){skipped++;return;}const row=ids.has(r.id)?{...r,id:nid++}:{...r};ids.add(row.id);keys.add(bdKeyOf(row));add.push(row);});
+  batchRows.forEach(r=>{if(keys.has(bdKeyOf(r))){skipped++;return;}const row=ids.has(r.id)?{...r,id:fresh()}:{...r};ids.add(row.id);keys.add(bdKeyOf(row));add.push(row);});
   return{next:[...cur,...add],restored:add.length,skipped};
 }
 function BankUndoBar({sid,rows,setRows,onMessage}){
   const h=React.createElement;const [open,setOpen]=useState(false);const [,t]=useState(0);
   if(sid==null||!bdOn(sid))return null;const bin=bdLoad(sid);if(!bin.length)return null;
   const restore=b=>{
-    const m=bdMerge(rows,b.rows);setRows(m.next);bdSave(sid,bdLoad(sid).filter(x=>x.id!==b.id));t(x=>x+1);
+    if(typeof bankMapReadOnly==='function'&&bankMapReadOnly(sid)){if(typeof toast==='function')toast('View only — lines can’t be restored.','info');return;}
+    const m=bdMerge(rows,b.rows,sid);setRows(m.next);bdSave(sid,bdLoad(sid).filter(x=>x.id!==b.id));t(x=>x+1);
     try{logAuditEvent(sid,{entity:'Bank Statement',entityId:'lines',action:'Restored',summary:m.restored+' deleted bank line'+(m.restored===1?'':'s')+' restored ('+b.why+')'});}catch(e){}
     const msg='Restored '+m.restored+' line'+(m.restored===1?'':'s')+(m.skipped?' · '+m.skipped+' already in the statement again, skipped':'')+'.';
     if(onMessage)onMessage(msg);else if(typeof toast==='function')toast(msg,'success');

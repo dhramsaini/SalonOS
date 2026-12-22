@@ -2911,7 +2911,9 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
   const [otherBankQuery,setOtherBankQuery]=useState('');
   const [otherLoginType,setOtherLoginType]=useState('Personal');
   const otherBankMatch=Object.keys(BANK_LOGIN_URLS).find(b=>b.toLowerCase()===otherBankQuery.trim().toLowerCase());
-  const [rows,setRows]=useState(()=>{try{return JSON.parse(cachedLocalGet(outletKey('salonos_bank_statement_rows',salonId))||'[]');}catch(e){return[];}});
+  const readStoredRows=()=>{try{const v=JSON.parse(cachedLocalGet(outletKey('salonos_bank_statement_rows',salonId))||'[]');return Array.isArray(v)?v:[];}catch(e){return[];}};
+  const [rows,setRows]=useState(readStoredRows);
+  const rowsBaseRef=useRef(rows); // the rows as last read / saved here
   // 'append' by default once there's already data — a second/monthly statement is far more common
   // than deliberately wiping everything out, so that shouldn't require an extra click every time.
   // A brand-new outlet with nothing imported yet has no meaningful choice, so the toggle itself
@@ -2931,7 +2933,15 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
   const bsSlice=list=>bsAll||list.length<=BS_PAGE?list:list.slice(bsStartOf(list),bsStartOf(list)+BS_PAGE);
   const [showRulesModal,setShowRulesModal]=useState(false);
   const fileRef=useRef(null);
-  useEffect(()=>{safeLocalSet(outletKey('salonos_bank_statement_rows',salonId),JSON.stringify(rows));},[rows,salonId]);
+  // Saved line by line into what is stored now (bankMergeRows), so a line mapped meanwhile elsewhere — another tab,
+  // another device, Vendors, the automation — is never overwritten by this screen's older copy.
+  useEffect(()=>{const base=rowsBaseRef.current;if(base===rows)return;const st=readStoredRows();const S=JSON.stringify;let next=rows;
+    if(S(st)!==S(base)&&S(st)!==S(rows))next=bankMergeRows(base,rows,st);
+    safeLocalSet(outletKey('salonos_bank_statement_rows',salonId),S(next));rowsBaseRef.current=next;if(next!==rows)setRows(next);},[rows,salonId]);
+  useEffect(()=>{let tm=null;const pull=()=>{clearTimeout(tm);tm=setTimeout(()=>{const st=readStoredRows();const base=rowsBaseRef.current;
+      if(JSON.stringify(st)!==JSON.stringify(base)){rowsBaseRef.current=st;setRows(cur=>bankMergeRows(base,cur,st));}
+      try{setVendorsBS(loadVendors(salonId));setVendorInvoices(loadVendorInvoices(salonId));}catch(e){}},400);};
+    ['focus','storage','fd-bills-changed'].forEach(n=>window.addEventListener(n,pull));return()=>{clearTimeout(tm);['focus','storage','fd-bills-changed'].forEach(n=>window.removeEventListener(n,pull));};},[salonId]);
   // Self-heal: earlier builds misread some banks' exports (HDFC's .xls header sits on row 21) and saved
   // the account holder's address, "****" lines, date-only rows with no amounts, the statement-summary
   // line and the bank's footer notes as rows. Anything that isn't a transaction (isTxnRow) is removed
@@ -2939,6 +2949,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
   useEffect(()=>{
     const n=rows.filter(r=>!isTxnRow(r)).length;
     if(!n)return;
+    if(typeof bdStash==='function')bdStash(salonId,rows.filter(r=>!isTxnRow(r)),'Clean-up of non-transaction lines');
     setRows(prev=>prev.filter(isTxnRow));
     setMessage('Cleaned up '+n+' line'+(n===1?'':'s')+' an earlier import had saved by mistake (bank address, date-only rows without amounts, totals and footer notes) — they were not transactions. Import the statement again now to bring in anything that was missed.');
     // eslint-disable-next-line
@@ -3194,14 +3205,19 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
 
   const keyNorm=(v)=>String(v||'').toLowerCase().replace(/[^a-z0-9]/g,'');
   const val=(r,names)=>{const keys=Object.keys(r);for(const name of names){const hit=keys.find(k=>keyNorm(k)===keyNorm(name));if(hit!==undefined)return r[hit];}return'';};
-  const num=(v)=>{if(v===undefined||v===null||v==='')return 0;const n=Number(String(v).replace(/[₹,\s()]/g,'').replace(/^-/,'-'));return Number.isFinite(n)?n:0;};
+  // "1,234.00 Dr" / "Cr" (Dr = minus, e.g. an overdrawn balance), "(500)" = minus, ₹ / INR / commas ignored
+  const num=(v)=>{if(v===undefined||v===null||v==='')return 0;if(typeof v==='number')return Number.isFinite(v)?v:0;let t=String(v).trim();let neg=false;
+    if(/^\(.*\)$/.test(t)){neg=true;t=t.slice(1,-1);}const dc=/(dr|cr)\.?\s*$/i.exec(t)||/^\s*(dr|cr)\.?\s/i.exec(t);if(dc){if(/dr/i.test(dc[1]))neg=!neg;t=t.replace(/(dr|cr)\.?/ig,'');}
+    const n=Number(t.replace(/INR|Rs\.?|[₹,\s]/gi,''));return Number.isFinite(n)?(neg?-Math.abs(n):n):0;};
+  const amt=v=>Math.abs(num(v)); // Debit / Credit columns: a withdrawal written as -500 is 500 out
   const MONTH_ABBR={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,sept:9,oct:10,nov:11,dec:12};
   const fmtDate=(v,swap)=>{
     if(v===undefined||v===null||v==='')return'';
     if(v instanceof Date&&!isNaN(v)){v=excelCellDate(v);return String(v.getDate()).padStart(2,'0')+'/'+String(v.getMonth()+1).padStart(2,'0')+'/'+v.getFullYear();}
     if(typeof v==='number'&&window.XLSX&&XLSX.SSF){const d=XLSX.SSF.parse_date_code(v);if(d)return String(d.d).padStart(2,'0')+'/'+String(d.m).padStart(2,'0')+'/'+d.y;}
-    const x=String(v).trim();
-    let m=x.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})$/);
+    // a time after the date ("01/06/2026 10:30:45", "2026-06-01T10:30:00Z") is dropped; dots work like slashes
+    const x=String(v).trim().replace(/(?:[T\s]+|\s*,\s*)\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(?:[AaPp]\.?[Mm]\.?)?\s*(?:Z|[+-]\d{2}:?\d{2})?$/,'').trim();
+    let m=x.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/);
     if(m){
       const a=+m[1],b=+m[2];
       const year=m[3].length===2?'20'+m[3]:m[3];
@@ -3211,7 +3227,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
       else if(swap){day=b;month=a;/* both ≤12: genuinely ambiguous here, but other rows in this same file proved it's month-first, so stay consistent */}
       return String(day).padStart(2,'0')+'/'+String(month).padStart(2,'0')+'/'+year;
     }
-    m=x.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);if(m)return m[3].padStart(2,'0')+'/'+m[2].padStart(2,'0')+'/'+m[1];
+    m=x.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/);if(m)return m[3].padStart(2,'0')+'/'+m[2].padStart(2,'0')+'/'+m[1];
     // Month-name dates — e.g. "01-Jun-2026", "01 Jun 2026", "1-Jun-26" — some banks (Yes Bank's
     // own export among them) write the transaction date this way instead of all-numeric. Without
     // this, the string above falls through unrecognized to the final `return x` and gets stored
@@ -3237,7 +3253,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
       for(const col of dateColNames){if(r[col]!==undefined&&r[col]!==''){raw=r[col];break;}}
       if(raw===undefined||raw instanceof Date)continue;
       const s=String(raw).trim();
-      const m=s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-]\d{2,4}$/);
+      const m=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-]\d{2,4}(?:$|[T\s,])/);
       if(!m)continue;
       const a=+m[1],b=+m[2];
       if(a>12&&b<=12)sawDayFirstEvidence=true;
@@ -3260,8 +3276,8 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
       valueDate:fmtDate(val(r,[H[1],'Value Date','Value Dt']),swap),
       description:String(val(r,[H[2],'Description','Narration','Transaction Remarks','Transaction Particulars','Particulars','Remarks','Details','Transaction Details'])||'').trim(),
       refNo:String(val(r,[H[3],'Cheque/Ref No','Chq./Ref.No.','Cheque Number','Chq No','Ref No./Cheque No.','Cheque / Reference Number','Reference No','Reference','Instrument ID','Cheque Details'])||'').trim(),
-      debit:num(val(r,[H[4],'Debit','Withdrawal Amt.','Withdrawal Amount (INR)','Withdrawal'])),
-      credit:num(val(r,[H[5],'Credit','Deposit Amt.','Deposit Amount (INR)','Deposit'])),
+      debit:amt(val(r,[H[4],'Debit','Withdrawal Amt.','Withdrawal Amount (INR)','Withdrawal'])),
+      credit:amt(val(r,[H[5],'Credit','Deposit Amt.','Deposit Amount (INR)','Deposit'])),
       closingBalance:num(val(r,[H[6],'Closing Balance','Balance','Balance (INR)','Running Balance'])),
       nature:'',cradleeDate:''
     };
@@ -3274,7 +3290,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
     if(v instanceof Date)return !isNaN(v);
     if(typeof v==='number')return v>20000&&v<80000; // plausible Excel date-serial range
     const s=String(v||'').trim();
-    return /^\d{1,2}[\/-]\d{1,2}[\/-]\d{2,4}$/.test(s)||/^\d{4}-\d{1,2}-\d{1,2}/.test(s);
+    return /^\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}(?:$|[T\s,])/.test(s)||/^\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}/.test(s);
   };
   const looksLikeNumberVal=(v)=>{
     if(v===''||v===undefined||v===null)return false;
@@ -3374,8 +3390,8 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
       else if(t.includes('dr')||t.includes('withdraw'))debit=Math.abs(amt);
       else if(amt<0)debit=Math.abs(amt);else credit=amt;
     }else{
-      debit=det.debitCol?num(r[det.debitCol]):0;
-      credit=det.creditCol?num(r[det.creditCol]):0;
+      debit=det.debitCol?amt(r[det.debitCol]):0;
+      credit=det.creditCol?amt(r[det.creditCol]):0;
     }
     return{
       id:Date.now()+i,
@@ -3429,7 +3445,8 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
     // credits. Until then, NEFT credits fall through to manual classification.
     if(desc.includes('icicipos'))return{nature:'Card Settlement',cradleeDate:addDaysToDMY(baseDate,-1)};
     if(desc.includes('salonsurf')||desc.includes('salon surf'))return{nature:'Card Settlement',cradleeDate:addDaysToDMY(baseDate,-1)};
-    if(desc.includes('upi'))return{nature:'UPI Settlement',cradleeDate:baseDate};
+    // a plain UPI credit is a sale — but not a refund / reversal, or money from a supplier or an employee
+    if(desc.includes('upi')&&!/refund|reversal|\brev\b|\breturn|chargeback|\bloan\b|capital/.test(desc)&&!findVendorMatch(description,vendors)&&!findEmployeeMatch(description,employees))return{nature:'UPI Settlement',cradleeDate:baseDate};
     return null;
   };
   // Debit-side classification. "Salary"/"Sal" and "Incentive"/"Inc" are matched as whole words
@@ -3444,7 +3461,8 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
     if(!(debit>0))return null;
     const desc=String(description||'');
     const descLower=desc.toLowerCase();
-    if(/\b(advance|adv)\b/i.test(desc))return'Advance Salary';
+    // an advance to a named employee is Advance Salary; to a supplier it is a Vendor Payment; otherwise left to map
+    if(/\b(advance|adv)\b/i.test(desc)){if(findEmployeeMatch(desc,employees))return'Advance Salary';if(findVendorMatch(desc,vendors))return'Vendor Payment';return null;}
     if(/\b(salary|sal)\b/i.test(desc))return'Salary';
     if(/\b(incentive|inc)\b/i.test(desc))return'Incentive';
     if(descLower.includes('cbdtmsme'))return'TDS';
@@ -3490,15 +3508,17 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
   // classified wrong and need a redo. This OVERWRITES existing Nature and Date as per Cradlee
   // values wherever a rule matches (not just blanks) — that's the whole point of "re-classify".
   const reclassifyExisting=()=>{
-    if(!rows.length)return;
-    if(!confirm('This re-applies the classification rules to every row and overwrites its Nature and Date as per Cradlee — including rows you\'ve already set by hand. Continue?'))return;
-    const next=applyAutoClassification(rows,true);
-    const changed=next.filter((r,i)=>r.nature!==rows[i].nature||r.cradleeDate!==rows[i].cradleeDate).length;
+    if(!rows.length||roBlock())return;
+    if(!confirm('This re-applies the classification rules to every row and overwrites its Nature and Date as per Cradlee — including rows you\'ve already set by hand. Lines that are linked, already in Tally, in a Final month or (for your role) salary lines are left as they are. Continue?'))return;
+    const why={};const next=applyAutoClassification(rows,true).map((r,i)=>{const o=rows[i];if(r.nature===o.nature&&r.cradleeDate===o.cradleeDate)return r;
+      const b=bankBulkBlocker(salonId,o,r.nature);if(b){why[b]=(why[b]||0)+1;return o;}return r;});
+    const changed=next.filter((r,i)=>r.nature!==rows[i].nature||r.cradleeDate!==rows[i].cradleeDate).length;const kept=Object.entries(why).map(([k,n])=>n+' '+k).join(', ');
     setRows(next);
-    setMessage(changed?'Re-classified '+changed+' row'+(changed===1?'':'s')+' — Nature and Date as per Cradlee re-applied from the classification rules.':'No rows matched the classification rules (or the rules already agree with what\'s there).');
+    setMessage((changed?'Re-classified '+changed+' row'+(changed===1?'':'s')+' — Nature and Date as per Cradlee re-applied from the classification rules.':'No rows changed by the classification rules.')+(kept?' Left as they are: '+kept+' (change those one by one in To map / reconcile).':''));
   };
   // opts (from the guided download): {from,to} ISO dates to keep only that period, append:true.
   const loadWorkbook=async(file,opts)=>{
+    if(roBlock())return;
     setMessage('');setFileName(file.name);
     const mbA=typeof mbOn==='function'&&mbOn(salonId)?((opts&&opts.acct&&mbFind(salonId,opts.acct)?opts.acct:'')||upAcct||mbPrimaryId(salonId)):null;let mbWarn='';
     try{
@@ -3579,7 +3599,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
       // guards against, e.g. downloading "this month so far" every few days). Replace mode keeps
       // the original one-shot behavior of wiping the table and starting over.
       // Duplicate guard (js/78): lines already in the statement are never added again, in either mode.
-      let goAppend=importMode==='append'||(opts&&opts.append);const pool=mbA?mbRowsOf(salonId,rows,mbA):rows; // same account only
+      let goAppend=importMode==='append'||(opts&&opts.append);let keptNote='';const pool=mbA?mbRowsOf(salonId,rows,mbA):rows; // same account only
       const G=typeof bankDupGuard==='function'?bankDupGuard(salonId,pool,imported):null;
       const logUpload=(added)=>{try{if(G)bankUploadLogAdd(salonId,{sig:G.sig,name:file&&file.name||'',at:new Date().toISOString(),by:(currentSessionUser()||{}).name||'',lines:imported.length,added,mode:goAppend?'append':'fresh'});}catch(e){}};
       if(G&&G.otherOutlet&&!window.confirm('⚠ Wrong outlet?\n\n'+G.otherOutlet.hits+' of '+G.otherOutlet.of+' lines in '+(file&&file.name||'this file')+' are already in the bank statement of '+G.otherOutlet.name+'.\n\nUpload into '+((salon&&salon.name)||'this outlet')+' anyway?')){setMessage('Upload cancelled — '+G.otherOutlet.hits+' of these lines belong to '+G.otherOutlet.name+'.');return;}
@@ -3591,8 +3611,8 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
       if(goAppend&&rows.length){
         const freshOnes=G?G.fresh:imported;
         const dupCount=imported.length-freshOnes.length;
-        let nextId=rows.reduce((m,r)=>Math.max(m,Number(r.id)||0),0)+1;
-        const withFreshIds=freshOnes.map(r=>({...r,id:nextId++}));
+        const newIds=bankAllocIds(salonId,rows,freshOnes.length);
+        const withFreshIds=freshOnes.map((r,i)=>({...r,id:newIds[i]}));
         autoMatchPendingRef.current=new Set(withFreshIds.map(r=>r.id));
         setRows(prev=>[...prev,...withFreshIds]);logUpload(withFreshIds.length);
         if(G&&G.dups.length)setBsDupSkipped(G.dups);
@@ -3600,16 +3620,21 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
           +(dupCount?' · '+dupCount+' row'+(dupCount===1?'':'s')+' already in the statement '+(dupCount===1?'was':'were')+' skipped as duplicate'+(dupCount===1?'':'s')+'.':'.')
           +(withFreshIds.filter(r=>r.nature).length?' · '+withFreshIds.filter(r=>r.nature).length+' auto-classified (Nature + Date as per Cradlee).':''));
       }else{
-        if(mbA){ // fresh upload replaces this account's lines only; other accounts stay
-          const keep=rows.filter(r=>mbAcctOf(r,salonId)!==mbA);if(typeof bdStash==='function')bdStash(salonId,rows.filter(r=>mbAcctOf(r,salonId)===mbA),'Upload fresh statement ('+file.name+')');let nid=keep.reduce((m,r)=>Math.max(m,Number(r.id)||0),0)+1;
-          imported=imported.map(r=>({...r,id:nid++}));autoMatchPendingRef.current=new Set(imported.map(r=>r.id));setRows([...keep,...imported]);
-        }else{
-        if(typeof bdStash==='function')bdStash(salonId,rows,'Upload fresh statement ('+file.name+')');
-        autoMatchPendingRef.current=new Set(imported.map(r=>r.id));
-        setRows(imported);
-        }
+        // A fresh upload replaces the statement (this account's lines only, other accounts stay) — but a line that is
+        // in the new file too stays as it is (id, mapping, links, Tally status). Lines not in the file are removed,
+        // their links released, and kept in 🗂 Deleted lines.
+        const pool0=mbA?rows.filter(r=>mbAcctOf(r,salonId)===mbA):rows;const other=mbA?rows.filter(r=>mbAcctOf(r,salonId)!==mbA):[];
+        const byKey=new Map();pool0.forEach(r=>{const k=bdKeyOf(r);if(!byKey.has(k))byKey.set(k,[]);byKey.get(k).push(r);});
+        const kept=new Set();const nids=bankAllocIds(salonId,rows,imported.length);let ni=0;
+        imported=imported.map(r=>{const L=byKey.get(bdKeyOf(r));if(L&&L.length){const o=L.shift();kept.add(o.id);return o;}return{...r,id:nids[ni++]};});
+        const gone=pool0.filter(r=>!kept.has(r.id));
+        if(gone.length){const note=bankDeleteCheck(salonId,gone);if(note===null){setMessage('Upload cancelled — nothing changed.');return;}
+          if(note&&!window.confirm(gone.length+' line'+(gone.length===1?' here is':'s here are')+' not in '+file.name+' and will be removed.'+note+'\n\nOK = replace · Cancel = stop the upload')){setMessage('Upload cancelled — nothing changed.');return;}
+          if(typeof bdStash==='function')bdStash(salonId,gone.map(bankUnlinked),'Upload fresh statement ('+file.name+')');bankReleaseLinks(salonId,gone);setVendorInvoices(loadVendorInvoices(salonId));}
+        keptNote=kept.size?' · '+kept.size+' line'+(kept.size===1?'':'s')+' already here kept with '+(kept.size===1?'its':'their')+' mapping.':'';
+        autoMatchPendingRef.current=new Set(imported.filter(r=>!kept.has(r.id)).map(r=>r.id));setRows([...other,...imported]);
         logUpload(imported.length);setBsDupSkipped(null);
-        setMessage('Imported '+imported.length+' transaction'+(imported.length===1?'':'s')+' from '+file.name+formatNote+(autoClassified?' · '+autoClassified+' auto-classified (Nature + Date as per Cradlee).':'')+' Double-check a few rows below, then edit Nature and Date as per Cradlee as needed.');
+        setMessage('Imported '+imported.length+' transaction'+(imported.length===1?'':'s')+' from '+file.name+formatNote+(autoClassified?' · '+autoClassified+' auto-classified (Nature + Date as per Cradlee).':'')+keptNote+' Double-check a few rows below, then edit Nature and Date as per Cradlee as needed.');
       }
     }catch(err){setMessage('Import failed: '+err.message);}
   };
@@ -3618,16 +3643,19 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
   // Skips anything already here: same bank transaction id, or same date/description/amounts/
   // balance (rows imported earlier from a file have no transaction id).
   const importFetched=(txns)=>{
+    if(roBlock())return{added:0,skipped:(txns||[]).length};
+    // each fetched line goes to the bank account it came from (matched by the last 4 digits), else the one picked for uploads
+    const acctFor=m=>{if(!(typeof mbOn==='function'&&mbOn(salonId)))return{};const l4=mbLast4(m);const a=l4&&mbAccounts(salonId).find(x=>x.last4===l4);return{acct:a?a.id:(upAcct||mbPrimaryId(salonId))};};
     const haveIds=new Set(rows.filter(r=>r.txnId).map(r=>r.txnId));
     const dupLeft=typeof bankDupSplit==='function'?null:new Set(); // js/78 one-for-one match below
-    let nextId=rows.reduce((m,r)=>Math.max(m,Number(r.id)||0),0)+1;
     const fresh=[];
     txns.forEach(t=>{
-      const r={transactionDate:t.transactionDate,valueDate:t.valueDate,description:t.description,refNo:t.refNo,debit:Number(t.debit)||0,credit:Number(t.credit)||0,closingBalance:Number(t.closingBalance)||0,nature:'',cradleeDate:'',txnId:t.txnId||'',bankAccount:t.account||''};
+      const r={transactionDate:t.transactionDate,valueDate:t.valueDate,description:t.description,refNo:t.refNo,debit:Number(t.debit)||0,credit:Number(t.credit)||0,closingBalance:Number(t.closingBalance)||0,nature:'',cradleeDate:'',txnId:t.txnId||'',bankAccount:t.account||'',...acctFor(t.account)};
       if(r.txnId&&haveIds.has(r.txnId))return;if(r.txnId)haveIds.add(r.txnId);
-      fresh.push({...r,id:nextId++});
+      fresh.push(r);
     });
     if(typeof bankDupSplit==='function'){const keep=new Set(bankDupSplit(rows,fresh).fresh);for(let i=fresh.length-1;i>=0;i--)if(!keep.has(fresh[i]))fresh.splice(i,1);}
+    {const nids=bankAllocIds(salonId,rows,fresh.length);fresh.forEach((r,i)=>{r.id=nids[i];});}
     const classified=applyAutoClassification(fresh);
     if(classified.length){autoMatchPendingRef.current=new Set(classified.map(r=>r.id));setRows(prev=>[...prev,...classified]);}
     return{added:classified.length,skipped:txns.length-classified.length};
@@ -3648,7 +3676,10 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
   // needs approval above the limit when Controls → Mapping approval is on.
   const linkedLine=r=>!!(r&&(r.linkedInvoice||(Array.isArray(r.linkedEmployeePay)&&r.linkedEmployeePay.length)||(Array.isArray(r.linkedAdvance)&&r.linkedAdvance.length)));
   const lineApprovalOk=(r,what)=>!r||mapApprovalOk(salonId,{id:r.id,debit:r.debit,credit:r.credit,date:r.transactionDate},what);
-  const update=(id,k,v)=>{const r0=rows.find(r=>r.id===id);
+  // Before linking / marking a line: view only, month Final, already in Tally, mapping approval of a linked line.
+  const lineChangeOk=(r,k,what)=>{if(roBlock())return null;if(!r)return null;if(!bankLockOk(salonId,r,what))return null;const x=bankEditGuard(salonId,r,k,'');if(x===null)return null;
+    if(linkedLine(r)&&!lineApprovalOk(r,what))return null;return x||{};};
+  const update=(id,k,v)=>{if(roBlock())return;const r0=rows.find(r=>r.id===id);
     if(r0&&BANK_MAP_FIELDS.includes(k)&&JSON.stringify(r0[k]==null?'':r0[k])!==JSON.stringify(v==null?'':v)&&!bankLockOk(salonId,r0,'change a mapped line'))return;
     if(linkedLine(r0)&&['nature','vendorOverride','cradleeDate'].includes(k)&&String(r0[k]||'')!==String(v||'')&&!lineApprovalOk(r0,'Change '+(k==='vendorOverride'?'vendor':k==='cradleeDate'?'Cradlee date':'Nature')+' of a linked line to '+(v||'blank')))return;
     let extra={};if(r0&&BANK_MAP_FIELDS.includes(k)&&JSON.stringify(r0[k]==null?'':r0[k])!==JSON.stringify(v==null?'':v)){extra=bankEditGuard(salonId,r0,k,v);if(extra===null)return;noteBankBigChange(salonId,r0,'Changed '+(k==='vendorOverride'?'vendor':k==='cradleeDate'?'Cradlee date':k)+' to '+(typeof v==='string'?(v||'blank'):'…'));}
@@ -3656,25 +3687,30 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
   // Card / UPI settlements whose Date as per Cradlee disagrees with the sale date printed in the
   // bank narration (SETDT-…) — usually a date picked by hand in the wrong month.
   const setDtMismatch=rows.filter(r=>{const sd=settlementDateFromNarration(r.description);return sd&&(r.nature==='Card Settlement'||r.nature==='UPI Settlement'||!r.nature)&&Number(r.credit)>0&&toISO(r.cradleeDate)!==toISO(sd);});
+  const mondayGuess=rows.filter(r=>(r.nature==='Card Settlement'||r.nature==='UPI Settlement')&&Number(r.credit)>0&&!settlementDateFromNarration(r.description)&&(()=>{const t=toISO(r.transactionDate),c=toISO(r.cradleeDate);if(!t||!c)return false;return new Date(t+'T00:00:00').getDay()===1&&new Date(c+'T00:00:00').getDay()===0;})());
   const fixSetDt=()=>{
-    const list=setDtMismatch.slice(0,15).map(r=>(r.transactionDate||'')+': '+(r.cradleeDate||'blank')+' → '+settlementDateFromNarration(r.description)).join('\n');
-    if(!window.confirm('Set Date as per Cradlee from the bank narration for '+setDtMismatch.length+' line(s)?\n\n'+list+(setDtMismatch.length>15?'\n…':'')))return;
-    const ids=new Set(setDtMismatch.map(r=>r.id));
+    if(roBlock())return;const fixable=setDtMismatch.filter(r=>!bankBulkBlocker(salonId,r,r.nature||(/upi/i.test(r.description)?'UPI Settlement':'Card Settlement')));
+    if(!fixable.length){toastInfo('These lines are linked, already in Tally or in a Final month — correct them one by one in To map / reconcile.');return;}
+    const list=fixable.slice(0,15).map(r=>(r.transactionDate||'')+': '+(r.cradleeDate||'blank')+' → '+settlementDateFromNarration(r.description)).join('\n');
+    if(!window.confirm('Set Date as per Cradlee from the bank narration for '+fixable.length+' line(s)?'+(fixable.length<setDtMismatch.length?' ('+(setDtMismatch.length-fixable.length)+' linked / in Tally / Final left as they are.)':'')+'\n\n'+list+(fixable.length>15?'\n…':'')))return;
+    const ids=new Set(fixable.map(r=>r.id));
     setRows(p=>p.map(r=>ids.has(r.id)?{...r,cradleeDate:settlementDateFromNarration(r.description),nature:r.nature||(/upi/i.test(r.description)?'UPI Settlement':'Card Settlement')}:r));
-    try{logAuditEvent(salonId,{entity:'Bank Statement',entityId:'SETDT',action:'Dates corrected',summary:setDtMismatch.length+' settlement date(s) set from the bank narration'});}catch(e){}
+    try{logAuditEvent(salonId,{entity:'Bank Statement',entityId:'SETDT',action:'Dates corrected',summary:fixable.length+' settlement date(s) set from the bank narration'});}catch(e){}
   };
   const downloadTemplate=()=>{const t=BANKS[bank]||BANKS.Generic;const csv=[t.headers,t.sample].map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\n');const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'});const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download=bank.replace(/\s+/g,'_')+'_Bank_Statement_Template.csv';a.click();URL.revokeObjectURL(u);};
-  const clearData=()=>{if(confirm('Remove all imported bank statement data?'+(typeof bdOn==='function'&&bdOn(salonId)?' (You can undo this with “↩ Undo last delete”.)':''))){if(typeof bdStash==='function')bdStash(salonId,rows,'Clear Data');setRows([]);setFileName('');setSelected(new Set());setMessage('Bank statement data cleared.');}};
+  const clearData=()=>{if(removeLines(rows,'Clear Data','Remove all '+rows.length+' imported bank statement lines?')){setFileName('');setSelected(new Set());setMessage('Bank statement data cleared.');}};
   const toggleSelect=(id)=>setSelected(prev=>{const n=new Set(prev);n.has(id)?n.delete(id):n.add(id);return n;});
+  // Only lines on screen now are deleted — a ticked line hidden by a filter, search or account switch stays.
   const deleteSelected=()=>{
-    if(!selected.size)return;
-    if(confirm('Delete '+selected.size+' selected transaction'+(selected.size===1?'':'s')+'?'+(typeof bdOn==='function'&&bdOn(salonId)?' (You can undo this with “↩ Undo last delete”.)':''))){
-      if(typeof bdStash==='function')bdStash(salonId,rows.filter(r=>selected.has(r.id)),'Delete Selected');
-      setRows(prev=>prev.filter(r=>!selected.has(r.id)));
-      setSelected(new Set());
-    }
+    if(!selected.size)return;const vis=new Set(filtered.map(r=>r.id));const list=rows.filter(r=>selected.has(r.id)&&vis.has(r.id));const hidden=selected.size-list.length;
+    if(!list.length){toastInfo('The ticked lines are hidden by the filters — clear the filters to see them first.');return;}
+    if(removeLines(list,'Delete Selected','Delete '+list.length+' selected transaction'+(list.length===1?'':'s')+'?'+(hidden?' ('+hidden+' ticked line'+(hidden===1?' is':'s are')+' hidden by the filters and will be kept.)':'')))setSelected(new Set());
   };
-  const exportData=()=>{if(!rows.length)return;const heads=[...(BANKS[bank]||BANKS.Generic).headers,'Nature','Date as per Cradlee','Vendor Name'];const body=rows.map(r=>[r.transactionDate,r.valueDate,r.description,r.refNo,r.debit,r.credit,r.closingBalance,r.nature,r.cradleeDate,vendorNameFor(r)].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(','));const csv=[heads.map(v=>'"'+v+'"').join(','),...body].join('\n');const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'});const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download=bank.replace(/\s+/g,'_')+'_Statement_With_Cradlee_Mapping.csv';a.click();URL.revokeObjectURL(u);};
+  // The lines on screen (filters, search, account) — with the account when there are several; a narration
+  // starting with = + - @ is written as text, so Excel never runs it as a formula.
+  const exportData=()=>{const list=filtered;if(!list.length){toastInfo('No lines on screen to export.');return;}const mb=typeof mbOn==='function'&&mbOn(salonId);
+    const cell=v=>{let t=v==null?'':String(v);if(typeof v!=='number'&&/^[=+\-@\t\r]/.test(t)&&!/^-?\d[\d,.]*$/.test(t))t="'"+t;return'"'+t.replace(/"/g,'""')+'"';};
+    const heads=[...(BANKS[bank]||BANKS.Generic).headers,'Nature','Date as per Cradlee','Vendor Name',...(mb?['Account']:[])];const body=list.map(r=>[r.transactionDate,r.valueDate,r.description,r.refNo,r.debit,r.credit,r.closingBalance,r.nature,r.cradleeDate,vendorNameFor(r),...(mb?[mbLabel(mbFind(salonId,mbAcctOf(r,salonId)))]:[])].map(cell).join(','));const csv=[heads.map(v=>'"'+v+'"').join(','),...body].join('\n');const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'});const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download=bank.replace(/\s+/g,'_')+'_Statement_With_Cradlee_Mapping.csv';a.click();URL.revokeObjectURL(u);};
   const money=(n)=>formatMoney(n,{decimals:2});
   // Excel-style AutoFilter: columnFilters[key] = Set of values still shown for that column.
   // Undefined means "no filter applied yet" (everything shown), matching Excel's default state.
@@ -3828,11 +3864,12 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
   // Picking a vendor on a debit line opens that vendor's unpaid bills to tick (the Link pop-up), or —
   // when nothing is pending — offers to record the payment as an advance to the vendor.
   const [vAdvFor,setVAdvFor]=useState(null); // {row,vendor}
-  const updateVendorPick=(id,value,quiet)=>{setRows(prev=>prev.map(r=>{
+  const updateVendorPick=(id,value,quiet)=>{const r0=rows.find(r=>r.id===id);const x=r0&&String(r0.vendorOverride==null?'':r0.vendorOverride)!==String(value)?lineChangeOk(r0,'vendorOverride','change the vendor'):{};if(x===null)return;
+    setRows(prev=>prev.map(r=>{
     if(r.id!==id)return r;
     const vendorOverride=value===''?undefined:(value==='__none__'?'':value);
     const pickedRealVendor=value!==''&&value!=='__none__'&&!value.startsWith('EMP:');
-    return{...r,vendorOverride,nature:pickedRealVendor?'Vendor Payment':r.nature};
+    return{...r,...x,vendorOverride,nature:pickedRealVendor?'Vendor Payment':r.nature};
   }));
     if(quiet||!value||value==='__none__'||value.startsWith('EMP:'))return;
     const row=rows.find(r=>r.id===id);if(row)askInvoiceForRow({...row,vendorOverride:value,nature:'Vendor Payment'},value);};
@@ -3845,7 +3882,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
     const open=(loadVendorInvoices(salonId)||[]).filter(i=>i&&i.docNature!=='Performa Invoice'&&String(i.vendorId)===String(v.id)&&invBalance(i)>0);
     const r2={...row,vendorOverride:vendorName,nature:'Vendor Payment'};
     setTimeout(()=>{if(open.length)openLinkModal(r2);else setVAdvFor({row:r2,vendor:v});},0);};
-  const recordVendorAdvance=()=>{const {row,vendor}=vAdvFor||{};if(!row)return;
+  const recordVendorAdvance=()=>{const {row,vendor}=vAdvFor||{};if(!row)return;if(lineChangeOk(rows.find(r=>r.id===row.id)||row,'link','mark it as an advance to the vendor')===null){setVAdvFor(null);return;}
     // #10 (js/79): with Controls → rcApproveAbove on, every vendor advance needs a Super Admin's OK
     if(typeof requireApproval==='function'&&typeof controlOn==='function'&&controlOn('rcApproveAbove',salonId)&&!requireApproval({control:'rcApproveAbove',sid:salonId,key:salonId+'|vadv|'+row.id,summary:'Advance '+money(Number(row.debit)||0)+' to '+vendor.name+' ('+(row.transactionDate||'')+')'})){setVAdvFor(null);return;}
     const adv={amount:Number(row.debit)||0,on:localTodayIso()};
@@ -3853,7 +3890,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
     try{journalBankMapping(salonId,row,'Advance to vendor '+vendor.name);}catch(e){}
     try{logAuditEvent(salonId,{entity:'Bank Statement',entityId:String(row.id),action:'Vendor advance',summary:money(adv.amount)+' on '+(row.transactionDate||'')+' recorded as advance to '+vendor.name});}catch(e){}
     if(_addToast)_addToast(money(adv.amount)+' recorded as advance to '+vendor.name,'success',3500);setVAdvFor(null);};
-  const undoVendorAdvance=(r)=>{if(!confirm('Remove the advance mark from this payment?'))return;setRows(p=>p.map(x=>{if(x.id!==r.id)return x;const n={...x};delete n.vendorAdvance;return n;}));};
+  const undoVendorAdvance=(r)=>{if(lineChangeOk(r,'unlink','remove the vendor advance mark')===null)return;if(!confirm('Remove the advance mark from this payment?'))return;setRows(p=>p.map(x=>{if(x.id!==r.id)return x;const n={...x};delete n.vendorAdvance;return n;}));};
   // Filter boxes under the headings (type to narrow; all boxes together) — on top of the ▾ filters.
   const [bsBox,setBsBox]=useState(()=>{let j='';try{j=sessionStorage.getItem('sos_jump_bank')||'';if(j)sessionStorage.removeItem('sos_jump_bank');}catch(e){}
     if(j)return{description:j};return typeof gridMemGet==='function'?gridMemGet('bank'):{};});
@@ -3934,7 +3971,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
       case'unclassified':return!r.nature;
       case'noCradlee':return!!r.nature&&!r.cradleeDate;
       case'noVendor':{const vn=vendorNameFor(r);return!vn||vn==='Employee (unmatched)';}
-      case'unlinked':return r.debit>0&&!r.linkedInvoice;
+      case'unlinked':return r.debit>0&&!bankLineLinked(r);
       case'large':return(Number(r.debit)||0)>10000||(Number(r.credit)||0)>10000;
       case'thisMonth':{const d=toISO(r.transactionDate);return!!d&&d.startsWith(ymOf(now));}
       case'lastMonth':{const lm=new Date(now.getFullYear(),now.getMonth()-1,1);const d=toISO(r.transactionDate);return!!d&&d.startsWith(ymOf(lm));}
@@ -3989,7 +4026,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
         debitTotal+=debit;
         if(r.nature==='Vendor Payment'){
           vendorPaymentTotal+=debit;
-          if(r.linkedInvoice)vendorPaymentLinked+=debit;
+          if(r.linkedInvoice||r.vendorAdvance)vendorPaymentLinked+=debit;
         }
         if(!r.nature)debitUnclassified+=debit;
       }
@@ -4011,14 +4048,14 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
   const [vendorInvoices,setVendorInvoices]=useState(()=>loadVendorInvoices(salonId));
   useEffect(()=>{if(view==='upload'||typeof rcBuild!=='function')return;const tm=setTimeout(()=>{try{const d=rcBuild(salonId,null);const by={};
       d.items.forEach(it=>{by[it.x.id]={it,bucket:it.bucket};});setRcMap({by,done:new Set(d.done.map(r=>r.id))});}catch(e){setRcMap(null);}},250);return()=>clearTimeout(tm);},[salonId,rows,vendorInvoices,rcTick,view]);
-  const okMatch=(r)=>{const m=matchOf(r);if(!m||!m.it||!m.it.s||rcBusy)return;const s=m.it.s;
+  const okMatch=(r)=>{const m=matchOf(r);if(!m||!m.it||!m.it.s||rcBusy||roBlock())return;const s=m.it.s;
     if(m.it.dup&&!confirm('This may be a duplicate of '+m.it.dup[0].transactionDate+'. Map it anyway as: '+s.label+'?'))return;
     if(m.bucket!=='sure'&&!confirm('Check this match before you confirm it:\n\n'+s.label+(s.why?'\n'+s.why:'')+'\n\nConfirm?'))return;
     setRcBusy(r.id);let e='';try{e=rcApply(salonId,m.it,s);}catch(x){e=(x&&x.message)||String(x);}setRcBusy(null);
     if(e){if(_addToast)_addToast(e,'warning',5000);return;}setRows(bankRowsFor(salonId));setVendorInvoices(loadVendorInvoices(salonId));setRcTick(k=>k+1);if(_addToast)_addToast('Mapped · '+s.label,'success',3000);};
   // ✓ Confirm all Sure — the same as Reconcile's "OK all Sure", across every month (duplicates and signed-off months left out).
   const sureList=rcMap?Object.values(rcMap.by).filter(m=>m.bucket==='sure'&&m.it.s&&!m.it.dup&&!(typeof rcLocked==='function'&&rcLocked(salonId,rcMonthKey(m.it.x.date)))).map(m=>m.it):[];
-  const confirmAllSure=()=>{const L=sureList;if(!L.length||rcBusy)return;
+  const confirmAllSure=()=>{const L=sureList;if(!L.length||rcBusy||roBlock())return;
     const byKind={};L.forEach(it=>{const k=String(it.s.label||'').split(/[ ·→]/)[0]||'Other';byKind[k]=(byKind[k]||0)+1;});
     if(!window.confirm('Confirm '+L.length+' “Sure” match'+(L.length===1?'':'es')+'?\n\n'+Object.entries(byKind).map(([k,n])=>'• '+k+': '+n).join('\n')+'\n\nPossible duplicates and signed-off months are left out. Each one can be undone in To map / reconcile → ↶ Recent changes.'))return;
     setRcBusy('all');let n=0;const errs=[];L.forEach(it=>{let e='';try{e=rcApply(salonId,it,it.s);}catch(x){e=(x&&x.message)||String(x);}if(e)errs.push((it.x.date||'')+' '+money(it.x.debit||it.x.credit)+': '+e);else n++;});setRcBusy(null);
@@ -4074,7 +4111,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
   };
   const saveAddInvoice=()=>{
     if(!addInvoiceRow)return;
-    const{row,vendor}=addInvoiceRow;
+    const{row,vendor}=addInvoiceRow;if(lineChangeOk(rows.find(r=>r.id===row.id)||row,'link','add an invoice paid by this line')===null)return;
     if(!addInvoiceForm.invoiceNo.trim()){faError('Enter an invoice number.');return;}
     if(!(Number(addInvoiceForm.amount)>0)){faError('Enter a valid invoice amount.');return;}
     if(!canBookInvoiceInMonth(invoiceBookMonthOf({invoiceDate:addInvoiceForm.invoiceDate||row.transactionDate}))){faError(invoiceMonthBlockMessage());return;}
@@ -4090,7 +4127,8 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
       vendorId:vendor.id,invoiceNo:addInvoiceForm.invoiceNo.trim(),invoiceDate:invoiceDateDmy,bookingDate:invoiceDateDmy,dueDate:'',
       amount:Number(addInvoiceForm.amount)||0,docNature:addInvoiceForm.docNature,desc:'Added from Bank Statement',attachment:null,
       igst:'',cgst:'',sgst:'',roundOff:'',freight:'',linkedPI:'',category:'',assetLines:[],
-      payments:[{paidAmount:Number(addInvoiceForm.amount)||0,paidDate:toISO(row.transactionDate),mode:'Bank Transfer',ref:row.refNo||'',note:'Recorded from Bank Statement (new invoice)',linkId}]
+      // paid by this line up to the bank amount: a bill bigger than the debit stays part-due
+      payments:[{paidAmount:Math.min(Number(addInvoiceForm.amount)||0,Number(row.debit)||0),paidDate:toISO(row.transactionDate),mode:'Bank Transfer',ref:row.refNo||'',note:'Recorded from Bank Statement (new invoice)',linkId}]
     };
     const updated=[...freshInvoices,newInv];
     saveVendorInvoices(updated,salonId);
@@ -4101,7 +4139,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
       return next;
     });
     setAddInvoiceRow(null);
-    toastSuccess('Invoice '+newInv.invoiceNo+' added and linked — recorded as fully paid against this transaction.');
+    {const amt=Number(addInvoiceForm.amount)||0,deb=Number(row.debit)||0;toastSuccess('Invoice '+newInv.invoiceNo+' added and linked — '+(amt>deb+0.5?money(deb)+' paid by this line, '+money(amt-deb)+' still due.':amt<deb-0.5?'fully paid; the other '+money(deb-amt)+' of this line is on account with '+vendor.name+'.':'recorded as fully paid against this transaction.'));}
   };
   // ── Settle Salary / Incentive against one OR MORE employees directly from a Bank Statement
   // debit row — parallel to the Vendor invoice-link flow above, but against Salary Working's /
@@ -4258,6 +4296,9 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
       ||DAILY_INCENTIVE_CATEGORIES_ALL.some(cat=>l.dailyIncentive[cat].sel&&Number(l.dailyIncentive[cat].amt)>0);
     const activeLines=empPayLines.filter(lineIsActive);
     if(!activeLines.length){faError('Tick Salary, Incentive and/or Daily Incentive for at least one employee, with an amount.');return;}
+    {const tot=activeLines.reduce((t,l)=>t+(l.selSalary?Number(l.salaryAmt)||0:0)+(l.selIncentive?Number(l.incentiveAmt)||0:0)+DAILY_INCENTIVE_CATEGORIES_ALL.reduce((u,c)=>u+(l.dailyIncentive[c].sel?Number(l.dailyIncentive[c].amt)||0:0),0),0),deb=Number(row.debit)||0;
+     if(tot>deb+1){faError(money(tot)+' is more than this bank debit ('+money(deb)+') — reduce the amounts.');return;}}
+    if(lineChangeOk(rows.find(r=>r.id===row.id)||row,'link','settle salary / incentive from this line')===null)return;
     const settlements=activeLines.map(l=>{
       const salaryAmt=l.selSalary?(Number(l.salaryAmt)||0):0;
       const incentiveAmt=l.selIncentive?(Number(l.incentiveAmt)||0):0;
@@ -4281,7 +4322,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
     const total=settlements.reduce((s,e)=>s+e.salary+e.incentive+e.dailyIncentive,0);
     toastSuccess('Recorded '+money(total)+' across '+settlements.length+' employee'+(settlements.length===1?'':'s')+' ('+settlements.map(e=>e.employeeName).join(', ')+').');
   };
-  const unlinkEmployeePay=(row)=>{
+  const unlinkEmployeePay=(row)=>{if(roBlock())return;
     if(bankEditGuard(salonId,row,'unlink','')===null)return;
     noteBankBigChange(salonId,row,'Unlinked');
     if(!bankLockOk(salonId,row,'unlink a mapped line'))return;
@@ -4339,7 +4380,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
   const updateAdvanceLine=(employeeId,field,value)=>setAdvanceLines(prev=>prev.map(l=>l.employeeId===employeeId?{...l,[field]:value}:l));
   const saveAdvanceRecord=()=>{
     if(!advanceRow)return;
-    const{row}=advanceRow;
+    const{row}=advanceRow;if(lineChangeOk(rows.find(r=>r.id===row.id)||row,'link','record an advance from this line')===null)return;
     const freshAdvances=loadAdvances(salonId);
     let n=Math.max(0,...freshAdvances.map(a=>Number(String(a.id||'').replace(/\D/g,''))||0));
     const created=[];
@@ -4382,7 +4423,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
     toastSuccess('Recorded '+money(total)+' across '+created.length+' Advance'+(created.length===1?'':'s')+' for '+created.map(c=>c.employeeName).join(', ')+
       (linkedCount?' ('+linkedCount+' linked to existing, '+newCount+' new)':'')+'.');
   };
-  const unlinkAdvance=(row)=>{
+  const unlinkAdvance=(row)=>{if(roBlock())return;
     if(bankEditGuard(salonId,row,'unlink','')===null)return;
     noteBankBigChange(salonId,row,'Unlinked');
     if(!bankLockOk(salonId,row,'unlink a mapped line'))return;
@@ -4408,9 +4449,19 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
     toastInfo('Unlinked.');
   };
   const {success:toastSuccess,info:toastInfo,error:faError}=useToast();
+  // View only (Reviewer / Owner / Auditor, or no edit right on Bank Statement): nothing on this screen changes the statement.
+  const bankRO=(typeof bankMapReadOnly==='function'&&bankMapReadOnly(salonId))||!canEditBank;
+  const roBlock=()=>{if(!bankRO)return false;toastInfo('View only — you can look at the bank statement but not change it.');return true;};
+  // Removes lines: month Final / already-in-Tally checks, links released (bills, salary, advances), kept in 🗂 Deleted lines.
+  const removeLines=(list,why,ask)=>{if(roBlock()||!list||!list.length)return false;const note=bankDeleteCheck(salonId,list);if(note===null)return false;
+    if(ask&&!window.confirm(ask+note+(typeof bdOn==='function'&&bdOn(salonId)?'\n\n(You can put the lines back with “↩ Undo last delete” — their links are not restored.)':'')))return false;
+    if(typeof bdStash==='function')bdStash(salonId,list.map(bankUnlinked),why);const rel=bankReleaseLinks(salonId,list);const ids=new Set(list.map(r=>r.id));
+    setRows(prev=>prev.filter(r=>!ids.has(r.id)));setVendorInvoices(loadVendorInvoices(salonId));
+    if(rel.bills||rel.salary||rel.advances)toastInfo('Released: '+[rel.bills&&rel.bills+' bill payment line(s)',rel.salary&&rel.salary+' salary / incentive settlement(s)',rel.advances&&rel.advances+' advance(s)'].filter(Boolean).join(', ')+'.');
+    return true;};
   const invBalance=(inv)=>Number(inv.amount)-inv.payments.reduce((s,p)=>s+Number(p.paidAmount),0);
   const linkSelectedInvoices=()=>{
-    if(!linkRow)return;
+    if(!linkRow)return;if(lineChangeOk(rows.find(r=>r.id===linkRow.id)||linkRow,'link','link invoices to this line')===null)return;
     // linkSelected/linkAllocations are keyed by inv.id (see toggleInvoiceSelect) — match against
     // that, not invoiceKeyFor, so invoices with the same/blank Invoice No stay independently
     // selectable and never get linked or amount-mixed together.
@@ -4446,7 +4497,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
     setLinkRow(null);
     toastSuccess('Linked — '+money(totalAllocated)+' allocated across '+allocations.length+' invoice'+(allocations.length===1?'':'s')+' ('+linkedNos.join(', ')+').');
   };
-  const unlinkRow=(row)=>{
+  const unlinkRow=(row)=>{if(roBlock())return;
     if(bankEditGuard(salonId,row,'unlink','')===null)return;
     noteBankBigChange(salonId,row,'Unlinked');
     if(!bankLockOk(salonId,row,'unlink a mapped line'))return;
@@ -4477,7 +4528,8 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
   const autoLinkVendorPayments=(opts)=>{
     const o=opts||{};const none={linkedIds:new Set(),count:0,total:0};
     const freshInvoices=loadVendorInvoices(salonId);
-    const candidates=rows.filter(r=>r.debit>0&&!r.linkedInvoice&&!(r.linkedEmployeePay&&r.linkedEmployeePay.length)&&(!o.onlyIds||o.onlyIds.has(r.id)));
+    // only a line free to be a supplier payment: no Nature or Vendor Payment, not an advance, not Final / in Tally
+    const candidates=rows.filter(r=>r.debit>0&&!bankLineLinked(r)&&(!r.nature||r.nature==='Vendor Payment')&&!bankBulkBlocker(salonId,r,'Vendor Payment')&&(!o.onlyIds||o.onlyIds.has(r.id)));
     if(!candidates.length){if(!o.quiet)toastInfo('Nothing to link — every debit row is already linked (or there are no debit rows).');return none;}
     // Tracked by inv.id (always unique), not invoiceKeyFor(inv) (vendorId+invoiceNo) — two open
     // invoices for the same vendor with a blank or duplicated Invoice No would otherwise collide
@@ -4486,9 +4538,9 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
     const rowToInvId=new Map(); // row.id -> invoice.id
     let noVendorCount=0,needsReviewCount=0;
     candidates.forEach(r=>{
-      const vendor=findVendorMatch(r.description,vendors);
+      const vendor=resolvedVendorFor(r); // the vendor picked on the line (or “No vendor”), else the one named in the narration
       if(!vendor){noVendorCount++;return;}
-      const openInv=freshInvoices.filter(inv=>inv.vendorId===vendor.id&&invBalance(inv)>0&&!usedInvoiceIds.has(inv.id)&&!invoiceNeedsApproval(inv,salonId));
+      const openInv=freshInvoices.filter(inv=>inv.vendorId===vendor.id&&inv.docNature!=='Performa Invoice'&&!(typeof isReducingNote==='function'&&isReducingNote(inv))&&invBalance(inv)>0&&!usedInvoiceIds.has(inv.id)&&!invoiceNeedsApproval(inv,salonId));
       const amountMatches=openInv.filter(inv=>Math.abs(invBalance(inv)-r.debit)<1);
       if(amountMatches.length===1){
         usedInvoiceIds.add(amountMatches[0].id);
@@ -4531,8 +4583,8 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
   // same settleEmployeePayFor + linkedEmployeePay record as Settle Pay, so \ud83d\udd17 Unlink reverses it. \u2500\u2500
   const autoLinkSalaryPayments=(opts)=>{
     const o=opts||{};
-    const candidates=rows.filter(r=>r.debit>0&&!r.linkedInvoice&&!(r.linkedEmployeePay&&r.linkedEmployeePay.length)
-      &&(!o.onlyIds||o.onlyIds.has(r.id))&&!(o.skipIds&&o.skipIds.has(r.id)));
+    const candidates=rows.filter(r=>r.debit>0&&!bankLineLinked(r)&&(!r.nature||['Salary','Incentive'].includes(r.nature))&&!(r.vendorOverride&&!String(r.vendorOverride).startsWith('EMP:'))
+      &&!bankBulkBlocker(salonId,r,'Salary')&&(!o.onlyIds||o.onlyIds.has(r.id))&&!(o.skipIds&&o.skipIds.has(r.id)));
     const{settledByRow,total}=autoSettleSalaryRows(salonId,candidates);
     if(settledByRow.size)setRows(prev=>{
       const next=prev.map(r=>settledByRow.has(r.id)?{...r,linkedEmployeePay:settledByRow.get(r.id),nature:r.nature||(settledByRow.get(r.id)[0].salary?'Salary':'Incentive')}:r);
@@ -4552,7 +4604,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
     if(s.count)parts.push(s.count+' salary/incentive payment'+(s.count===1?'':'s')+' ('+money(s.total)+')');
     return parts.length?'Auto-linked '+parts.join(' and ')+' \u2014 exact amount matches only; \ud83d\udd17 Unlink on a row undoes it.':'';
   };
-  const autoLinkButton=()=>{
+  const autoLinkButton=()=>{if(roBlock())return;
     const msg=autoLinkAll();
     if(msg)toastSuccess(msg);
     else toastInfo('No confident matches \u2014 a payment is linked automatically only when the vendor or employee is recognised in the narration and the amount matches an open invoice / unpaid salary exactly. Use \ud83d\udd17 Link or Settle Pay on individual rows for the rest.');
@@ -4562,7 +4614,8 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
   // so they show as AI suggestions; the Nature dropdown still changes them as usual. ──
   const [aiBusy,setAiBusy]=useState(false);
   const aiTagRows=async()=>{
-    const todo=rows.filter(r=>!r.nature&&!r.linkedInvoice&&!(r.linkedEmployeePay&&r.linkedEmployeePay.length)&&(r.debit||r.credit));
+    if(roBlock())return;
+    const todo=rows.filter(r=>!r.nature&&!bankLineLinked(r)&&!bankBulkBlocker(salonId,r,'')&&(r.debit||r.credit));
     if(!todo.length){toastInfo('Every row already has a Nature.');return;}
     setAiBusy(true);
     try{
@@ -4575,7 +4628,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
         (res.items||[]).forEach(x=>{if(x.nature&&x.confidence!=='low')byId.set(x.i,x);});
       }
       if(byId.size)setRows(prev=>{
-        const next=prev.map(r=>{const x=byId.get(r.id);if(!x||r.nature)return r;
+        const next=prev.map(r=>{const x=byId.get(r.id);if(!x||r.nature||bankBulkBlocker(salonId,r,x.nature))return r;
           return{...r,nature:x.nature,aiTagged:true,...(x.nature==='Vendor Payment'&&x.vendor?{vendorOverride:x.vendor}:{})};});
         saveBankStatementRows(next,salonId);return next;
       });
@@ -4605,6 +4658,8 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
     React.createElement(BankStaleStrip,{salonId}),
     React.createElement(BankBalanceStrip,{salonId,rows}),
     React.createElement(UnmappedMonthsStrip,{salonId,rows,onMap:(id,patch)=>setRows(p=>p.map(r=>r.id===id?{...r,...patch}:r)),onInvoicesChanged:()=>setVendorInvoices(loadVendorInvoices(salonId))}),
+    mondayGuess.length>0&&React.createElement('div',{style:{background:'rgba(255,159,67,0.08)',border:'1px solid rgba(255,159,67,0.35)',borderRadius:'var(--r)',padding:'8px 12px',marginBottom:12,fontSize:12.5}},
+      '📅 ',React.createElement('b',null,mondayGuess.length+' Monday card / UPI settlement'+(mondayGuess.length===1?' is':'s are')+' dated Sunday'),' (the day before) — a Monday payout often holds Saturday’s sales too. Check their Date as per Cradlee against the Collection Sheet ('+mondayGuess.slice(0,4).map(r=>r.transactionDate).join(', ')+(mondayGuess.length>4?' …':'')+').'),
     setDtMismatch.length>0&&React.createElement('div',{style:{background:'rgba(224,82,82,0.08)',border:'1px solid rgba(224,82,82,0.35)',borderRadius:'var(--r)',padding:'8px 12px',marginBottom:12,fontSize:12.5,display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}},
       React.createElement('span',null,'⚠ ',React.createElement('b',null,setDtMismatch.length+' settlement line'+(setDtMismatch.length===1?'':'s')),' have a Date as per Cradlee different from the sale date in the bank narration (SETDT), e.g. '+(setDtMismatch[0].transactionDate||'')+': '+(setDtMismatch[0].cradleeDate||'blank')+' instead of '+settlementDateFromNarration(setDtMismatch[0].description)+'. Collection Reco adds bank credits by this date.'),
       React.createElement('button',{className:'btn btn-primary btn-sm',onClick:fixSetDt},'Fix from narration')),
@@ -4619,15 +4674,15 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
         ),
         React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:downloadTemplate},'⬇ Download '+bank+' Template'),
         rows.length>0&&React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:e=>{exportData();if(window.flashButton)window.flashButton(e.currentTarget,'success');}},'⬇ Export Mapped Data'),
-        rows.length>0&&React.createElement('button',{className:'btn btn-ghost btn-sm',title:'Re-apply the classification rules to Nature and Date as per Cradlee for every row, overwriting what\'s there now',onClick:reclassifyExisting},'🪄 Re-classify Nature & Dates'),
+        rows.length>0&&!bankRO&&React.createElement('button',{className:'btn btn-ghost btn-sm',title:'Re-apply the classification rules to Nature and Date as per Cradlee for every row, overwriting what\'s there now',onClick:reclassifyExisting},'🪄 Re-classify Nature & Dates'),
         rows.length>0&&React.createElement('button',{className:'btn btn-ghost btn-sm',title:'Scan every unlinked debit: link it to a Vendor Sheet invoice, or settle an employee’s Salary / Incentive, when the vendor or employee is named in the narration AND the amount matches exactly — anything ambiguous is left for manual review. New imports are auto-linked the same way.',onClick:autoLinkButton},'🔗 Auto-Link Payments'),
         rows.length>0&&React.createElement('button',{className:'btn btn-ghost btn-sm'+(aiBusy?' btn-loading':''),disabled:aiBusy,title:'Ask the AI to suggest a Nature for every row that has none yet (needs the AI key in Master Settings). Only confident suggestions are applied; they show a 🤖 mark.',onClick:aiTagRows},aiBusy?'AI tagging…':'🤖 AI: tag untagged rows'),
         React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>setShowRulesModal(true)},'ℹ️ How classification works'),
         typeof BankUndoBar==='function'&&React.createElement(BankUndoBar,{sid:salonId,rows,setRows,onMessage:setMessage}),
         selected.size>0&&typeof BankSentButtons==='function'&&React.createElement(BankSentButtons,{sid:salonId,ids:[...selected],rows,onDone:()=>setSelected(new Set())}),
         selected.size>1&&typeof BankBulkBar==='function'&&React.createElement(BankBulkBar,{sid:salonId,ids:[...selected],rows,natures,update,onDone:()=>setSelected(new Set())}),
-        selected.size>0&&React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(255,107,107,.15)',border:'1px solid rgba(255,107,107,.4)',color:'var(--red)',fontWeight:600},onClick:deleteSelected},'🗑 Delete Selected ('+selected.size+')'),
-        rows.length>0&&React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(255,107,107,.1)',border:'1px solid rgba(255,107,107,.3)',color:'var(--red)'},onClick:clearData},'Clear Data')
+        selected.size>0&&!bankRO&&React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(255,107,107,.15)',border:'1px solid rgba(255,107,107,.4)',color:'var(--red)',fontWeight:600},onClick:deleteSelected},'🗑 Delete Selected ('+selected.size+')'),
+        rows.length>0&&!bankRO&&React.createElement('button',{className:'btn btn-sm',style:{background:'rgba(255,107,107,.1)',border:'1px solid rgba(255,107,107,.3)',color:'var(--red)'},onClick:clearData},'Clear Data')
       )
     ),
     // Bank → Statement tab (view 'lines'): the upload cards below are on the Bank → Upload tab instead.
@@ -5105,7 +5160,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
               return React.createElement('td',{'data-xr':ri,'data-xc':12,style:{whiteSpace:'nowrap',fontSize:11.5,background:cellRange.isSelected(ri,12)?'rgba(47,95,224,0.12)':undefined}},mb.how?React.createElement('span',null,React.createElement('span',{className:'bsm-badge '+(C[mb.how]||'bsm-done')},mb.how),mb.by?React.createElement('div',{style:{color:'var(--text3)',marginTop:2}},mb.by+' · '+mb.when):null):'—');})(),
             React.createElement('td',null,
               BS_RO&&React.createElement('button',{type:'button',className:'btn btn-ghost btn-sm',title:'Map or change this line in To map / reconcile',onClick:()=>bsOpenInMap(r,onNavTab)},'🔁 Map'),
-              React.createElement('button',{'aria-label':'Delete',className:'btn btn-ghost btn-sm',style:{color:'var(--red)'},title:'Delete this transaction',onClick:()=>{if(confirm('Delete this transaction?'))setRows(prev=>prev.filter(x=>x.id!==r.id));}},React.createElement(IconTrash,{size:14}))
+              React.createElement('button',{'aria-label':'Delete',className:'btn btn-ghost btn-sm',style:{color:'var(--red)'},title:'Delete this transaction',onClick:()=>removeLines([r],'Delete line','Delete this transaction ('+(r.transactionDate||'')+', '+money(Number(r.debit)||Number(r.credit)||0)+')?')},React.createElement(IconTrash,{size:14}))
             )
           )))
         ))

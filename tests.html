@@ -1406,6 +1406,24 @@
           ['[["Cat",1000],["IGST Input",180]]',true,'[["Cat",1000],["IGST Input",180],["Rounding",1]]',true,true,false,false,true,true,true,true,true,true,1,0,1,true,false,true,'GONE1',true]);
       }catch(err){results.push({name:'Tally Export review: balanced bills, mapped GST ledgers, duty head, state, voucher ids, bank date, payment match, per-bill GST, books journals to yesterday, deletions',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Bank Statement review fixes.
+        const A=99985;if(!SALONS.some(x=>x.id===A))SALONS.push({id:A,name:'BsT — X',status:'Active'});
+        const rows=[{id:5,transactionDate:'10/05/2026',description:'NEFT LOREAL',debit:1000,credit:0,linkedInvoice:'V1|B1'},{id:6,transactionDate:'11/05/2026',description:'X',debit:50,credit:0}];
+        saveBankStatementRows(rows,A);
+        saveVendorInvoices([{id:'VI-1',vendorId:'V1',invoiceNo:'B1',amount:1000,payments:[{id:'P1',paidAmount:1000,paidDate:'2026-05-10',mode:'Bank Transfer',linkId:'bank-5'},{id:'P2',paidAmount:10,paidDate:'2026-05-10',mode:'NEFT',linkId:'bank-5',bankLinkedManual:true}]}],A);
+        saveTallyPushed(A,{inv:{},bank:{9:{at:'x',sig:'s'}},pay:{},payroll:{}});
+        const ids1=bankAllocIds(A,rows,2);const ids2=bankAllocIds(A,[],1);
+        const note=bankDeleteCheck(A,[rows[0]]);const rel=bankReleaseLinks(A,[rows[0]]);const inv=loadVendorInvoices(A)[0];
+        const base=[{id:1,n:'a'},{id:2,n:'b'},{id:3,n:'c'}],mine=[{id:1,n:'A'},{id:3,n:'c'},{id:4,n:'d'}],theirs=[{id:1,n:'a'},{id:2,n:'b'},{id:3,n:'C'},{id:7,n:'z'}];
+        const mg=bankMergeRows(base,mine,theirs).map(r=>r.id+r.n).sort().join(',');
+        const blk=[bankBulkBlocker(A,{id:9,transactionDate:'01/05/2026',debit:5},''),bankBulkBlocker(A,rows[0],''),bankBulkBlocker(A,rows[0],'',{linkedOk:true}),bankBulkBlocker(A,rows[1],'')];
+        const un=bankUnlinked({id:1,linkedInvoice:'x',linkedEmployeePay:[1],vendorAdvance:{amount:1}});
+        ['salonos_bank_id_hw','salonos_vendor_invoices'].forEach(k=>safeLocalSet(outletKey(k,A),k==='salonos_vendor_invoices'?'[]':''));saveBankStatementRows([],A);saveTallyPushed(A,{inv:{},bank:{},pay:{},payroll:{}});
+        eq('Bank Statement review: ids never reused, line-by-line save, links released on delete, delete checks, bulk blocker',
+          [ids1.join(),ids2.join(),/1 of them is linked/.test(note||''),rel.bills,inv.payments.length,inv.payments[0].id,!!inv.payments[0].linkId,mg,blk.join('|'),JSON.stringify(un)],
+          ['10,11','12',true,1,1,'P2',false,'1A,3C,4d,7z','already in Tally|linked||','{"id":1,"linkedInvoice":""}']);
+      }catch(err){results.push({name:'Bank Statement review: ids never reused, line-by-line save, links released on delete, delete checks, bulk blocker',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);
