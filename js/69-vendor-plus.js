@@ -145,13 +145,15 @@ function VendorPlusButtons({sid,invoices,setInvoices,vendors}){
     if(b.kind==='bill'){
       const inv={...b.obj};const dse=(inv.payments||[]).filter(p=>p.note==='Auto-recorded from Daily Sales & Exp');
       inv.payments=(inv.payments||[]).filter(p=>p.note!=='Auto-recorded from Daily Sales & Exp');
-      setInvoices(prev=>{const has=prev.some(x=>x.id===inv.id);const id=has?nextPrefixedId(prev,'VI-',4):inv.id;return[...prev,{...inv,id}];});
+      setInvoices(prev=>{const has=prev.some(x=>x.id===inv.id);const id=has?vendorInvNewId(sid,prev):inv.id;return[...prev,{...inv,id}];});
+      (inv.payments||[]).forEach(p=>{if(p.dseCash)dseAddPaymentAmountFor(sid,inv.category,p.paidDate,p.paidAmount);}); // cash paid from Vendors goes back into Daily Sales & Exp
       vpHistAdd(sid,inv.id,'Restored from deleted invoices',[]);
       window.alert('Invoice '+(inv.invoiceNo||'')+' restored.'+(dse.length?' Its cash payment of '+vpR(dse.reduce((t,p)=>t+Number(p.paidAmount||0),0))+' from Daily Sales & Exp was cleared there when the bill was deleted — enter it again in Daily Sales & Exp.':''));
     }else{
       const id=b.meta&&b.meta.invoiceId;const cur=invoices.find(x=>x.id===id);
       if(!cur){window.alert('The invoice this payment belonged to is not in Vendors any more — restore the invoice first.');return;}
       setInvoices(prev=>prev.map(x=>x.id===id?{...x,payments:[...(x.payments||[]).filter(p=>p.id!==b.obj.id),b.obj]}:x));
+      if(b.obj.dseCash)dseAddPaymentAmountFor(sid,cur.category,b.obj.paidDate,b.obj.paidAmount);
       vpHistAdd(sid,id,'Payment restored',[['Payment','',vpR(b.obj.paidAmount)+' on '+(b.obj.paidDate||'')]]);
     }
     vpBinSave(sid,vpBinLoad(sid).filter(x=>x.id!==b.id));t(x=>x+1);

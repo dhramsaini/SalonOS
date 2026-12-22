@@ -200,7 +200,7 @@ function BulkBankMatch({sid,invoices,setInvoices,needsApproval,isLocked,invoiceK
     if(!window.confirm('Record '+go.length+' payment(s) from the bank statement and map each bank line to its invoice?\n\n'+go.slice(0,10).map(o=>'• '+(o.v?o.v.name:o.i.vendorId)+' '+o.i.invoiceNo+' ← '+o.r.transactionDate+' '+R(o.r.debit)).join('\n')+(go.length>10?'\n• …':'')))return;
     const snapInv=invoices,snapBank=loadBankStatementRows(sid);
     setInvoices(prev=>prev.map(inv=>{const o=go.find(x=>x.i.id===inv.id);if(!o)return inv;const ps=inv.payments||[];
-      return{...inv,payments:[...ps,{id:nextPrefixedId(ps,'PMT-',3),paidAmount:Number(o.r.debit),paidDate:tallyIsoOf(o.r.transactionDate),mode:'Bank Transfer',ref:o.r.refNo||'',note:'Mapped from bank statement (bulk)',linkId:'bank-'+o.r.id}]};}));
+      return{...inv,payments:[...ps,{id:vendorPayNewId(sid,{id:inv.id,payments:ps}),paidAmount:Number(o.r.debit),paidDate:tallyIsoOf(o.r.transactionDate),mode:'Bank Transfer',ref:o.r.refNo||'',note:'Mapped from bank statement (bulk)',linkId:'bank-'+o.r.id}]};}));
     const fresh=loadBankStatementRows(sid);const map={};go.forEach(o=>{map[String(o.r.id)]=invoiceKeyFor(o.i);});
     const upd=fresh.map(r=>map[String(r.id)]?{...r,linkedInvoice:map[String(r.id)]}:r);saveBankStatementRows(upd,sid);onBankChange&&onBankChange(upd);
     try{logAuditEvent(sid,{entity:'Vendor Payment',entityId:'bulk-bank',action:'Mapped from bank statement',summary:go.length+' invoice(s): '+go.slice(0,10).map(o=>o.i.invoiceNo).join(', ')});}catch(e){}

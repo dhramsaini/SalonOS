@@ -996,7 +996,7 @@ function DailySalesSheet({salon,period,onRequestVendorPayment,user}={}){
         const a=allocs.find(x=>x.id===i.id);
         const base=i.id===cur.id?cur:i;
         if(!a)return base;
-        const paymentId=nextPrefixedId(base.payments||[],'PMT-',3);
+        const paymentId=vendorPayNewId(salonId,base);
         entries.push({id:nextPrefixedId(entries,'IE-',3),invoiceId:i.id,paymentId,amount:a.alloc});
         return{...base,payments:[...(base.payments||[]),{id:paymentId,paidAmount:a.alloc,paidDate:payDate,mode:'Cash',ref:'',note,multiPayGroup:tag}]};
       });
@@ -1016,7 +1016,7 @@ function DailySalesSheet({salon,period,onRequestVendorPayment,user}={}){
       const idx=invoices.findIndex(inv=>inv.id===payload.invoiceId);
       if(idx<0){dseToastErr('Could not find that invoice anymore — it may have been deleted in Vendor Sheet.');setShowInvoiceForm(null);return;}
       const inv=invoices[idx];
-      const paymentId=nextPrefixedId(inv.payments||[],'PMT-',3);
+      const paymentId=vendorPayNewId(salonId,inv);
       const nextPayments=[...(inv.payments||[]),{id:paymentId,paidAmount:paid,paidDate:payDate,mode:'Cash',ref:'',note:'Auto-recorded from Daily Sales & Exp'}];
       const nextInvoices=[...invoices];nextInvoices[idx]={...inv,...invFields,linkedPI:inv.linkedPI||'',payments:nextPayments};
       if(!confirmNoDuplicatePayment(inv,nextInvoices[idx]))return;
@@ -1059,7 +1059,7 @@ function DailySalesSheet({salon,period,onRequestVendorPayment,user}={}){
 
     // mode: 'create'
     const invoices=loadVendorInvoices(salonId);
-    const newId=nextPrefixedId(invoices,'VI-',4);
+    const newId=vendorInvNewId(salonId,invoices);
     const paymentId='PMT-001';
     const entryId=nextPrefixedId(getInvEntries(payDate,payload.ri),'IE-',3);
     const ok=commitInvEntries(payDate,payload.ri,[...getInvEntries(payDate,payload.ri),{id:entryId,invoiceId:newId,paymentId,amount:paid}]);

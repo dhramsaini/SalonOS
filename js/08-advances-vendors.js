@@ -947,15 +947,19 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const BLANK_PAY={invoiceId:null,editingPaymentId:null,paidAmount:'',paidDate:localTodayIso(),mode:'NEFT',ref:'',note:'',fromDailySales:false};
 
   const [vendors,setVendors]=useState(()=>loadVendors(salonId));
-  useEffect(()=>{saveVendors(vendors,salonId);},[vendors,salonId]);
+  // Saved vendor by vendor into what is stored now (bankMergeRows, js/33): a change made meanwhile elsewhere is kept.
+  const vendorsBaseRef=useRef(vendors);
+  useEffect(()=>{const base=vendorsBaseRef.current;if(base===vendors)return;const st=loadVendors(salonId);const S=JSON.stringify;let next=vendors;
+    if(S(st)!==S(base)&&S(st)!==S(vendors))next=bankMergeRows(base,vendors,st);
+    saveVendors(next,salonId);vendorsBaseRef.current=next;if(next!==vendors)setVendors(next);},[vendors,salonId]);
   const {success:toastSuccess,error:toastError,toast:invToast,info:toastInfo}=useToast();
-  const vendIsLocked=(dateStr)=>{
+  const vendIsLocked=(dateStr0)=>{const dateStr=toISO(dateStr0)||dateStr0;
     const p=String(dateStr||'').split('-');
     if(p.length!==3)return false;
     return isVendorMonthLockedFor(salonId,Number(p[0]),Number(p[1])-1)||isBackdateBlocked(salonId,dateStr);
   };
   const [showVL,setShowVL]=useState(false); // Vendors → 🔒 Months (js/66)
-  const vendBlockIfLocked=(dateStr)=>{
+  const vendBlockIfLocked=(dateStr0)=>{const dateStr=toISO(dateStr0)||dateStr0;
     if(!vendIsLocked(dateStr))return false;
     {const p=String(dateStr||'').split('-');if(p.length===3&&!isVendorMonthLockedFor(salonId,Number(p[0]),Number(p[1])-1)){toastError(backdateBlockMessage(salonId));return true;}}
     toastError(typeof vendorLockedMessage==='function'?vendorLockedMessage(salonId,dateStr):monthLockedMessage(salonId,dateStr));
@@ -970,7 +974,18 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     {vendorId:'V004',invoiceNo:'TF-2024-007',invoiceDate:'2024-01-15',amount:28000,dueDate:'2024-03-15',desc:'AC servicing + chair repair',attachment:null,docNature:'Tax Invoice',bookingDate:'2024-01-15',igst:'',cgst:'',sgst:'',roundOff:'',linkedPI:'',payments:[]},
   ];
   const [invoices,setInvoices]=useState(()=>loadVendorInvoices(salonId));
-  useEffect(()=>{saveVendorInvoices(invoices,salonId);},[invoices,salonId]);
+  // Saved bill by bill into what is stored now: a payment or link added meanwhile by Bank Statement, Daily Sales & Exp,
+  // another tab or another device is not overwritten. What the save refused (a locked month) shows as stored.
+  const invBaseRef=useRef(invoices);
+  useEffect(()=>{const base=invBaseRef.current;if(base===invoices)return;const st=loadVendorInvoices(salonId);const S=JSON.stringify;let next=invoices;
+    if(S(st)!==S(base)&&S(st)!==S(invoices))next=bankMergeRows(base,invoices,st);
+    saveVendorInvoices(next,salonId);const saved=loadVendorInvoices(salonId);const fin=S(saved)===S(next)?next:saved;
+    invBaseRef.current=fin;if(fin!==invoices)setInvoices(fin);},[invoices,salonId]);
+  useEffect(()=>{let tm=null;const pull=()=>{clearTimeout(tm);tm=setTimeout(()=>{const S=JSON.stringify;
+      const st=loadVendorInvoices(salonId);const b=invBaseRef.current;if(S(st)!==S(b)){invBaseRef.current=st;setInvoices(cur=>cur===b?st:bankMergeRows(b,cur,st));}
+      const sv=loadVendors(salonId);const bv=vendorsBaseRef.current;if(S(sv)!==S(bv)){vendorsBaseRef.current=sv;setVendors(cur=>cur===bv?sv:bankMergeRows(bv,cur,sv));}
+      try{setBankRows(loadBankStatementRows(salonId));}catch(e){}},400);};
+    ['focus','storage','fd-bills-changed'].forEach(n=>window.addEventListener(n,pull));return()=>{clearTimeout(tm);['focus','storage','fd-bills-changed'].forEach(n=>window.removeEventListener(n,pull));};},[salonId]);
 
   const [tab,setTab]=useState('master'); // opens on the vendor grid
   const [invView,setInvView]=useState('all'); // all | month | pending | pendingMonth          // 'master' | 'invoices' | 'outstanding' | 'performa' | 'dashboard'
@@ -979,18 +994,20 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   // marked paid immediately, instead of leaving the person to go find it manually.
   useEffect(()=>{
     if(!pendingVendorCategory)return;
-    const match=invoices.find(inv=>inv.docNature!=='Performa Invoice'&&(inv.category||'')===pendingVendorCategory&&(Number(inv.amount)-(inv.payments||[]).reduce((s,p)=>s+Number(p.paidAmount||0),0))>0);
+    const open=invoices.filter(inv=>inv.docNature!=='Performa Invoice'&&!isReducingNote(inv)&&(inv.category||'')===pendingVendorCategory&&(Number(inv.amount)-(inv.payments||[]).reduce((s,p)=>s+Number(p.paidAmount||0),0))>0.5);
+    // Several open bills of the category: the list is filtered to them to pick from (never the first one guessed).
+    if(open.length!==1){setFilterCat(pendingVendorCategory);setInvView('pending');setTab('invoices');if(open.length)toastInfo(open.length+' bills of '+pendingVendorCategory+' are open — pick the one this payment is for.');}
+    const match=open.length===1?open[0]:null;
     if(match){
-      const bal=Number(match.amount)-(match.payments||[]).reduce((s,p)=>s+Number(p.paidAmount||0),0);
       // Mode:'Cash' — this trigger only ever fires from a Daily Sales & Exp payment entry, and
       // that sheet is the cash register, so the payment behind it is genuinely cash, not the
       // generic 'NEFT' default this form normally opens with. paidDate likewise comes from the
       // actual day column that was entered on Daily Sales & Exp, not today's real-world date —
       // falls back to BLANK_PAY's today-default only if somehow not provided.
-      setPayForm({...BLANK_PAY,invoiceId:match.id,paidAmount:bal,mode:'Cash',fromDailySales:true,...(pendingVendorPaymentDate?{paidDate:pendingVendorPaymentDate}:{})});
-      setShowPayModal(true);
+      // The amount is typed — the bill's balance is not assumed to be what was paid.
+      setPayForm({...BLANK_PAY,invoiceId:match.id,paidAmount:'',mode:'Cash',fromDailySales:true,...(pendingVendorPaymentDate?{paidDate:pendingVendorPaymentDate}:{})});
+      setShowPayModal(true);setTab('outstanding');
     }
-    setTab('outstanding');
     if(onConsumePendingVendorCategory)onConsumePendingVendorCategory();
   },[pendingVendorCategory,pendingVendorPaymentDate]);
   const [showVendorModal,setShowVendorModal]=useState(false);
@@ -1048,7 +1065,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     const tot=plan.reduce((t,x)=>t+x.a,0);
     if(ask!==false&&!window.confirm('Adjust the advance paid to '+getVendorName(cur.vendorId)+' against invoice '+cur.invoiceNo+'?\n\n'+plan.map(x=>'• '+rupee(x.a)+' from the bank payment of '+x.r.transactionDate+(x.r.vendorAdvance.pi?' (advance against PI '+String(x.r.vendorAdvance.pi).split('|').slice(1).join('|')+')':'')).join('\n')+'\n\nThe invoice balance goes down by '+rupee(tot)+'.'))return;
     const key=invoiceKeyFor(cur);
-    setInvoices(prev=>prev.map(i=>{if(i.id!==cur.id)return i;const ps=[...(i.payments||[])];plan.forEach(x=>ps.push({id:nextPrefixedId(ps,'PMT-',3),paidAmount:x.a,paidDate:toISO(x.r.transactionDate)||localTodayIso(),mode:'Bank Transfer',ref:x.r.refNo||'',note:'Advance adjusted — paid '+(x.r.transactionDate||''),linkId:'bank-'+x.r.id,advanceAdjusted:true}));return{...i,payments:ps};}));
+    setInvoices(prev=>prev.map(i=>{if(i.id!==cur.id)return i;const ps=[...(i.payments||[])];plan.forEach(x=>ps.push({id:vendorPayNewId(salonId,{id:i.id,payments:ps}),paidAmount:x.a,paidDate:toISO(x.r.transactionDate)||localTodayIso(),mode:'Bank Transfer',ref:x.r.refNo||'',note:'Advance adjusted — paid '+(x.r.transactionDate||''),linkId:'bank-'+x.r.id,advanceAdjusted:true}));return{...i,payments:ps};}));
     const fresh=loadBankStatementRows(salonId);const upd=fresh.map(r=>{const x=plan.find(q=>q.r.id===r.id);if(!x||!r.vendorAdvance)return r;
       const adv={...r.vendorAdvance,applied:Math.round(((Number(r.vendorAdvance.applied)||0)+x.a)*100)/100,keys:[...new Set([...(r.vendorAdvance.keys||[]),key])]};const full=vendorAdvanceLeft({...r,vendorAdvance:adv})<=0.5;
       return{...r,vendorAdvance:adv,...(full?bankRowKeysPatch(adv.keys):{})};});
@@ -1133,7 +1150,9 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     // so the ID itself can't change here — it used to, and then nothing was saved at all.
     const vF0=typeof accFillGroup==='function'?accFillGroup(salonId,vForm,'vendor'):vForm;const vT=typeof accVendorTallySave==='function'?accVendorTallySave:(s,i,v)=>v;
     const vF=editVendor?vT(salonId,editVendor.id,vF0):vF0;
-    if(editVendor){setVendors(prev=>prev.map(v=>v.id===editVendor.id?{...v,...vF,id:editVendor.id}:v));toastSuccess('Vendor "'+vForm.name.trim()+'" updated.');}
+    if(editVendor){{const n=vendorRenameInBank(salonId,(vendors.find(v=>v.id===editVendor.id)||editVendor).name,vF.name);
+        if(n){setBankRows(loadBankStatementRows(salonId));toastInfo(n+' bank line'+(n===1?'':'s')+' picked for this vendor now carr'+(n===1?'ies':'y')+' the new name.');}}
+      setVendors(prev=>prev.map(v=>v.id===editVendor.id?{...v,...vF,id:editVendor.id}:v));toastSuccess('Vendor "'+vForm.name.trim()+'" updated.');}
     else{const newId=vF.id||nextVid();const vN=vT(salonId,newId,vF);setVendors(prev=>[...prev,{...vN,id:newId}]);
       if(vendorForBill.current){setInvForm(f=>({...f,vendorId:newId,category:f.category||vF.cat||'',...(!f.category&&vF.cat?{__catAuto:true,__catAutoNote:'From the new vendor’s Ledger'}:{})}));toastSuccess('Vendor "'+vForm.name.trim()+'" added and put on this invoice.');}}
     vendorForBill.current=false;
@@ -1146,6 +1165,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     const v=vendors.find(x=>x.id===id);if(!v)return;
     const n=invoices.filter(i=>String(i.vendorId)===String(id)).length;
     if(n){window.alert('"'+v.name+'" has '+n+' invoice'+(n===1?'':'s')+' entered, so it cannot be deleted (its invoices and payments would lose their vendor). Edit it and set Status to Inactive instead.');return;}
+    {const why=vendorBankDeleteBlock(salonId,v);if(why){window.alert(why);return;}}
     if(!window.confirm('Delete vendor "'+v.name+'" ('+v.id+')? This cannot be undone.'))return;
     setVendors(prev=>prev.filter(x=>x.id!==id));
     try{logAuditEvent(salonId,{entity:'Vendor',entityId:id,action:'Deleted',summary:v.name});}catch(e){}
@@ -1218,18 +1238,34 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
         const dupInv=controlOn('dupInvoice',salonId)&&duplicateVendorInvoice([...invoices,...toAdd],vendor.id,invoiceNo,docNature,null);
         if(dupInv){failed.push('Row '+rowNum+' ('+vendorNameRaw+'): Invoice No. '+invoiceNo+' is already entered for this vendor — skipped');return;}
         if(controlOn('invoiceApproval',salonId)&&!isSuperAdminUser(currentSessionUser())&&amount>controlLimit('invoiceApproval',salonId)){failed.push('Row '+rowNum+' ('+vendorNameRaw+'): ₹'+amount.toLocaleString('en-IN')+' is above the approval limit — enter this invoice on its own so it can be sent for approval');return;}
+        const bad=m=>failed.push('Row '+rowNum+' ('+vendorNameRaw+'): '+m);
+        if(category==='Fixed Assets'){bad('a Fixed Assets bill needs its asset lines — enter it on its own');return;}
+        if(!parseInvoiceDateFlexible(invoiceDate)){bad('Invoice Date is missing or not a date');return;}
+        {const tx=Number(row['Taxable Value'])||0,ig=Number(row['IGST'])||0,cg=Number(row['CGST'])||0,sg=Number(row['SGST'])||0,ro=Number(row['Round Off'])||0;const M=n=>'₹'+(Math.round(n*100)/100).toLocaleString('en-IN');
+         if(tx&&Math.abs(tx+ig+cg+sg+ro-amount)>1){bad('Taxable Value + GST + Round Off ('+M(tx+ig+cg+sg+ro)+') does not match the Invoice Total ('+M(amount)+')');return;}
+         if(!tx&&(ig||cg||sg)){bad('GST is filled in but the Taxable Value is blank');return;}
+         if((ig||cg||sg)&&typeof billGstBlocked==='function'&&billGstBlocked(vendor.id,vendor.gst)){bad(vendor.name+' has no GSTIN, so the bill cannot carry GST');return;}
+         const sup=gstSupplyTypeFor(salonId,vendor.gst);
+         if(sup==='intra'&&ig){bad('IGST on a supplier from your own state — put it in CGST + SGST');return;}
+         if(sup==='inter'&&(cg||sg)){bad('CGST / SGST on a supplier from another state — put it in IGST');return;}}
+        if(outletSettings(salonId).attachmentRequired){bad('this outlet needs the document attached to every bill — enter it on its own');return;}
+        if(!isReducingNote({docNature})&&docNature!=='Performa Invoice'&&controlOn('billNeedsPo',salonId)&&amount>controlLimit('billNeedsPo',salonId)&&!(typeof loadPOs==='function'&&loadPOs(salonId).some(p=>String(p.vendorId)===String(vendor.id)&&p.status==='Approved'))){bad('above the purchase-order limit and the vendor has no approved purchase order');return;}
+        const dueGiven=parseTemplateDate(row['Due Date (DD/MM/YYYY)']||row['Due Date']);
+        const dueAuto=!dueGiven&&docNature!=='Performa Invoice'&&!isReducingNote({docNature})?vendorDueFromTerms(invoiceDate,vendor):'';
         const row1={
           vendorId:vendor.id,docNature,invoiceNo,invoiceDate,
-          dueDate:parseTemplateDate(row['Due Date (DD/MM/YYYY)']||row['Due Date']),
+          dueDate:dueGiven||(dueAuto?dueAuto.split('-').reverse().join('/'):''),
           bookingDate:parseTemplateDate(row['Booking Date (DD/MM/YYYY)']||row['Booking Date'])||invoiceDate,
           taxable:row['Taxable Value']||'',igst:row['IGST']||'',cgst:row['CGST']||'',sgst:row['SGST']||'',roundOff:row['Round Off']||'',
           amount,category,desc:String(row['Description']||''),attachment:null,linkedPI:'',payments:[]
         };
         toAdd.push(isReducingNote(row1)?cnFlip(row1):row1); // the sheet carries the note's printed figures
       });
-      {const blocked=toAdd.filter(r=>!canBookInvoiceInMonth(invoiceBookMonthOf(r)));
-       blocked.forEach(r=>failed.push((r.invoiceNo||'Invoice')+': '+invoiceMonthBlockMessage()));
+      {const lockedR=r=>vendIsLocked(r.bookingDate||r.invoiceDate);
+       const blocked=toAdd.filter(r=>!canBookInvoiceInMonth(invoiceBookMonthOf(r))||lockedR(r));
+       blocked.forEach(r=>failed.push((r.invoiceNo||'Invoice')+': '+(lockedR(r)?'its month is locked for vendor bills (or before the back-date limit)':invoiceMonthBlockMessage())));
        const okRows=toAdd.filter(r=>!blocked.includes(r));toAdd.length=0;toAdd.push(...okRows);}
+      toAdd.forEach(r=>{r.id=vendorInvNewId(salonId,[...invoices,...toAdd]);r.payments=[];r.enteredAt=new Date().toISOString();}); // an id at once, so a payment lands on this bill only
       if(toAdd.length)setInvoices(prev=>[...prev,...toAdd]);
       setBulkImportResult({added:toAdd.length,failed,totalRows:json.length});
       if(toAdd.length&&!failed.length)toastSuccess(toAdd.length+' invoice'+(toAdd.length===1?'':'s')+' imported');
@@ -1283,6 +1319,8 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
         if(paid+tdsF.tdsAmt>amount+0.5){alert('Payments already recorded (₹'+Math.round(paid).toLocaleString('en-IN')+') plus TDS (₹'+tdsF.tdsAmt.toLocaleString('en-IN')+') come to more than the invoice (₹'+amount.toLocaleString('en-IN')+'). Check the TDS or the payments.');return;}}
     }
     if(invForm.docNature!=='Performa Invoice'&&!isCN&&editInvoiceId===null&&!billPoOk(salonId,invForm.vendorId,amount,invForm.invoiceNo))return;
+    if(editInvoiceId!==null&&!isCN&&!tdsF){const o=invoices.find(i=>i.id===editInvoiceId);const paid=((o&&o.payments)||[]).reduce((t,p)=>t+(Number(p.paidAmount)||0),0);
+      if(paid>amount+0.5){alert('Payments recorded on this invoice come to ₹'+Math.round(paid).toLocaleString('en-IN')+' — more than the new amount of ₹'+amount.toLocaleString('en-IN')+'. Delete or change a payment first, or check the amount.');return;}}
     const dmy=(iso)=>{const p=String(iso||'').split('-');return p.length===3&&p[0].length===4?p[2]+'/'+p[1]+'/'+p[0]:iso;};
     // "+ Add New Vendor": create the vendor (or reuse one with the same name) and book against it.
     let vendorId=invForm.vendorId;
@@ -1298,15 +1336,19 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
       }
     }
     const {newVendorName,newVendorGst,newVendorPhone,newVendorTerms,...invFields}=invForm;
-    let savedInvoice={...invFields,enteredAt:invFields.enteredAt||new Date().toISOString(),vendorId,amount,invoiceDate:dmy(invForm.invoiceDate),bookingDate:dmy(invForm.bookingDate||invForm.invoiceDate),dueDate:dmy(invForm.dueDate)};
+    let savedInvoice={...invFields,enteredAt:invFields.enteredAt||new Date().toISOString(),vendorId,amount,invoiceDate:dmy(invForm.invoiceDate),bookingDate:dmy(invForm.bookingDate||invForm.invoiceDate),
+      dueDate:dmy(invForm.dueDate||(invForm.docNature!=='Performa Invoice'&&!isCN?vendorDueFromTerms(invForm.invoiceDate,vendors.find(v=>v.id===vendorId)||{terms:invForm.newVendorTerms}):''))};
     if(isCN)savedInvoice={...cnFlip(savedInvoice),linkedPI:'',tdsApplicable:false,tdsSection:'',tdsRate:'',tdsAmt:0,tdsManual:false}; // a Credit / Debit Note is kept as minus figures (js/02)
     if(tdsF)Object.assign(savedInvoice,tdsF);
     if(typeof accFillGroup==='function'){savedInvoice=accFillGroup(salonId,savedInvoice,'expense',invForm.category);accRemember(salonId,invForm.category,savedInvoice.ledgerGroup);}
     if(typeof vpCrossDupOk==='function'&&!vpCrossDupOk(salonId,savedInvoice,invoices,vendors,editInvoiceId))return; // js/69
+    if(editInvoiceId!==null){const o=invoices.find(i=>i.id===editInvoiceId);let changed=true;try{changed=tallyInvSig(o)!==tallyInvSig({...o,...savedInvoice,id:o.id,payments:o.payments});}catch(e){}
+      if(o&&changed&&!vendorTallyGuard(salonId,[o],null,'change'))return;}
+    const newInvId=editInvoiceId===null?vendorInvNewId(salonId,invoices):null;
     if(editInvoiceId!==null){const o=invoices.find(i=>i.id===editInvoiceId);if(o){const ok=invoiceKeyFor(o),nk=invoiceKeyFor({vendorId:savedInvoice.vendorId,invoiceNo:savedInvoice.invoiceNo});
       if(ok!==nk){const br=loadBankStatementRows(salonId);let ch=false;const upd=br.map(r=>{const ks=bankRowInvKeys(r);const adv=r.vendorAdvance&&r.vendorAdvance.pi===ok;if(!ks.includes(ok)&&!adv)return r;ch=true;
         return{...r,...(ks.includes(ok)?bankRowKeysPatch(ks.map(k=>k===ok?nk:k)):{}),...(adv?{vendorAdvance:{...r.vendorAdvance,pi:nk}}:{})};});if(ch){saveBankStatementRows(upd,salonId);setBankRows(upd);}}}}
-    if(typeof vpHistNote==='function')vpHistNote(salonId,editInvoiceId!==null?invoices.find(i=>i.id===editInvoiceId):null,savedInvoice,editInvoiceId!==null?editInvoiceId:nextPrefixedId(invoices,'VI-',4));
+    if(typeof vpHistNote==='function')vpHistNote(salonId,editInvoiceId!==null?invoices.find(i=>i.id===editInvoiceId):null,savedInvoice,editInvoiceId!==null?editInvoiceId:newInvId);
     if(editInvoiceId===null&&savedInvoice.docNature!=='Performa Invoice'&&!isCN&&savedInvoice.vendorId&&advLeftFor(savedInvoice.vendorId)>0.5)setAdvAskFor({vendorId:savedInvoice.vendorId,invoiceNo:savedInvoice.invoiceNo});
     setInvoices(prev=>{
       let next,targetIdx;
@@ -1315,7 +1357,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
         next=prev.map(inv=>inv.id===editInvoiceId?{...savedInvoice,id:inv.id,payments:tdsF?itdsPays(inv.payments,inv.id,savedInvoice):inv.payments,approval:(inv.approval&&Math.abs((Number(inv.amount)||0)-amount)<0.5)?inv.approval:undefined}:inv);
         targetIdx=next.findIndex(inv=>inv.id===editInvoiceId);
       }else{
-        {const nid=nextPrefixedId(prev,'VI-',4);next=[...prev,{...savedInvoice,id:nid,payments:tdsF?itdsPays([],nid,savedInvoice):[]}];}
+        {const nid=newInvId;next=[...prev,{...savedInvoice,id:nid,payments:tdsF?itdsPays([],nid,savedInvoice):[]}];}
         targetIdx=next.length-1;
       }
       // If this Tax Invoice/Invoice is booked against a Performa Invoice that already had
@@ -1369,10 +1411,11 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     if(!inv)return;
     if(vendBlockIfLocked(inv.bookingDate||inv.invoiceDate))return;
     if(!deleteApprovalOk(salonId,'inv',inv.id,'vendor invoice '+(inv.invoiceNo||'(no number)')+' of '+getVendorName(inv.vendorId)+' for ₹'+Math.round(Number(inv.amount)||0).toLocaleString('en-IN')))return;
+    if(!vendorTallyGuard(salonId,[inv],'all','delete'))return;
     if(!confirm('Delete invoice '+(inv.invoiceNo||'(no number)')+' for '+getVendorName(inv.vendorId)+'? This also removes any payments recorded against it, and clears the amount from Daily Sales & Exp if it was recorded from there.'))return;
     // Any payment(s) that came from Daily Sales & Exp need clearing back out there too, or the
     // amount is left sitting on that sheet with no invoice or payment behind it anymore.
-    (inv.payments||[]).filter(p=>p.note==='Auto-recorded from Daily Sales & Exp').forEach(p=>clearDsePaymentAmountFor(salonId,inv.category,p.paidDate,p.paidAmount));
+    (inv.payments||[]).forEach(p=>dseRemovePaymentOf(salonId,inv,p)); // cash paid here (dseCash) comes off Daily Sales & Exp too
     if(typeof vpBinStash==='function')vpBinStash(salonId,'bill',{...inv,payments:(inv.payments||[]).map(p=>{if(!p.linkId)return p;const q={...p};delete q.linkId;delete q.bankLinkedManual;return q;})}); // js/69 — can be restored (unlinked)
     {const lids=(inv.payments||[]).map(p=>p.linkId).filter(Boolean);if(lids.length&&bankLinkRelease(salonId,invoices.filter(x=>x.id!==id),lids))setBankRows(loadBankStatementRows(salonId));}
     setInvoices(prev=>prev.filter(x=>x.id!==id));
@@ -1403,14 +1446,16 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     const ids=bulkSelectedIds;
     if(!entry){setBulkPaidAsk({date:localTodayIso(),mode:'NEFT',ref:''});return;} // ask the payment date first
     const today=entry.date;if(vendBlockIfLocked(today))return;
-    const eligible=invoices.filter(inv=>ids.has(inv.id)&&!isPI(inv)&&getBalance(inv)>0);
-    if(!eligible.length){toastError('Nothing to mark paid — every selected row is either a Performa Invoice or already cleared.');return;}
-    if(typeof otOfferUndo==='function'){const snap=invoices,eids=new Set(eligible.map(e=>e.id));setTimeout(()=>otOfferUndo(eligible.length+' invoice(s) marked paid',otUndoInvoices(snap,eids,setInvoices),salonId),50);}
-    setInvoices(prev=>prev.map(inv=>{
-      if(!eligible.some(e=>e.id===inv.id))return inv;
-      const bal=getBalance(inv);
-      return{...inv,payments:[...inv.payments,{id:nextPrefixedId(inv.payments,'PMT-',3),paidAmount:bal,paidDate:today,mode:entry.mode||'Bank Transfer',ref:entry.ref||'',note:'Marked Paid in Full (bulk action)'}]};
-    }));
+    const due=invoices.filter(inv=>ids.has(inv.id)&&!isPI(inv)&&!isReducingNote(inv)&&getBalance(inv)>0);
+    const needAp=due.filter(inv=>invoiceNeedsApproval(inv,salonId));const eligible=due.filter(inv=>!needAp.includes(inv));
+    if(!eligible.length){toastError(needAp.length?'The selected bills are above the approval limit and not approved yet — a Super Admin has to approve them first.':'Nothing to mark paid — every selected row is either a Performa Invoice or already cleared.');return;}
+    {const w=eligible.map(inv=>duplicatePaymentWarning(inv,{...inv,payments:[...(inv.payments||[]),{id:'__new',paidAmount:getBalance(inv),paidDate:today}]})).filter(Boolean);
+     if((w.length||needAp.length)&&!window.confirm((needAp.length?needAp.length+' bill(s) are not approved yet and are left out: '+needAp.map(i=>i.invoiceNo).slice(0,10).join(', ')+'\n\n':'')+(w.length?w.slice(0,6).join('\n\n')+(w.length>6?'\n…and '+(w.length-6)+' more':'')+'\n\n':'')+'Mark '+eligible.length+' bill(s) paid in full?'))return;}
+    const newPay={};eligible.forEach(inv=>{const bal=getBalance(inv);const dse=entry.mode==='Cash'&&dseAddPaymentAmountFor(salonId,inv.category,today,bal);
+      newPay[inv.id]={id:vendorPayNewId(salonId,inv),paidAmount:bal,paidDate:today,mode:entry.mode||'Bank Transfer',ref:entry.ref||'',note:'Marked Paid in Full (bulk action)',...(dse?{dseCash:true}:{})};});
+    if(typeof otOfferUndo==='function'){const snap=invoices,eids=new Set(eligible.map(e=>e.id));const undo=otUndoInvoices(snap,eids,setInvoices);
+      setTimeout(()=>otOfferUndo(eligible.length+' invoice(s) marked paid',()=>{eligible.forEach(inv=>{const p=newPay[inv.id];if(p&&p.dseCash)clearDsePaymentAmountFor(salonId,inv.category,today,p.paidAmount);});return undo();},salonId),50);}
+    setInvoices(prev=>prev.map(inv=>newPay[inv.id]?{...inv,payments:[...(inv.payments||[]),newPay[inv.id]]}:inv));
     toastSuccess(eligible.length+' invoice'+(eligible.length===1?'':'s')+' marked Paid in Full on '+today.split('-').reverse().join('/'));
     try{logAuditEvent(salonId,{entity:'Vendor Payment',entityId:'bulk',action:'Marked Paid in Full',summary:eligible.length+' invoice(s) paid on '+today.split('-').reverse().join('/')+' by '+(entry.mode||'')+(entry.ref?' ref '+entry.ref:'')+': '+eligible.map(e=>e.invoiceNo).slice(0,10).join(', ')});}catch(e){}
     setBulkSelectedIds(new Set());setBulkPaidAsk(null);
@@ -1431,7 +1476,8 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     const noteFor=n=>'Part of one payment of ₹'+total.toLocaleString('en-IN')+' over '+allocs.length+' invoices'+(entry.note?' — '+entry.note:'');
     setInvoices(prev=>prev.map(inv=>{
       const a=allocs.find(x=>x.id===inv.id);if(!a)return inv;
-      return{...inv,payments:[...(inv.payments||[]),{id:nextPrefixedId(inv.payments||[],'PMT-',3),paidAmount:a.amount,paidDate:entry.paidDate,mode:entry.mode,ref:entry.ref,note:noteFor(),multiPayGroup:group,...(linkId?{linkId}:{})}]};
+      const dse=entry.mode==='Cash'&&EXPENSE_ROWS.findIndex(r=>r.name===inv.category)>=0;
+      return{...inv,payments:[...(inv.payments||[]),{id:vendorPayNewId(salonId,inv),paidAmount:a.amount,paidDate:entry.paidDate,mode:entry.mode,ref:entry.ref,note:noteFor(),multiPayGroup:group,...(linkId?{linkId}:{}),...(dse?{dseCash:true}:{})}]};
     }));
     if(entry.mode==='Cash'){
       const key=outletKey('salonos_daily_sales_data',salonId);
@@ -1443,7 +1489,8 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     if(bankRowId!=null){
       const keys=allocs.map(a=>invoices.find(i=>i.id===a.id)).filter(Boolean).map(invoiceKeyFor);
       const fresh=loadBankStatementRows(salonId);
-      const upd=fresh.map(r=>String(r.id)===String(bankRowId)?{...r,...bankRowKeysPatch(keys)}:r);
+      const v=vendors.find(x=>x.name===vendorName);
+      const upd=fresh.map(r=>String(r.id)===String(bankRowId)?{...r,...bankRowKeysPatch([...new Set([...bankRowInvKeys(r),...keys])]),nature:r.nature||'Vendor Payment',...(v&&!r.vendorOverride?{vendorOverride:v.name}:{})}:r);
       saveBankStatementRows(upd,salonId);setBankRows(upd);
     }
     try{logAuditEvent(salonId,{entity:'Vendor Payment',entityId:group,action:'Added',summary:vendorName+' — one payment ₹'+total.toLocaleString('en-IN')+' over '+allocs.length+' invoices ('+allocs.map(a=>(invoices.find(i=>i.id===a.id)||{}).invoiceNo).join(', ')+')'+(entry.ref?' ref '+entry.ref:'')});}catch(e){}
@@ -1453,22 +1500,29 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const bulkDeleteInvoices=()=>{
     const ids=bulkSelectedIds;
     if(!ids.size)return;
-    const removed=invoices.filter(inv=>ids.has(inv.id));
+    const picked=invoices.filter(inv=>ids.has(inv.id));
+    // Same checks as deleting one bill: month lock, delete approval, Tally; bank links are released.
+    const locked=picked.filter(inv=>vendIsLocked(inv.bookingDate||inv.invoiceDate));const removed=picked.filter(inv=>!locked.includes(inv));
+    if(!removed.length){toastError('The selected invoices are in a locked month — nothing was deleted.');return;}
+    if(locked.length&&!window.confirm(locked.length+' selected invoice(s) are in a locked month and stay: '+locked.map(i=>i.invoiceNo).slice(0,10).join(', ')+'\n\nDelete the other '+removed.length+'?'))return;
+    if(!deleteApprovalOk(salonId,'invbulk',removed.map(i=>i.id).join(','),removed.length+' vendor invoice(s) ('+removed.map(i=>i.invoiceNo).slice(0,8).join(', ')+(removed.length>8?'…':'')+') for ₹'+Math.round(removed.reduce((t,i)=>t+(Number(i.amount)||0),0)).toLocaleString('en-IN')))return;
+    if(!vendorTallyGuard(salonId,removed,'all','delete'))return;
+    const unlinkPays=inv=>({...inv,payments:(inv.payments||[]).map(p=>{if(!p.linkId)return p;const q={...p};delete q.linkId;delete q.bankLinkedManual;return q;})});
+    const rids=new Set(removed.map(i=>i.id));
     const removedIndices=new Map(removed.map(inv=>[inv.id,invoices.findIndex(x=>x.id===inv.id)]));
     // Same Daily Sales & Exp cleanup deleteInvoice() does for a single invoice, applied to every
     // removed row — otherwise a bulk-deleted invoice's cash payment is left sitting on that
     // sheet with nothing behind it anymore.
-    removed.forEach(inv=>{
-      (inv.payments||[]).filter(p=>p.note==='Auto-recorded from Daily Sales & Exp').forEach(p=>clearDsePaymentAmountFor(salonId,inv.category,p.paidDate,p.paidAmount));
-    });
-    if(typeof vpBinStash==='function')removed.forEach(inv=>vpBinStash(salonId,'bill',inv));
-    setInvoices(prev=>prev.filter(inv=>!ids.has(inv.id)));
+    removed.forEach(inv=>(inv.payments||[]).forEach(p=>dseRemovePaymentOf(salonId,inv,p)));
+    if(typeof vpBinStash==='function')removed.forEach(inv=>vpBinStash(salonId,'bill',unlinkPays(inv)));
+    {const lids=removed.flatMap(inv=>(inv.payments||[]).map(p=>p.linkId).filter(Boolean));if(lids.length&&bankLinkRelease(salonId,invoices.filter(x=>!rids.has(x.id)),lids))setBankRows(loadBankStatementRows(salonId));}
+    setInvoices(prev=>prev.filter(inv=>!rids.has(inv.id)));
     setBulkSelectedIds(new Set());
     invToast(removed.length+' invoice'+(removed.length===1?'':'s')+' deleted','warning',8000,()=>{
       setInvoices(prev=>{
         const next=[...prev];
         [...removed].sort((a,b)=>removedIndices.get(a.id)-removedIndices.get(b.id)).forEach(inv=>{
-          next.splice(Math.min(removedIndices.get(inv.id),next.length),0,inv);
+          if(!next.some(x=>x.id===inv.id))next.splice(Math.min(removedIndices.get(inv.id),next.length),0,unlinkPays(inv)); // bank links were released: link them again from Link with Bank
         });
         return next;
       });
@@ -1476,6 +1530,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
       // Daily Sales & Exp above is deliberately NOT re-added there automatically — re-adding it
       // blind could double up against something entered by hand in the meantime. Flagged so
       // the person knows to check, rather than silently under-restoring.
+      removed.forEach(inv=>(inv.payments||[]).forEach(p=>{if(p.dseCash)dseAddPaymentAmountFor(salonId,inv.category,p.paidDate,p.paidAmount);}));
       if(removed.some(inv=>(inv.payments||[]).some(p=>p.note==='Auto-recorded from Daily Sales & Exp')))
         invToast('Restored — re-check Daily Sales & Exp for any cash amounts that were cleared','info');
     });
@@ -1486,7 +1541,9 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const isApprover=(currentSessionUser()||{}).role==='Super Admin';
   const approveInvoice=(id)=>{
     const u=currentSessionUser()||{};
+    const inv0=invoices.find(i=>i.id===id);
     setInvoices(prev=>prev.map(inv=>inv.id===id?{...inv,approval:{status:'Approved',by:u.name||u.email||'',at:new Date().toISOString()}}:inv));
+    try{logAuditEvent(salonId,{entity:'Vendor Invoice',entityId:id,action:'Approved',summary:(inv0?getVendorName(inv0.vendorId)+' — '+(inv0.invoiceNo||'')+' — ₹'+Math.round(Number(inv0.amount)||0).toLocaleString('en-IN'):id)+' approved by '+(u.name||u.email||'')});}catch(e){}
     toastSuccess('Invoice approved — it can be paid now.');
   };
   const approvalCell=(inv)=>React.createElement(React.Fragment,null,
@@ -1497,13 +1554,32 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     {const tgt=invoices.find(i=>i.id===payForm.invoiceId);if(payForm.editingPaymentId===null&&tgt&&invoiceNeedsApproval(tgt,salonId)){toastError('This invoice is above the approval limit and isn’t approved yet — a Super Admin has to approve it before it can be paid.');return;}}
     if(!payForm.paidAmount||!payForm.paidDate){alert('Paid amount and date are required');return;}
     {const tgt=invoices.find(i=>i.id===payForm.invoiceId);if(tgt&&typeof ecPaymentOk==='function'&&!ecPaymentOk(salonId,tgt,payForm))return;}
+    const tgt=invoices.find(i=>i.id===payForm.invoiceId);const amt=Number(payForm.paidAmount);
+    const old=tgt&&payForm.editingPaymentId!==null?(tgt.payments||[]).find(p=>p.id===payForm.editingPaymentId):null;
+    if(tgt&&old){
+      if(!vendorTallyGuard(salonId,[tgt],old.id,'change'))return;
+      const others=(tgt.payments||[]).filter(p=>p.id!==old.id).reduce((t,p)=>t+(Number(p.paidAmount)||0),0);
+      if(Number(tgt.amount)>0&&others+amt>Number(tgt.amount)+0.5&&!window.confirm('With this change invoice '+(tgt.invoiceNo||'')+' would be paid ₹'+Math.round(others+amt).toLocaleString('en-IN')+' against ₹'+Math.round(Number(tgt.amount)).toLocaleString('en-IN')+'. Save anyway?'))return;
+      // A payment linked to a bank debit can't come to more than that debit (with the other payments on it).
+      if(String(old.linkId||'').startsWith('bank-')&&Math.abs(amt-(Number(old.paidAmount)||0))>0.005){const r=loadBankStatementRows(salonId).find(x=>'bank-'+x.id===old.linkId);
+        if(r){const onRow=invoices.reduce((t,i)=>t+(i.payments||[]).filter(p=>p.linkId===old.linkId&&!(i.id===tgt.id&&p.id===old.id)).reduce((a,p)=>a+(Number(p.paidAmount)||0),0),0)+amt;
+          if(onRow>(Number(r.debit)||0)+0.5){alert('This payment is linked to the bank debit of ₹'+Number(r.debit).toLocaleString('en-IN')+' on '+(r.transactionDate||'')+'. With ₹'+amt.toLocaleString('en-IN')+' the payments on that debit come to ₹'+Math.round(onRow).toLocaleString('en-IN')+' — more than the debit. Keep the amount within the debit, or unlink it from the bank first.');return;}}}
+    }
     const linkId=matchedBankRowId!=null?'bank-'+matchedBankRowId:undefined;
     const entry={paidAmount:Number(payForm.paidAmount),paidDate:payForm.paidDate,mode:payForm.mode,ref:payForm.ref,note:payForm.note,...(linkId?{linkId}:{}),...(payForm.acct&&!/cash|tds/i.test(String(payForm.mode||''))?{acct:payForm.acct}:{})};
     if(payForm.editingPaymentId!==null){
-      setInvoices(prev=>prev.map(inv=>inv.id===payForm.invoiceId?{...inv,payments:inv.payments.map(p=>p.id===payForm.editingPaymentId?{...p,...entry,id:p.id}:p)}:inv)); // ...p keeps linkId (bank line), multiPayGroup
+      // Cash written into Daily Sales & Exp from here follows the edit (taken off, written again if still cash).
+      if(tgt&&old&&old.dseCash)clearDsePaymentAmountFor(salonId,tgt.category,old.paidDate,old.paidAmount);
+      const dse=!!(tgt&&old&&entry.mode==='Cash'&&old.note!=='Auto-recorded from Daily Sales & Exp'&&(old.dseCash||old.mode!=='Cash')&&dseAddPaymentAmountFor(salonId,tgt.category,entry.paidDate,entry.paidAmount));
+      setInvoices(prev=>prev.map(inv=>inv.id===payForm.invoiceId?{...inv,payments:inv.payments.map(p=>{if(p.id!==payForm.editingPaymentId)return p;const np={...p,...entry,id:p.id};if(dse)np.dseCash=true;else delete np.dseCash;return np;})}:inv)); // ...p keeps linkId (bank line), multiPayGroup
     }else{
       {const tgt=invoices.find(i=>i.id===payForm.invoiceId);if(tgt&&!confirmNoDuplicatePayment(tgt,{...tgt,payments:[...(tgt.payments||[]),{...entry,id:'__new'}]}))return;}
-      setInvoices(prev=>prev.map(inv=>inv.id===payForm.invoiceId?{...inv,payments:[...inv.payments,{...entry,id:nextPrefixedId(inv.payments,'PMT-',3)}]}:inv));
+      // Cash: written into Daily Sales & Exp (the cash register) and marked dseCash, so a later edit / delete takes it off
+      // again. From Daily Sales & Exp itself it is already there: kept as that sheet's payment instead.
+      let dse=false;
+      if(entry.mode==='Cash'&&tgt){if(payForm.fromDailySales)entry.note='Auto-recorded from Daily Sales & Exp';else dse=dseAddPaymentAmountFor(salonId,tgt.category,payForm.paidDate,entry.paidAmount);}
+      const pid=vendorPayNewId(salonId,tgt||{payments:[]});
+      setInvoices(prev=>prev.map(inv=>inv.id===payForm.invoiceId?{...inv,payments:[...inv.payments,{...entry,id:pid,...(dse?{dseCash:true}:{})}]}:inv));
       // Cash payment, recorded here rather than via Daily Sales & Exp's own invoice/payment
       // popups — write it back into that sheet's cash register too, so a cash payment is always
       // visible there no matter which screen it was actually entered on. Only for brand-new
@@ -1511,24 +1587,13 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
       // subtracted first — safer to leave that for manual correction on Daily Sales & Exp), and
       // only when the invoice's Category matches an actual Daily Sales & Exp expense row —
       // categories like "Purchase of Cosmetic" or "Other" don't have one to write into.
-      if(entry.mode==='Cash'){
-        const targetInv=invoices.find(inv=>inv.id===payForm.invoiceId);
-        const ri=targetInv?EXPENSE_ROWS.findIndex(r=>r.name===targetInv.category):-1;
-        if(ri>=0){
-          const iso=payForm.paidDate;
-          const key=outletKey('salonos_daily_sales_data',salonId);
-          let dseData={};try{dseData=JSON.parse(cachedLocalGet(key)||'{}');}catch(e){}
-          const existing=Number((dseData[iso]&&dseData[iso][ri])||0);
-          const nextDay={...(dseData[iso]||{}),[ri]:existing+entry.paidAmount};
-          safeLocalSet(key,JSON.stringify({...dseData,[iso]:nextDay}));
-        }
-      }
     }
     if(matchedBankRowId!=null){
       const targetInv=invoices.find(inv=>inv.id===payForm.invoiceId);
       const invoiceKeyValue=targetInv?invoiceKeyFor(targetInv):'';
       const freshBankRows=loadBankStatementRows(salonId);
-      const updatedBankRows=freshBankRows.map(r=>r.id===matchedBankRowId?{...r,linkedInvoice:invoiceKeyValue}:r);
+      const vM=targetInv&&vendors.find(x=>x.id===targetInv.vendorId);
+      const updatedBankRows=freshBankRows.map(r=>r.id===matchedBankRowId?{...r,...bankRowKeysPatch([...new Set([...bankRowInvKeys(r),invoiceKeyValue].filter(Boolean))]),nature:r.nature||'Vendor Payment',...(vM&&!r.vendorOverride?{vendorOverride:vM.name}:{})}:r);
       saveBankStatementRows(updatedBankRows,salonId);
       setBankRows(updatedBankRows);
     }
@@ -1548,6 +1613,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     const inv=invoices.find(x=>x.id===invoiceId);
     const p=inv&&inv.payments.find(x=>x.id===paymentId);
     if(vendBlockIfLocked(p&&p.paidDate))return;
+    if(inv&&p&&!vendorTallyGuard(salonId,[inv],p.mode==='TDS'?null:p.id,'delete'))return;
     // A TDS line belongs to the bill's "Deduct TDS" tick (js/65): removing it removes TDS from the bill.
     if(p&&p.mode==='TDS'){
       if(!confirm('Remove TDS of ₹'+Math.round(Number(p.paidAmount)||0).toLocaleString('en-IN')+' from invoice '+(inv.invoiceNo||'')+'? “Deduct TDS” is unticked and the full amount becomes payable to the vendor again.'))return;
@@ -1560,7 +1626,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     }
     if(p&&!deleteApprovalOk(salonId,'pay',p.id,'payment of ₹'+Math.round(Number(p.paidAmount)||0).toLocaleString('en-IN')+' on '+(p.paidDate||'')+' against invoice '+(inv.invoiceNo||'')+' of '+getVendorName(inv.vendorId)))return;
     if(!confirm('Delete this payment record? The invoice balance will increase accordingly, and the amount will be cleared from Daily Sales & Exp if it was recorded from there.'))return;
-    if(inv&&p&&p.note==='Auto-recorded from Daily Sales & Exp')clearDsePaymentAmountFor(salonId,inv.category,p.paidDate,p.paidAmount);
+    if(inv&&p)dseRemovePaymentOf(salonId,inv,p); // cash from / written into Daily Sales & Exp comes off there too
     if(p&&p.note!=='Auto-recorded from Daily Sales & Exp'&&typeof vpBinStash==='function'){const q={...p};delete q.linkId;delete q.bankLinkedManual;vpBinStash(salonId,'payment',q,{invoiceId,invoiceNo:inv.invoiceNo,vendorId:inv.vendorId});} // restored unlinked: link it again from Link with Bank
     if(p&&String(p.linkId||'').startsWith('bank-')){const after=invoices.map(x=>x.id===invoiceId?{...x,payments:(x.payments||[]).filter(q=>q.id!==paymentId)}:x);if(bankLinkRelease(salonId,after,[p.linkId]))setBankRows(loadBankStatementRows(salonId));}
     if(typeof vpHistAdd==='function'&&p)vpHistAdd(salonId,invoiceId,'Payment deleted',[['Payment',(p.mode||'')+' '+Math.round(Number(p.paidAmount)||0)+' on '+(p.paidDate||''),'']]);
@@ -1571,7 +1637,8 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const getPaid=(inv)=>inv.payments.reduce((s,p)=>s+Number(p.paidAmount),0);
   const getBalance=(inv)=>Number(inv.amount)-getPaid(inv);
   // Due dates are stored as dd/mm/yyyy or yyyy-mm-dd — new Date('07/10/2026') would read July 10.
-  const isOverdue=(inv)=>{if(!(getBalance(inv)>0))return false;const p=parseInvoiceDateFlexible(inv.dueDate);return !!p&&new Date(p.y,p.m-1,p.d)<new Date(new Date().toDateString());};
+  const isOverdue=(inv)=>{if(!(getBalance(inv)>0)||inv.docNature==='Performa Invoice'||isReducingNote(inv))return false;let p=parseInvoiceDateFlexible(inv.dueDate);
+    if(!p){const d=vendorDueFromTerms(inv.invoiceDate,vendors.find(v=>v.id===inv.vendorId));p=d?parseInvoiceDateFlexible(d):null;}return !!p&&new Date(p.y,p.m-1,p.d)<new Date(new Date().toDateString());};
   const getVendorName=(id)=>{const v=vendors.find(x=>x.id===id);return v?v.name:id;};
   // Performa Invoice tracking: a PI is a pre-invoice reference, not money actually owed — the
   // real payable is the Tax Invoice/Invoice later booked against it. So a PI is "open" until
@@ -1587,7 +1654,6 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
 
   const totalOutstanding=invoices.filter(inv=>!isPI(inv)).reduce((s,inv)=>s+getBalance(inv),0);
   const totalOverdue=invoices.filter(inv=>!isPI(inv)&&isOverdue(inv)).reduce((s,inv)=>s+getBalance(inv),0);
-  const totalPaidMonth=invoices.reduce((s,inv)=>s+inv.payments.filter(p=>p.paidDate&&p.paidDate.slice(0,7)===localIsoOf(new Date()).slice(0,7)).reduce((a,p)=>a+Number(p.paidAmount),0),0);
 
   // Quick views on Invoices & Payments. "This month" = the outlet's selected period month (by the
   // invoice's booking date, as everywhere else); "pending" = a bill (not a PI) with a balance left.
@@ -1599,6 +1665,8 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const vDmy=s=>s?s.slice(8,10)+'/'+s.slice(5,7)+'/'+s.slice(0,4):'…';
   const viewMonthLabel=(()=>{const a=vFrom,b=vTo;if(a&&b&&a.slice(0,7)===b.slice(0,7)&&a.slice(8)==='01'&&Number(b.slice(8))===new Date(+b.slice(0,4),+b.slice(5,7),0).getDate())
     return new Date(+a.slice(0,4),+a.slice(5,7)-1,1).toLocaleString('en-IN',{month:'short',year:'numeric'});return vDmy(a)+' – '+vDmy(b);})();
+  // Paid in the selected period (From / To): money paid out — TDS lines are not paid to the vendor.
+  const totalPaidMonth=invoices.reduce((s,inv)=>s+(inv.payments||[]).filter(p=>{if(p.mode==='TDS')return false;const d=toISO(p.paidDate);return !!d&&(!vFrom||d>=vFrom)&&(!vTo||d<=vTo);}).reduce((a,p)=>a+(Number(p.paidAmount)||0),0),0);
   const bookIso=inv=>{const p=parseInvoiceDateFlexible(inv.bookingDate||inv.invoiceDate);return p?vIso(p.y,p.m-1,p.d):'';};
   const inPeriod=inv=>{const d=bookIso(inv);return !!d&&(!vFrom||d>=vFrom)&&(!vTo||d<=vTo);};
   const isPendingInv=inv=>!isPI(inv)&&getBalance(inv)>0.5;
@@ -1691,7 +1759,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const vendorBankTodo=vid=>{let n=0,a=0,d=0;invoices.forEach(i=>{if(i.vendorId!==vid||isPI(i)||isReducingNote(i)||invoiceNeedsApproval(i,salonId))return;
     const un=(i.payments||[]).filter(p=>Number(p.paidAmount)>0&&p.mode!=='TDS'&&p.mode!=='Cash'&&!String(p.linkId||'').startsWith('bank-'));if(un.length){n++;a+=un.reduce((t,p)=>t+Number(p.paidAmount),0);}if(getBalance(i)>0.5)d++;});return{n,a,d};};
   // Vendor lists (Master Vendor List tab, 📋 Vendors window) — columns for FilterGrid (js/77).
-  const vendorOwed=vid=>invoices.filter(i=>i.vendorId===vid&&!isPI(i)).reduce((t,i)=>t+Math.max(0,getBalance(i)),0);
+  const vendorOwed=vid=>invoices.filter(i=>i.vendorId===vid&&!isPI(i)).reduce((t,i)=>t+getBalance(i),0); // a Credit / Debit Note (minus) reduces it, as in the totals
   const vAdv=vendorAdvancesFor(salonId);const vendorAdvOf=vid=>vAdv[vid]||0;const vendorNet=vid=>vendorOwed(vid)-vendorAdvOf(vid);
   const vendorTotalsFooter=shown=>{const o=shown.reduce((t,v)=>t+vendorOwed(v.id),0),a=shown.reduce((t,v)=>t+vendorAdvOf(v.id),0);
     return'Invoices outstanding '+rupee(o)+(a?' · advances '+rupee(a)+' · net payable '+rupee(o-a):'')+' (vendors shown)';};
@@ -1776,7 +1844,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
       [{label:'Total Vendors',val:vendors.length,color:'blue'},
        {label:Object.keys(vendorAdvancesFor(salonId)).length?'Net Payable (after advances)':'Total Outstanding',val:rupee(totalOutstanding-Object.values(vendorAdvancesFor(salonId)).reduce((s,n)=>s+n,0)),color:'red'},
        {label:'Overdue',val:rupee(totalOverdue),color:'amber'},
-       {label:'Paid This Month',val:rupee(totalPaidMonth),color:'green'}
+       {label:'Paid in '+viewMonthLabel,val:rupee(totalPaidMonth),color:'green'}
       ].map(m=>React.createElement('div',{key:m.label,className:`metric-card ${m.color}`},
         React.createElement('div',{className:'metric-label'},m.label),
         React.createElement('div',{className:'metric-value'},m.val)
@@ -3531,7 +3599,7 @@ function VendorManagerModal({salon,vendors,setVendors,invoices,recurring,onClose
   const [editId,setEditId]=useState(null);
   const fc=k=>e=>setForm(f=>({...f,[k]:e.target.value}));
   const vAdvM=vendorAdvancesFor(salonId);const advOf=vid=>vAdvM[vid]||0;
-  const owed=vid=>(invoices||[]).filter(i=>String(i.vendorId)===String(vid)&&i.docNature!=='Performa Invoice').reduce((t,i)=>t+Math.max(0,(Number(i.amount)||0)-(i.payments||[]).reduce((s,p)=>s+(Number(p.paidAmount)||0),0)),0);
+  const owed=vid=>(invoices||[]).filter(i=>String(i.vendorId)===String(vid)&&i.docNature!=='Performa Invoice').reduce((t,i)=>t+((Number(i.amount)||0)-(i.payments||[]).reduce((s,p)=>s+(Number(p.paidAmount)||0),0)),0);
   const usedBy=v=>{
     const n=(invoices||[]).filter(i=>String(i.vendorId)===String(v.id)).length;
     const r=(recurring||[]).filter(it=>String(it.payee||'').trim().toLowerCase()===String(v.name||'').trim().toLowerCase());
@@ -3550,6 +3618,7 @@ function VendorManagerModal({salon,vendors,setVendors,invoices,recurring,onClose
     if(editId){
       const old=vendors.find(v=>v.id===editId);
       if(!vendorBankChangeOk(salonId,old,clean))return;
+      if(old)vendorRenameInBank(salonId,old.name,name);
       {const c2=typeof accVendorTallySave==='function'?accVendorTallySave(salonId,editId,clean):clean;setVendors(prev=>prev.map(v=>v.id===editId?{...v,...c2,id:editId}:v));}
       try{logAuditEvent(salonId,{entity:'Vendor',entityId:editId,action:'Edited',summary:name+(old&&old.name!==name?' (was '+old.name+')':'')});}catch(e){}
     }else{
@@ -3564,6 +3633,7 @@ function VendorManagerModal({salon,vendors,setVendors,invoices,recurring,onClose
     const u=usedBy(v);
     if(u.n){window.alert('"'+v.name+'" has '+u.n+' invoice'+(u.n===1?'':'s')+' entered, so it cannot be deleted. Edit it and set Status to Inactive instead.');return;}
     if(u.r.length){window.alert('"'+v.name+'" is the payee of '+u.r.length+' recurring expense'+(u.r.length===1?'':'s')+' — change or delete '+(u.r.length===1?'it':'them')+' first, or set the vendor Inactive.');return;}
+    {const why=vendorBankDeleteBlock(salonId,v);if(why){window.alert(why);return;}}
     if(!window.confirm('Delete vendor "'+v.name+'" ('+v.id+')? This cannot be undone.'))return;
     setVendors(prev=>prev.filter(x=>x.id!==v.id));
     try{logAuditEvent(salonId,{entity:'Vendor',entityId:v.id,action:'Deleted',summary:v.name});}catch(e){}

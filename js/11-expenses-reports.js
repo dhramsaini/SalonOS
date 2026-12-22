@@ -151,7 +151,7 @@ function RecurringExpensesSheet({salon}={}){
     const taxable=Math.round(Number(f.amount)),gst=Math.round(Number(f.gst)||0);
     const tdsAmt=it.tdsApplicable?Math.round(taxable*(Number(it.tdsRate)||0)/100):0;
     const old=f.editId?vendorInvoices.find(i=>i.id===f.editId):null;
-    const id=old?old.id:nextPrefixedId(vendorInvoices,'VI-',4);
+    const id=old?old.id:vendorInvNewId(salonId,vendorInvoices);
     const dmy=isoToDMY2(f.billDate),bookDmy=isoToDMY2(f.bookingDate||f.billDate);
     const months=(monthIndexOfIso(f.periodTo+'-01')-monthIndexOfIso(f.periodFrom+'-01'))+1;
     const periodText=monthLabelOfIndex(monthIndexOfIso(f.periodFrom+'-01'))+(months>1?' – '+monthLabelOfIndex(monthIndexOfIso(f.periodTo+'-01')):'');

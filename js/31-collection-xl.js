@@ -226,7 +226,7 @@ function createBillForBankLine(sid,vendor,row,form){
   if(!invoiceApprovalOk(sid,vendor.id,vendor.name,no,amt,null))return{error:'Sent for approval — create it again once approved.'};
   const r=Number(form.gstRate)||0,R2=n=>Math.round(n*100)/100;
   const taxable=r?R2(amt/(1+r/100)):amt,tax=R2(amt-taxable),inter=gstSupplyTypeFor(sid,vendor.gst)==='inter';
-  const inv={id:nextPrefixedId(fresh,'VI-',4),vendorId:vendor.id,invoiceNo:no,invoiceDate:dmy,bookingDate:dmy,dueDate:'',amount:amt,docNature:'Tax Invoice',
+  const inv={id:vendorInvNewId(sid,fresh),vendorId:vendor.id,invoiceNo:no,invoiceDate:dmy,bookingDate:dmy,dueDate:'',amount:amt,docNature:'Tax Invoice',
     desc:'Added from Bank Statement',attachment:null,taxable:r?taxable:'',igst:r&&inter?tax:'',cgst:r&&!inter?R2(tax/2):'',sgst:r&&!inter?R2(tax-R2(tax/2)):'',roundOff:'',freight:'',linkedPI:'',category:form.category,assetLines:[],payments:[]};
   saveVendorInvoices([...fresh,inv],sid);
   try{logAuditEvent(sid,{entity:'Vendor bill',entityId:inv.id,action:'Added',summary:'Invoice '+no+' of '+vendor.name+' for ₹'+amt.toLocaleString('en-IN')+' added from a bank debit of '+(row.transactionDate||'')});}catch(e){}

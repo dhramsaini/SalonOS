@@ -4123,7 +4123,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
     const invoiceDateDmy=addInvoiceForm.invoiceDate?fmtDate(addInvoiceForm.invoiceDate):row.transactionDate;
     const linkId='bank-'+row.id;
     const newInv={
-      id:nextPrefixedId(freshInvoices,'VI-',4),
+      id:vendorInvNewId(salonId,freshInvoices),
       vendorId:vendor.id,invoiceNo:addInvoiceForm.invoiceNo.trim(),invoiceDate:invoiceDateDmy,bookingDate:invoiceDateDmy,dueDate:'',
       amount:Number(addInvoiceForm.amount)||0,docNature:addInvoiceForm.docNature,desc:'Added from Bank Statement',attachment:null,
       igst:'',cgst:'',sgst:'',roundOff:'',freight:'',linkedPI:'',category:'',assetLines:[],

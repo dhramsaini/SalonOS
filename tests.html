@@ -1424,6 +1424,30 @@
           ['10,11','12',true,1,1,'P2',false,'1A,3C,4d,7z','already in Tally|linked||','{"id":1,"linkedInvoice":""}']);
       }catch(err){results.push({name:'Bank Statement review: ids never reused, line-by-line save, links released on delete, delete checks, bulk blocker',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Vendors review: bill / payment ids never reused, Tally-sent detection, cash kept in step with Daily Sales & Exp,
+        // due date from terms, rename carried to bank lines, delete blocked by bank lines.
+        const A=951;['salonos_vinv_id_hw','salonos_vendor_bin','salonos_daily_sales_data'].forEach(k=>safeLocalSet(outletKey(k,A),k==='salonos_vendor_bin'?'[]':(k==='salonos_daily_sales_data'?'{}':'')));
+        saveVendorInvoices([],A,{system:true});
+        saveTallyPushed(A,{inv:{'VI-0007':{at:'x'}},bank:{},pay:{'pVI-0002|PMT-002':{at:'x'}},payroll:{}});
+        const id1=vendorInvNewId(A,[{id:'VI-0003'}]),id2=vendorInvNewId(A,[]);
+        const pay=vendorPayNewId(A,{id:'VI-0002',payments:[{id:'PMT-001'}]});
+        const inv={id:'VI-0002',invoiceNo:'B2',payments:[{id:'PMT-001'},{id:'PMT-002'}]};
+        const kinds=[vendorTallySentKind(A,inv,'PMT-001'),vendorTallySentKind(A,inv,'PMT-002'),vendorTallySentKind(A,inv,null),vendorTallySentKind(A,inv,'all'),vendorTallySentKind(A,{id:'VI-0007',payments:[]},null)];
+        const cat=EXPENSE_ROWS[0].name,ri=0,DK=outletKey('salonos_daily_sales_data',A);
+        dseAddPaymentAmountFor(A,cat,'2026-12-01',500);dseAddPaymentAmountFor(A,cat,'2026-12-01',250);
+        const after=JSON.parse(cachedLocalGet(DK))['2026-12-01'][ri];
+        dseRemovePaymentOf(A,{category:cat},{dseCash:true,paidDate:'2026-12-01',paidAmount:500});dseRemovePaymentOf(A,{category:cat},{mode:'Cash',paidDate:'2026-12-01',paidAmount:250});
+        const left=JSON.parse(cachedLocalGet(DK))['2026-12-01'][ri];
+        const due=[vendorDueFromTerms('10/12/2026',{terms:'15 days'}),vendorDueFromTerms('2026-12-10',{terms:'Advance'}),vendorDueFromTerms('2026-12-10',{}),vendorDueFromTerms('',{})];
+        saveBankStatementRows([{id:1,vendorOverride:'Old Co',debit:100},{id:2,vendorOverride:'Other',debit:5},{id:3,vendorOverride:'Old Co',vendorAdvance:{amount:9}}],A);
+        const ren=vendorRenameInBank(A,'Old Co','New Co');const names=loadBankStatementRows(A).map(r=>r.vendorOverride).join();
+        const blk=vendorBankDeleteBlock(A,{name:'New Co'}),free=vendorBankDeleteBlock(A,{name:'Nobody'});
+        saveBankStatementRows([],A);saveTallyPushed(A,{inv:{},bank:{},pay:{},payroll:{}});
+        eq('Vendors review: ids never reused, Tally-sent check, cash in step with Daily Sales & Exp, due date from terms, rename to bank lines, delete blocked',
+          [id1,id2,pay,kinds.join('|'),after,left,due.join(),ren,names,/2 bank lines.*\(with an advance\)/.test(blk),free],
+          ['VI-0008','VI-0009','PMT-003','|payment||payment|bill',750,250,'2026-12-25,2026-12-10,2027-01-09,',2,'New Co,Other,New Co',true,'']);
+      }catch(err){results.push({name:'Vendors review: ids never reused, Tally-sent check, cash in step with Daily Sales & Exp, due date from terms, rename to bank lines, delete blocked',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);

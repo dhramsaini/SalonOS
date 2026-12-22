@@ -1417,6 +1417,64 @@ function saveVendorInvoices(invoices,salonId,opts){
   if(refused.length){try{window.alert(refused.includes('month')?invoiceMonthBlockMessage():"That invoice belongs to a locked month — it can’t be added, changed or deleted while the month is locked.");}catch(e){}}
   return !refused.length;
 }
+// ── Vendor bill / payment ids that are never reused. A deleted bill's id stays taken (high-water mark per
+// outlet, plus ids in the deleted bin and ids already sent to Tally), so a new bill never inherits an old
+// bill's "sent to Tally" mark or its history. Payment ids likewise skip ids already sent or in the bin.
+function vendorInvIdKey(sid){return outletKey('salonos_vinv_id_hw',sid);}
+function vendorInvNewId(sid,list){
+  let hw=Number(cachedLocalGet(vendorInvIdKey(sid)))||0;const big=x=>{const m=/^p?VI-(\d+)/.exec(String(x||''));const v=m?Number(m[1]):0;if(v>hw&&v<1e9)hw=v;};
+  (list||[]).forEach(i=>big(i&&i.id));try{(loadVendorInvoices(sid)||[]).forEach(i=>big(i&&i.id));}catch(e){}
+  try{const p=loadTallyPushed(sid);Object.keys(p.inv||{}).forEach(big);Object.keys(p.pay||{}).forEach(big);}catch(e){}
+  try{if(typeof vpBinLoad==='function')vpBinLoad(sid).forEach(b=>{if(b&&b.kind==='bill'&&b.obj)big(b.obj.id);});}catch(e){}
+  hw++;safeLocalSet(vendorInvIdKey(sid),String(hw));return'VI-'+String(hw).padStart(4,'0');
+}
+function vendorPayNewId(sid,inv,extra){
+  const ps=[...((inv&&inv.payments)||[]),...(extra||[])];let n=Math.max(0,...ps.map(p=>Number(String(p&&p.id||'').replace(/\D/g,''))||0));
+  let pushed={};try{pushed=loadTallyPushed(sid).pay||{};}catch(e){}
+  const binIds=new Set();try{if(typeof vpBinLoad==='function')vpBinLoad(sid).forEach(b=>{if(b&&b.kind==='payment'&&b.meta&&String(b.meta.invoiceId)===String(inv&&inv.id)&&b.obj)binIds.add(b.obj.id);});}catch(e){}
+  let id;do{id='PMT-'+String(++n).padStart(3,'0');}while(pushed['p'+(inv&&inv.id)+'|'+id]||binIds.has(id));return id;
+}
+// A bill / payment already sent to Tally: warn before it is changed or deleted; with Controls → Changes after
+// Tally on, only a Super Admin may. payId: one payment; 'all': the bill or any of its payments; else the bill only.
+function vendorTallySentKind(sid,inv,payId){
+  if(!inv)return'';let pushed;try{pushed=loadTallyPushed(sid);}catch(e){return'';}
+  const pk=p=>p.multiPayGroup?'g'+p.multiPayGroup:'p'+inv.id+'|'+(p.id||'');const paySent=p=>!!(p&&(pushed.pay||{})[pk(p)]);
+  if(payId!=null&&payId!=='all'){const p=(inv.payments||[]).find(q=>q.id===payId);return paySent(p)?'payment':'';}
+  if((pushed.inv||{})[inv.id])return'bill';
+  if(payId==='all'&&(inv.payments||[]).some(paySent))return'payment';
+  return'';
+}
+function vendorTallyGuard(sid,list,payId,what){
+  const sent=(list||[]).filter(i=>vendorTallySentKind(sid,i,payId));if(!sent.length)return true;
+  const lab=sent.length===1?(payId!=null&&payId!=='all'?'This payment':'Invoice '+(sent[0].invoiceNo||sent[0].id))+' is':sent.length+' of these invoices are';
+  if(typeof controlOn==='function'&&controlOn('tallyChangeGuard',sid)&&!(typeof isSuperAdminUser==='function'&&isSuperAdminUser(currentSessionUser()))){
+    window.alert(lab+' already in Tally — only a Super Admin can '+(what||'change')+' '+(sent.length===1?'it':'them')+' (Master Settings → 🎛 Controls → Changes after Tally).');return false;}
+  return window.confirm(lab+' already in Tally. '+((what||'change').charAt(0).toUpperCase()+(what||'change').slice(1))+' anyway?\n\nThen correct Tally too: Tally Export → Send corrections (or Delete in Tally for a deleted bill).');
+}
+// Cash paid on a vendor bill from Vendors is written into Daily Sales & Exp (the cash register) and marked
+// dseCash on the payment, so deleting or editing it there takes it back off again.
+function dseAddPaymentAmountFor(salonId,category,date,amount){
+  if(!date||!(Number(amount)>0))return false;const ri=EXPENSE_ROWS.findIndex(r=>r.name===category);if(ri<0)return false;
+  const key=outletKey('salonos_daily_sales_data',salonId);let d={};try{d=JSON.parse(cachedLocalGet(key)||'{}');}catch(e){}
+  const day={...(d[date]||{})};day[ri]=Math.round((Number(day[ri]||0)+Number(amount))*100)/100;safeLocalSet(key,JSON.stringify({...d,[date]:day}));return true;
+}
+function dseRemovePaymentOf(salonId,inv,p){
+  if(!inv||!p||!(p.dseCash||p.note==='Auto-recorded from Daily Sales & Exp'))return;clearDsePaymentAmountFor(salonId,inv.category,p.paidDate,p.paidAmount);
+}
+// Bank lines keep the vendor by name (vendorOverride): a rename carries to them, so advances, net payable and
+// Tally still find the vendor. Returns how many lines changed.
+function vendorRenameInBank(sid,oldName,newName){
+  oldName=String(oldName||'').trim();newName=String(newName||'').trim();if(!oldName||!newName||oldName===newName||typeof loadBankStatementRows!=='function')return 0;
+  const br=loadBankStatementRows(sid)||[];let n=0;const upd=br.map(r=>r&&r.vendorOverride===oldName?(n++,{...r,vendorOverride:newName}):r);if(n)saveBankStatementRows(upd,sid);return n;
+}
+// Why a vendor can't be deleted because of its bank lines ('' = none picked for it).
+function vendorBankDeleteBlock(sid,v){
+  if(!v||typeof loadBankStatementRows!=='function')return'';const bl=(loadBankStatementRows(sid)||[]).filter(r=>r&&r.vendorOverride===v.name);if(!bl.length)return'';
+  return'"'+v.name+'" is picked on '+bl.length+' bank line'+(bl.length===1?'':'s')+' in Bank Statement'+(bl.some(r=>r.vendorAdvance)?' (with an advance)':'')+', so it cannot be deleted. Change those lines first, or set Status to Inactive.';
+}
+// Due date from the vendor's payment terms ("30 days", "Advance" = on the invoice date), ISO in and out.
+function vendorTermDays(v){const t=String((v&&v.terms)||'30 days');if(/advance|immediate/i.test(t))return 0;const n=parseInt(t,10);return isNaN(n)?30:n;}
+function vendorDueFromTerms(invIso,v){const iso=toISO(invIso);if(!iso)return'';const d=new Date(iso+'T00:00:00');d.setDate(d.getDate()+vendorTermDays(v));return localIsoOf(d);}
 // ── Advances (salonos_advances) read/write helpers — same store the Advances sheet itself
 // reads/writes via its own advKey()/setAdvances, exposed here as plain functions so Bank
 // Statement can create a new Advance record (a Bank Transfer disbursement, already given) and
@@ -1462,7 +1520,7 @@ function recordCashPaymentAgainstInvoiceFor(salonId,category,amount,date){
   const invoices=loadVendorInvoices(salonId);
   const match=invoices.find(inv=>inv.docNature!=='Performa Invoice'&&!invoiceNeedsApproval(inv,salonId)&&(inv.category||'')===category&&(Number(inv.amount)-(inv.payments||[]).reduce((s,p)=>s+Number(p.paidAmount||0),0))>0);
   if(!match)return null;
-  const entry={id:nextPrefixedId(match.payments||[],'PMT-',3),paidAmount:Number(amount)||0,paidDate:date,mode:'Cash',ref:'',note:'Auto-recorded from Daily Sales & Exp'};
+  const entry={id:vendorPayNewId(salonId,match),paidAmount:Number(amount)||0,paidDate:date,mode:'Cash',ref:'',note:'Auto-recorded from Daily Sales & Exp'};
   saveVendorInvoices(invoices.map(inv=>inv.id===match.id?{...inv,payments:[...(inv.payments||[]),entry]}:inv),salonId);
   return{invoiceNo:match.invoiceNo,vendorId:match.vendorId};
 }
