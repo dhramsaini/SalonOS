@@ -990,6 +990,18 @@
         eq('Payables ageing: buckets by invoice date, paid bills left out, overdue by due date',[A.rows[0].b.map(Math.round),Math.round(A.total),Math.round(A.overdue),A.payWeek.map(x=>x.invoiceNo)],[[0,6000,0,5000],11000,11000,['2','1']]);
       }catch(err){results.push({name:'Payables ageing',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Outstanding & Ageing review: as-on ignores later payments, due from terms when blank, notes reduce net, whole rupees add up.
+        const V=[{id:'V1',name:'Terms Co',terms:'15 days'}];
+        const I=[{id:'B1',vendorId:'V1',invoiceNo:'1',invoiceDate:'01/09/2026',dueDate:'',amount:1000.4,payments:[{paidAmount:400,paidDate:'2026-10-20'}]},
+          {id:'B2',vendorId:'V1',invoiceNo:'2',invoiceDate:'10/09/2026',dueDate:'',amount:500.4,payments:[]},
+          {id:'C1',vendorId:'V1',invoiceNo:'CN1',docNature:'Credit Note',invoiceDate:'05/09/2026',amount:-300,payments:[]},
+          {id:'B3',vendorId:'V1',invoiceNo:'3',invoiceDate:'15/10/2026',dueDate:'',amount:200,payments:[]}];
+        const A=payablesAgeingFor(904,'2026-10-09',{invoices:I,vendors:V}),B=payablesAgeingFor(904,'2026-10-31',{invoices:I,vendors:V});
+        eq('Outstanding & Ageing review: as on ignores later payments, notes reduce net, due from terms, rows add up',
+          [A.rows[0].b,A.total,A.less,A.net,A.overdue,A.payWeek.map(x=>x.invoiceNo+':'+x.due+(x.dueAuto?'*':'')),B.rows[0].b,B.net],
+          [[500,1000,0,0],1500,300,1200,1500,['1:2026-09-16*','2:2026-09-25*'],[200,1100,0,0],1000]);
+      }catch(err){results.push({name:'Outstanding & Ageing review',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         const e={id:'PL1',name:'Leave Test',doj:'01/07/2026',weeklyOff:'None',gross:30000};
         const days=Array(30).fill('present');days[2]='absent';days[3]='absent';days[4]='absent';
         const base=attSummaryFor(e,2026,8,{days:days.concat([null]),adjustment:0}),pl=attSummaryFor(e,2026,8,{days:days.concat([null]),adjustment:0,paidLeave:9});

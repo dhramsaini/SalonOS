@@ -11,51 +11,70 @@ const moDmy=iso=>iso?String(iso).slice(8,10)+'/'+String(iso).slice(5,7)+'/'+Stri
 function moInvIso(v){const p=parseInvoiceDateFlexible(v);return p?p.y+'-'+String(p.m).padStart(2,'0')+'-'+String(p.d).padStart(2,'0'):'';}
 
 // ── Payables ageing ──
-function payablesAgeingFor(sid,asOnIso){
-  const asOn=asOnIso||moIso(new Date());const t=new Date(asOn+'T00:00:00');
-  const vendors=loadVendors(sid)||[];const inv=(loadVendorInvoices(sid)||[]).filter(i=>i&&i.docNature!=='Performa Invoice');
-  const by={},bills=[];
-  inv.forEach(i=>{const bal=Math.round(((Number(i.amount)||0)-(i.payments||[]).reduce((t,x)=>t+(Number(x.paidAmount)||0),0))*100)/100;if(!(bal>0.5))return;
-    const d=moInvIso(i.bookingDate||i.invoiceDate);if(d&&d>asOn)return;
-    const age=d?Math.max(0,Math.floor((t-new Date(d+'T00:00:00'))/864e5)):0;const due=moInvIso(i.dueDate);
-    const v=vendors.find(x=>String(x.id)===String(i.vendorId))||{name:i.vendorId};
-    const b=age<=30?0:age<=60?1:age<=90?2:3;
-    const r=by[i.vendorId]||(by[i.vendorId]={vendorId:i.vendorId,name:v.name,b:[0,0,0,0],total:0,overdue:0,count:0,nextDue:''});
-    r.b[b]+=bal;r.total+=bal;r.count++;if(due&&due<asOn)r.overdue+=bal;if(due&&due>=asOn&&(!r.nextDue||due<r.nextDue))r.nextDue=due;
-    bills.push({id:i.id,vendor:v.name,vendorId:i.vendorId,invoiceNo:i.invoiceNo||'',date:d,due,age,bal,bank:!!(v.accountNo&&v.ifsc)});});
-  const rows=Object.values(by).sort((a,b)=>b.total-a.total);
-  const tot=[0,1,2,3].map(k=>rows.reduce((s,r)=>s+r.b[k],0));
+// As on a date: payments made after it are not counted, a bill dated after it is left out (as on today: kept, age 0).
+// Age from the invoice date; due = the due date, else invoice date + the vendor's payment terms (as in Vendors).
+// Credit / Debit Notes and advances not yet adjusted reduce what each vendor is owed (Net payable), as in the vendor list.
+// opts.invoices / opts.vendors: the screen's own lists (so the panel shows the change just made).
+function payablesAgeingFor(sid,asOnIso,opts){
+  opts=opts||{};const today=moIso(new Date());const asOn=asOnIso||today;const t=new Date(asOn+'T00:00:00');const now=asOn>=today;
+  const vendors=opts.vendors||loadVendors(sid)||[];const all=(opts.invoices||loadVendorInvoices(sid)||[]).filter(i=>i&&i.docNature!=='Performa Invoice');
+  const note=i=>typeof isReducingNote==='function'&&isReducingNote(i);
+  const paidBy=i=>(i.payments||[]).reduce((s,x)=>{const d=moInvIso(x.paidDate);return d&&d>asOn?s:s+(Number(x.paidAmount)||0);},0);
+  const vOf=id=>vendors.find(x=>String(x.id)===String(id))||{name:id};
+  const by={},bills=[];const R=n=>Math.round(n*100)/100;
+  const row=(vid)=>by[vid]||(by[vid]={vendorId:vid,name:vOf(vid).name,b:[0,0,0,0],bills:0,less:0,total:0,net:0,overdue:0,count:0,nextDue:''});
+  all.forEach(i=>{const bal=R((Number(i.amount)||0)-paidBy(i));const d=moInvIso(i.invoiceDate||i.bookingDate);if(d&&d>asOn&&!now)return;
+    const v=vOf(i.vendorId);
+    if(note(i)){if(bal< -0.5)row(i.vendorId).less+=-bal;return;}
+    if(!(bal>0.5))return;
+    const age=d?Math.max(0,Math.floor((t-new Date(d+'T00:00:00'))/864e5)):0;
+    const due=moInvIso(i.dueDate)||(d&&typeof vendorDueFromTerms==='function'?vendorDueFromTerms(d,v):'');
+    const r=row(i.vendorId);const k=age<=30?0:age<=60?1:age<=90?2:3;const balR=Math.round(bal);r.b[k]+=balR;r.bills+=balR;r.count++;
+    if(due&&due<asOn)r.overdue+=balR;if(due&&due>=asOn&&(!r.nextDue||due<r.nextDue))r.nextDue=due;
+    const ap=typeof invoiceNeedsApproval==='function'&&invoiceNeedsApproval(i,sid);
+    bills.push({id:i.id,vendor:v.name,vendorId:i.vendorId,invoiceNo:i.invoiceNo||'',date:d,due,dueAuto:!moInvIso(i.dueDate),age,bal,needsApproval:!!ap,bank:!!(v.accountNo&&v.ifsc)});});
+  // Advances paid to a vendor and not yet adjusted: today as in the vendor list; on a past date, from the bank lines up to it.
+  try{if(now){const adv=typeof vendorAdvancesFor==='function'?vendorAdvancesFor(sid):{};Object.keys(adv).forEach(vid=>{if(adv[vid]>0.5)row(vid).less+=adv[vid];});}
+    else{(typeof bankRowsFor==='function'?bankRowsFor(sid):[]).forEach(r=>{if(!r||!r.vendorAdvance||r.linkedInvoice)return;const bd=moInvIso(r.transactionDate);if(!bd||bd>asOn)return;
+      const v=vendors.find(x=>x.name===r.vendorOverride);if(!v)return;const used=all.reduce((s,i)=>s+(i.payments||[]).filter(p=>p.linkId==='bank-'+r.id&&!(moInvIso(p.paidDate)>asOn)).reduce((a,p)=>a+(Number(p.paidAmount)||0),0),0);
+      const left=R((Number(r.vendorAdvance.amount)||Number(r.debit)||0)-used);if(left>0.5)row(v.id).less+=left;});}}catch(e){}
+  // Whole rupees, so every row and the Total row add up as shown.
+  const rows=Object.values(by).map(r=>{const b=r.b.map(Math.round);const bills=b.reduce((x,y)=>x+y,0);const less=Math.round(r.less);
+    return{...r,b,bills,less,total:bills,net:bills-less,overdue:Math.round(r.overdue)};}).filter(r=>r.count||r.less).sort((a,b)=>b.net-a.net);
+  const tot=[0,1,2,3].map(k=>rows.reduce((s,r)=>s+r.b[k],0));const total=tot.reduce((a,b)=>a+b,0);const less=rows.reduce((s,r)=>s+r.less,0);
   const week=moIso(new Date(t.getTime()+7*864e5));
   const payWeek=bills.filter(x=>x.due&&x.due<=week).sort((a,b)=>a.due.localeCompare(b.due));
-  return{rows,tot,total:tot.reduce((a,b)=>a+b,0),overdue:rows.reduce((s,r)=>s+r.overdue,0),bills,payWeek,asOn};
+  return{rows,tot,total,less,net:total-less,overdue:rows.reduce((s,r)=>s+r.overdue,0),bills,payWeek,asOn};
 }
-function PayablesAgeingPanel({salon}){
+function PayablesAgeingPanel({salon,invoices,vendors}){
   const h=React.createElement;const {toast}=useToast();const sid=salon&&salon.id;
   const [asOn,setAsOn]=useState(moIso(new Date()));
-  const A=payablesAgeingFor(sid,asOn);
-  const exp=async()=>{try{await afDownloadXlsx('Payables ageing',[['Vendor','Bills','0–30 days','31–60 days','61–90 days','Over 90 days','Total','Overdue','Next due'],
-      ...A.rows.map(r=>[r.name,r.count,...r.b.map(Math.round),Math.round(r.total),Math.round(r.overdue),moDmy(r.nextDue)]),['Total','',...A.tot.map(Math.round),Math.round(A.total),Math.round(A.overdue),''],[],
-      ['Pay this week (due by '+moDmy(moIso(new Date(new Date(asOn+'T00:00:00').getTime()+7*864e5)))+')'],['Vendor','Invoice','Invoice date','Due date','Balance','Bank details'],
-      ...A.payWeek.map(x=>[x.vendor,x.invoiceNo,moDmy(x.date),moDmy(x.due),Math.round(x.bal),x.bank?'Yes':'Missing'])],'Payables_Ageing_'+rptFile(rptShort(salon))+'_'+asOn+'.xlsx');}catch(e){toast(e.message||String(e),'error');}};
+  const A=payablesAgeingFor(sid,asOn,{invoices,vendors});
+  const HEAD=['Vendor','Bills','0–30 days','31–60 days','61–90 days','Over 90 days','Bills total','Less notes & advances','Net payable','Overdue','Next due'];
+  const exp=async()=>{try{await afDownloadXlsx('Payables ageing',[['As on '+moDmy(asOn)],HEAD,
+      ...A.rows.map(r=>[r.name,r.count,...r.b,r.total,r.less?-r.less:0,r.net,r.overdue,moDmy(r.nextDue)]),['Total','',...A.tot,A.total,A.less?-A.less:0,A.net,A.overdue,''],[],
+      ['Pay this week (due by '+moDmy(moIso(new Date(new Date(asOn+'T00:00:00').getTime()+7*864e5)))+')'],['Vendor','Invoice','Invoice date','Due date','Balance','Bank details','Approval'],
+      ...A.payWeek.map(x=>[x.vendor,x.invoiceNo,moDmy(x.date),moDmy(x.due)+(x.dueAuto?' (terms)':''),Math.round(x.bal),x.bank?'Yes':'Missing',x.needsApproval?'Needs approval':''])],'Payables_Ageing_'+rptFile(rptShort(salon))+'_'+asOn+'.xlsx');}catch(e){toast(e.message||String(e),'error');}};
   const card=(l,v,c)=>h('div',{className:'metric-card '+c},h('div',{className:'metric-label'},l),h('div',{className:'metric-value',style:{fontSize:18}},moMoney(v)));
   const th=(t,i)=>h('th',{key:i,style:i?{textAlign:'right'}:null},t);const td=(v,st)=>h('td',{style:{textAlign:'right',...(st||{})}},v);
   return h('div',null,
     h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'flex-end',gap:10,flexWrap:'wrap',marginBottom:12}},
-      h('div',null,h('div',{style:{fontWeight:700,fontSize:15}},'Payables ageing'),h('div',{style:{fontSize:12,color:'var(--text3)'}},'Unpaid vendor invoices by age from the invoice date, overdue by due date, and what falls due in the next 7 days.')),
+      h('div',null,h('div',{style:{fontWeight:700,fontSize:15}},'Payables ageing'),h('div',{style:{fontSize:12,color:'var(--text3)'}},'Unpaid vendor invoices as on the date (payments after it not counted), by age from the invoice date; overdue by the due date, else the vendor’s payment terms; credit / debit notes and unadjusted advances reduce the net payable.')),
       h('div',{style:{display:'flex',gap:8,alignItems:'flex-end'}},h('div',{className:'form-group',style:{marginBottom:0}},h('label',null,'As on'),h('input',{type:'date',className:'form-control',value:asOn,onChange:e=>setAsOn(e.target.value||moIso(new Date()))})),
         h('button',{className:'btn btn-ghost btn-sm',onClick:exp},'⬇ Excel'))),
-    h('div',{className:'grid4',style:{marginBottom:12}},card('Total payable',A.total,'blue'),card('Overdue',A.overdue,'red'),card('Over 60 days',A.tot[2]+A.tot[3],'amber'),card('Due in next 7 days',A.payWeek.filter(x=>x.due>=A.asOn).reduce((s,x)=>s+x.bal,0),'teal')),
+    h('div',{className:'grid4',style:{marginBottom:12}},card('Net payable',A.net,'blue'),card('Overdue',A.overdue,'red'),card('Over 60 days',A.tot[2]+A.tot[3],'amber'),card('Due in next 7 days',A.payWeek.filter(x=>x.due>=A.asOn).reduce((s,x)=>s+x.bal,0),'teal')),
     h('div',{className:'card',style:{padding:0,marginBottom:14}},h('div',{className:'table-wrap'},h('table',null,
-      h('thead',null,h('tr',null,['Vendor','Bills','0–30 days','31–60 days','61–90 days','Over 90 days','Total','Overdue','Next due'].map(th))),
-      h('tbody',null,A.rows.length?A.rows.map(r=>h('tr',{key:r.vendorId},h('td',null,r.name),td(r.count),...r.b.map((v,k)=>td(v?moMoney(v):'—',k>=2&&v?{color:'var(--red)',fontWeight:600}:null)),td(moMoney(r.total),{fontWeight:700}),td(r.overdue?moMoney(r.overdue):'—',r.overdue?{color:'var(--red)'}:null),td(moDmy(r.nextDue))))
-        :h('tr',null,h('td',{colSpan:9,style:{textAlign:'center',color:'var(--text3)',padding:20}},'Nothing unpaid.')),
-        A.rows.length>0&&h('tr',{style:{fontWeight:700,background:'var(--bg3)'}},h('td',null,'Total'),td(''),...A.tot.map(v=>td(moMoney(v))),td(moMoney(A.total)),td(moMoney(A.overdue)),td(''))))))
+      h('thead',null,h('tr',null,HEAD.map(th))),
+      h('tbody',null,A.rows.length?A.rows.map(r=>h('tr',{key:r.vendorId},h('td',null,r.name),td(r.count),...r.b.map((v,k)=>td(v?moMoney(v):'—',k>=2&&v?{color:'var(--red)',fontWeight:600}:null)),td(moMoney(r.total)),td(r.less?moMoney(-r.less):'—',r.less?{color:'#15803d'}:null),td(moMoney(r.net),{fontWeight:700}),td(r.overdue?moMoney(r.overdue):'—',r.overdue?{color:'var(--red)'}:null),td(moDmy(r.nextDue))))
+        :h('tr',null,h('td',{colSpan:HEAD.length,style:{textAlign:'center',color:'var(--text3)',padding:20}},'Nothing unpaid.')),
+        A.rows.length>0&&h('tr',{style:{fontWeight:700,background:'var(--bg3)'}},h('td',null,'Total'),td(''),...A.tot.map(v=>td(moMoney(v))),td(moMoney(A.total)),td(A.less?moMoney(-A.less):'—'),td(moMoney(A.net)),td(moMoney(A.overdue)),td(''))))))
     ,h('div',{style:{fontWeight:700,fontSize:14,margin:'4px 0 8px'}},'Pay this week — overdue and due in the next 7 days'),
     h('div',{className:'card',style:{padding:0}},h('div',{className:'table-wrap'},h('table',null,
       h('thead',null,h('tr',null,['Vendor','Invoice','Invoice date','Due','Balance','Bank details'].map(th))),
-      h('tbody',null,A.payWeek.length?A.payWeek.map(x=>h('tr',{key:x.id},h('td',null,x.vendor),td(x.invoiceNo),td(moDmy(x.date)),td(moDmy(x.due),x.due<A.asOn?{color:'var(--red)',fontWeight:600}:null),td(moMoney(x.bal),{fontWeight:600}),td(x.bank?'✓':'Missing',x.bank?{color:'var(--green)'}:{color:'var(--orange)'})))
+      h('tbody',null,A.payWeek.length?A.payWeek.map(x=>h('tr',{key:x.id},h('td',null,x.vendor,x.needsApproval?h('span',{className:'badge badge-amber',style:{marginLeft:6},title:'Above the approval limit — a Super Admin has to approve it before it can be paid'},'Needs approval'):null),td(x.invoiceNo),td(moDmy(x.date)),
+          td(moDmy(x.due)+(x.dueAuto?' *':''),x.due<A.asOn?{color:'var(--red)',fontWeight:600}:null),td(moMoney(x.bal),{fontWeight:600}),td(x.bank?'✓':'Missing',x.bank?{color:'var(--green)'}:{color:'var(--orange)'})))
         :h('tr',null,h('td',{colSpan:6,style:{textAlign:'center',color:'var(--text3)',padding:16}},'Nothing due in the next 7 days.')))))),
-    h('div',{style:{fontSize:11.5,color:'var(--text3)',marginTop:6}},'Pay them together from Bank Payment → Vendor payments (one transfer per vendor), then record the payment on Invoices & Payments.'));
+    h('div',{style:{fontSize:11.5,color:'var(--text3)',marginTop:6}},'* no due date on the bill: invoice date + the vendor’s payment terms. Pay them together from Bank Payment → Vendor payments (one transfer per vendor), then record the payment on Invoices & Payments.'));
 }
 // Strip in Vendors when bills are overdue or due within 7 days (Controls → Payables due alert).
 function PayablesDueStrip({salon}){

@@ -1786,14 +1786,20 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
         return React.createElement('button',{className:'btn btn-sm btn-ghost','data-vend-banklink':v.id,style:{padding:'3px 8px',fontSize:11.5,whiteSpace:'nowrap'},title:(t.n?t.n+' bill(s) with payments not linked ('+rupee(t.a)+')':'')+(t.n&&t.d?' · ':'')+(t.d?t.d+' bill(s) to pay':''),
           onClick:e=>{e.stopPropagation();setDashBankQ('');setDashBankAll(false);setVendorBankFor(v.id);}},'🔗 '+(t.n?t.n+' not linked':t.d+' to pay'));}},
   ].filter(Boolean);
-  const outstandingInvBase=invoices.filter(inv=>!isPI(inv)&&getBalance(inv)>0);
+  // Bills with a balance (paise left by rounding are not a balance), most overdue first. Due = the due date, else
+  // invoice date + the vendor's payment terms (as Overdue is worked out).
+  const outDueIso=inv=>toISO(inv.dueDate)||vendorDueFromTerms(inv.invoiceDate,vendors.find(v=>v.id===inv.vendorId))||'';
+  const outDaysFrom=iso=>{if(!iso)return null;return Math.floor((new Date(localTodayIso()+'T00:00:00')-new Date(iso+'T00:00:00'))/864e5);};
+  const outstandingInvBase=invoices.filter(inv=>!isPI(inv)&&!isReducingNote(inv)&&getBalance(inv)>0.5).sort((a,b)=>String(outDueIso(a)||'9999').localeCompare(String(outDueIso(b)||'9999'))||String(toISO(a.invoiceDate)).localeCompare(String(toISO(b.invoiceDate))));
+  // Credit / Debit Notes not yet set off: they reduce what is owed, as in the Invoices & Payments totals.
+  const outNotes=invoices.filter(inv=>isReducingNote(inv)&&getBalance(inv)< -0.5);
   const outQ=outstandingSearch.trim().toLowerCase();
   const outstandingShown=!outQ?outstandingInvBase:outstandingInvBase.filter(inv=>[getVendorName(inv.vendorId),inv.invoiceNo].some(f=>String(f||'').toLowerCase().includes(outQ)));
   const OUT_FILTER_COLS=[
     {key:'invoiceNo',label:'Invoice No',get:inv=>inv.invoiceNo||'(blank)'},
     {key:'vendor',label:'Vendor',get:inv=>getVendorName(inv.vendorId)},
     {key:'invoiceDate',label:'Invoice Date',get:inv=>inv.invoiceDate||'(blank)'},
-    {key:'dueDate',label:'Due Date',get:inv=>inv.dueDate||'(blank)'},
+    {key:'dueDate',label:'Due Date',get:inv=>{const d=outDueIso(inv);return d?d.split('-').reverse().join('/'):'(blank)';}},
     {key:'amount',label:'Invoice Amt',get:inv=>rupee(Number(inv.amount))}
   ];
   const outFilters=useExcelColumnFilter(outstandingShown,OUT_FILTER_COLS);
@@ -2101,14 +2107,19 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
 
     tab==='outstanding'&&(()=>{
       const outstandingInv=outstandingInvBase;
-      const shown=outFilters.filteredRows;
-      const totalOut=outstandingInv.reduce((s,inv)=>s+getBalance(inv),0);
-      const totalOver=outstandingInv.filter(isOverdue).reduce((s,inv)=>s+getBalance(inv),0);
+      const shown=outFilters.filteredRows;const narrowed=shown.length!==outstandingInv.length;
+      const shownV=new Set(shown.map(i=>String(i.vendorId)));const notes=outNotes.filter(n=>!narrowed||shownV.has(String(n.vendorId)));
+      const notesAmt=-notes.reduce((s,inv)=>s+getBalance(inv),0);
+      const totalOut=shown.reduce((s,inv)=>s+getBalance(inv),0)-notesAmt;
+      const totalOver=shown.filter(isOverdue).reduce((s,inv)=>s+getBalance(inv),0);
+      const r2=n=>Math.round((Number(n)||0)*100)/100;const esc=x=>String(x==null?'':x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
+      const dmyOf=iso=>iso?iso.split('-').reverse().join('/'):'';
+      const ageOf=inv=>outDaysFrom(toISO(inv.invoiceDate));const odOf=inv=>{const d=outDaysFrom(outDueIso(inv));return d!=null&&d>0?d:0;};
       return React.createElement('div',null,
         React.createElement('div',{className:'grid3',style:{marginBottom:14}},
-          React.createElement('div',{className:'metric-card amber'},React.createElement('div',{className:'metric-label'},'Outstanding Invoices'),React.createElement('div',{className:'metric-value'},outstandingInv.length)),
-          React.createElement('div',{className:'metric-card amber'},React.createElement('div',{className:'metric-label'},'Total Outstanding'),React.createElement('div',{className:'metric-value'},rupee(totalOut))),
-          React.createElement('div',{className:'metric-card red'},React.createElement('div',{className:'metric-label'},'Overdue Amount'),React.createElement('div',{className:'metric-value'},rupee(totalOver)))
+          React.createElement('div',{className:'metric-card amber'},React.createElement('div',{className:'metric-label'},'Outstanding Invoices'+(narrowed?' (shown)':'')),React.createElement('div',{className:'metric-value'},shown.length)),
+          React.createElement('div',{className:'metric-card amber'},React.createElement('div',{className:'metric-label'},'Total Outstanding'+(narrowed?' (shown)':''),notesAmt>0.5?React.createElement('span',{style:{display:'block',fontSize:10.5,fontWeight:400},title:'Credit / Debit Notes not yet set off against a bill'},'after notes of '+rupee(r2(notesAmt))):null),React.createElement('div',{className:'metric-value'},rupee(r2(totalOut)))),
+          React.createElement('div',{className:'metric-card red'},React.createElement('div',{className:'metric-label'},'Overdue Amount'+(narrowed?' (shown)':'')),React.createElement('div',{className:'metric-value'},rupee(r2(totalOver))))
         ),
         React.createElement('div',{style:{display:'flex',alignItems:'center',gap:8,marginBottom:14,flexWrap:'wrap'}},
           React.createElement('div',{style:{display:'flex',alignItems:'center',gap:8,background:'var(--bg3)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:'6px 12px',maxWidth:360,flex:1}},
@@ -2118,11 +2129,13 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
           React.createElement(ShareReportButton,{
             title:'Outstanding Invoices',
             subtitle:'Vendor Sheet',
-            getBodyHtml:()=>'<table><thead><tr><th>Invoice No</th><th>Vendor</th><th>Invoice Date</th><th>Due Date</th><th class="num">Amount</th><th class="num">Balance</th></tr></thead><tbody>'
-              +shown.map(inv=>'<tr><td>'+inv.invoiceNo+'</td><td>'+getVendorName(inv.vendorId)+'</td><td>'+(inv.invoiceDate||'—')+'</td><td>'+(inv.dueDate||'—')+'</td><td class="num">₹'+Number(inv.amount).toLocaleString('en-IN')+'</td><td class="num">₹'+getBalance(inv).toLocaleString('en-IN')+'</td></tr>').join('')
-              +'</tbody></table>',
-            getSheetRows:()=>[['Invoice No','Vendor','Invoice Date','Due Date','Amount','Balance'],
-              ...shown.map(inv=>[inv.invoiceNo,getVendorName(inv.vendorId),inv.invoiceDate||'',inv.dueDate||'',Number(inv.amount),getBalance(inv)])]
+            getBodyHtml:()=>'<table><thead><tr><th>Invoice No</th><th>Vendor</th><th>Invoice Date</th><th>Due Date</th><th class="num">Age (days)</th><th class="num">Days overdue</th><th class="num">Amount</th><th class="num">Balance</th></tr></thead><tbody>'
+              +shown.map(inv=>'<tr><td>'+esc(inv.invoiceNo)+'</td><td>'+esc(getVendorName(inv.vendorId))+'</td><td>'+esc(dmyOf(toISO(inv.invoiceDate))||'—')+'</td><td>'+esc(dmyOf(outDueIso(inv))||'—')+'</td><td class="num">'+(ageOf(inv)??'')+'</td><td class="num">'+(odOf(inv)||'')+'</td><td class="num">₹'+r2(inv.amount).toLocaleString('en-IN')+'</td><td class="num">₹'+r2(getBalance(inv)).toLocaleString('en-IN')+'</td></tr>').join('')
+              +(notesAmt>0.5?'<tr><td colspan="7">Less Credit / Debit Notes not yet set off</td><td class="num">−₹'+r2(notesAmt).toLocaleString('en-IN')+'</td></tr>':'')
+              +'<tr><td colspan="7"><b>Total outstanding</b></td><td class="num"><b>₹'+r2(totalOut).toLocaleString('en-IN')+'</b></td></tr></tbody></table>',
+            getSheetRows:()=>[['Invoice No','Vendor','Invoice Date','Due Date','Age (days)','Days overdue','Amount','Balance'],
+              ...shown.map(inv=>[inv.invoiceNo,getVendorName(inv.vendorId),dmyOf(toISO(inv.invoiceDate)),dmyOf(outDueIso(inv)),ageOf(inv)??'',odOf(inv)||'',r2(inv.amount),r2(getBalance(inv))]),
+              ...(notesAmt>0.5?[['Less Credit / Debit Notes not yet set off','','','','','','',-r2(notesAmt)]]:[]),['Total outstanding','','','','','','',r2(totalOut)]]
           })
         ),
         React.createElement('div',{className:'card'},
@@ -2133,10 +2146,11 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                 outFilters.TH(OUT_FILTER_COLS[0]),
                 React.createElement('th',{key:'docNature'},'Doc Nature'),
                 outFilters.TH(OUT_FILTER_COLS[1]),outFilters.TH(OUT_FILTER_COLS[2]),outFilters.TH(OUT_FILTER_COLS[3]),outFilters.TH(OUT_FILTER_COLS[4]),
+                React.createElement('th',{key:'age',title:'Days since the invoice date'},'Age'),
                 React.createElement('th',{key:'paid'},'Paid'),React.createElement('th',{key:'bal'},'Balance'),React.createElement('th',{key:'banklink'},'Link with Bank'),React.createElement('th',{key:'status'},'Status'),React.createElement('th',{key:'actions'},'Actions')
               )),
               shown.length===0
-                ?React.createElement('tbody',null,React.createElement('tr',null,React.createElement('td',{colSpan:11,style:{textAlign:'center',padding:32,color:'var(--text3)'}},outstandingInv.length===0?'Nothing outstanding — every invoice is fully paid. 🎉':'No outstanding invoices match your search.')))
+                ?React.createElement('tbody',null,React.createElement('tr',null,React.createElement('td',{colSpan:12,style:{textAlign:'center',padding:32,color:'var(--text3)'}},outstandingInv.length===0?'Nothing outstanding — every invoice is fully paid. 🎉':'No outstanding invoices match your search.')))
                 :React.createElement('tbody',null,shown.map((inv,i)=>{
                   const paid=getPaid(inv);
                   const balance=getBalance(inv);
@@ -2144,13 +2158,14 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                   const sel=(c)=>outCellRange.isSelected(i,c)?'rgba(47,95,224,0.12)':undefined;
                   return React.createElement('tr',{key:inv.id||i,style:overdue?{background:'rgba(255,107,107,0.06)'}:undefined},
                     React.createElement('td',{'data-xr':i,'data-xc':0,style:{background:sel(0)}},React.createElement('span',{style:{fontFamily:'monospace',fontSize:11,color:'var(--accent)'}},inv.invoiceNo)),
-                    React.createElement('td',null,inv.docNature==='Performa Invoice'?React.createElement('span',{className:'badge badge-red'},'PI'):React.createElement('span',{style:{fontSize:11,color:'var(--text3)'}},'Tax Invoice')),
+                    React.createElement('td',null,React.createElement('span',{style:{fontSize:11,color:'var(--text3)'}},inv.docNature||'Tax Invoice')),
                     React.createElement('td',{'data-xr':i,'data-xc':1,style:{background:sel(1)}},React.createElement('div',{style:{fontWeight:500,color:'var(--text)',fontSize:12}},getVendorName(inv.vendorId))),
                     React.createElement('td',{'data-xr':i,'data-xc':2,style:{background:sel(2)}},React.createElement('span',{style:{fontSize:12}},inv.invoiceDate||'—')),
-                    React.createElement('td',{'data-xr':i,'data-xc':3,style:{background:sel(3)}},React.createElement('span',{style:{fontSize:12,color:overdue?'var(--red)':'var(--text)'}},inv.dueDate||'—')),
+                    React.createElement('td',{'data-xr':i,'data-xc':3,style:{background:sel(3)}},(()=>{const d=outDueIso(inv);const od=odOf(inv);return React.createElement('span',{style:{fontSize:12,color:overdue?'var(--red)':'var(--text)'},title:!toISO(inv.dueDate)&&d?'No due date on the bill — invoice date + the vendor’s payment terms':undefined},d?dmyOf(d)+(toISO(inv.dueDate)?'':' *'):'—',od?React.createElement('span',{style:{display:'block',fontSize:10.5}},od+' day'+(od===1?'':'s')+' overdue'):null);})()),
                     React.createElement('td',{'data-xr':i,'data-xc':4,style:{background:sel(4)}},React.createElement('span',{style:{fontWeight:600,color:'var(--text)'}},rupee(Number(inv.amount)))),
+                    React.createElement('td',{style:{fontSize:12,whiteSpace:'nowrap'}},(()=>{const a=ageOf(inv);return a==null?'—':a+' d';})()),
                     React.createElement('td',null,paid>0?React.createElement('span',{style:{color:'var(--green)',fontWeight:600}},rupee(paid)):React.createElement('span',{style:{color:'var(--text3)'}},'—')),
-                    React.createElement('td',null,React.createElement('span',{style:{fontWeight:700,color:overdue?'var(--red)':'var(--orange)'}},rupee(balance))),
+                    React.createElement('td',null,React.createElement('span',{style:{fontWeight:700,color:overdue?'var(--red)':'var(--orange)'}},rupee(Math.round(balance*100)/100))),
                     // Link with Bank: pay the balance from a bank debit not mapped yet; a payment already entered without its bank line can be linked too.
                     (()=>{const P=(inv.payments||[]).filter(p=>Number(p.paidAmount)>0&&p.mode!=='TDS');const lk=P.filter(p=>String(p.linkId||'').startsWith('bank-'));const un=P.filter(p=>!String(p.linkId||'').startsWith('bank-')&&p.mode!=='Cash');
                       const can=!isPI(inv)&&!invoiceNeedsApproval(inv,salonId);
@@ -2179,7 +2194,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     // ══════════════════════════════════
     // TAB 4 — PERFORMA INVOICE
     // ══════════════════════════════════
-    tab==='outstanding'&&React.createElement('div',{style:{marginTop:18}},React.createElement(PayablesAgeingPanel,{salon})),
+    tab==='outstanding'&&React.createElement('div',{style:{marginTop:18}},React.createElement(PayablesAgeingPanel,{salon,invoices,vendors})),
     tab==='performa'&&(()=>{
       const piInv=piInvBase;
       const shown=piFilters.filteredRows;
