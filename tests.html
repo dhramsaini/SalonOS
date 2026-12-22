@@ -1028,6 +1028,19 @@
           [L.opening,L.credit,L.debit,L.closing,L.rows.map(r=>r.type+(r.noDate?'?':'')+':'+(r.debit||-r.credit))],
           [0,1300,1200,100,['Bill?:-300','Advance (bank):500','Bill:-1000','Payment:400','TDS deducted:100','Credit Note:200']]);
       }catch(err){results.push({name:'Vendor Ledger review',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      {const ts0=window.tallySend,pr0=window.parseTallyImportResult;
+      try{
+        // Tally closed: a ledger is saved in SalonOS with its details, then created in Tally once connected; a refusal stays waiting with its reason.
+        tlQueueSave(917,[]);tlQueueAdd(917,tlBlank({name:'28 South Venture',group:'Sundry Creditors',gst:'29ABCDE1234F1Z5',terms:'30 days'}),'Tally not open');tlQueueAdd(917,tlBlank({name:'Bad Co',group:'Sundry Creditors'}));
+        const q1=[tlQueue(917).length,!!tlQueued(917,'28 south venture'),tlQueued(917,'28 South Venture').f.gstin];
+        const sent=[];window.tallySend=async(c,x)=>{sent.push(x);return x.includes('Bad Co')?'BAD':'OK';};
+        window.parseTallyImportResult=r=>r==='BAD'?{errors:1,lineErrors:['Group not found']}:{created:1};
+        const r=await tlQueueFlush(917,{url:'http://x'});
+        eq('Tally ledger saved while Tally is closed: kept with its details, created once connected; a refused one waits with its reason',
+          [q1,r.done,r.left,tlQueue(917).map(q=>q.name+':'+(q.lastError||'')),sent.length,/28 South Venture/.test(sent[0])&&/29ABCDE1234F1Z5/.test(sent[0])],
+          [[2,true,'29ABCDE1234F1Z5'],1,1,['Bad Co:Tally refused it: Group not found'],2,true]);
+      }catch(err){results.push({name:'Tally ledger queue',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      finally{window.tallySend=ts0;window.parseTallyImportResult=pr0;tlQueueSave(917,[]);}}
       {const u0=sessionStorage.getItem('salonos_user');
       try{
         // Bank Statement review: view-only stops Reconcile, other outlets only when the user can see them, cheques by number first, cash deposits exact first.

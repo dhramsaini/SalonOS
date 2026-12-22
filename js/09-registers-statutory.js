@@ -221,7 +221,8 @@ function TallyExportSheet({salon,onNavTab}={}){
       if(found.url!==String(c.url||'').replace(/\/+$/,'')){c={...c,url:found.url};updateConn({url:found.url});}
       const st=found.status;
       let companies=[];
-      if(st.tallyReachable){try{companies=parseTallyCompanies(await tallyConnectorCall(c,'/tally',buildTallyCompanyListXml()));}catch(e){}}
+      if(st.tallyReachable){try{companies=parseTallyCompanies(await tallyConnectorCall(c,'/tally',buildTallyCompanyListXml()));}catch(e){}
+        if(typeof tlQueueFlushAll==='function')tlQueueFlushAll(c,true).then(r=>{if(r&&r.done)setConnState(s=>({...s,msg:(s.msg||'')+' · '+r.done+' saved ledger'+(r.done===1?'':'s')+' created in Tally'}));});}
       setConnState({checking:false,ok:true,tally:!!st.tallyReachable,companies,background:!!st.background,version:st.connector||'',runtime:st.runtime||'powershell',
         msg:st.tallyReachable?('Connected to Tally at '+st.tally+(companies.length?' — '+companies.length+' compan'+(companies.length===1?'y':'ies')+' open':'')):('The connector is running, but Tally is not answering at '+st.tally+' — open Tally and your company; SalonOS keeps checking every 15 seconds.')});
       if(st.tallyReachable&&companies.length===1&&!c.company)updateConn({company:companies[0]});

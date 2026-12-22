@@ -118,11 +118,13 @@ function BlTallyPick({sid,onPick,width,label,value}){
   return React.createElement(TallyLedgerCombo,{ledgers:blTallyLedgers(sid),onPick,width,label,value});
 }
 // Reads Tally's ledger list for the outlet through the SalonOS Tally Connector → {ok, msg}.
-async function blReadTallyLedgers(sid){
+async function blReadTallyLedgers(sid,opts){
   let c=loadTallyConnectorCfg();
   if(c.disconnected)return{ok:false,msg:'Tally is disconnected on this computer — Tally Export → Settings → Connect.'};
   try{const f=await tallyFindConnector(c);if(f.url!==String(c.url||'').replace(/\/+$/,'')){c={...c,url:f.url};saveTallyConnectorCfg(c);}
     if(!f.status.tallyReachable)return{ok:false,msg:'The connector is running, but Tally is not answering — open Tally and your company, then try again.'};
+    /* ledgers saved while Tally was closed go in first, so the read below includes them */
+    if(!(opts&&opts.noFlush)&&typeof tlQueueFlushAll==='function')await tlQueueFlushAll(c,true);
     const r=await tallyReadLedgersFor(c);const L=r.ledgers;
     if(!L.length)return{ok:false,msg:tallyNotOpenMsg(c.company,r.companies),companies:r.companies};
     if(r.company!==(c.company||'')){c={...c,company:r.company};saveTallyConnectorCfg(c);}

@@ -163,6 +163,47 @@ function tlLedgerXml(f,groupXml){const E=escapeTallyXml;const k=tlKind(f.group);
   if(ob)x+='<OPENINGBALANCE>'+(f.openDrCr==='Dr'?-ob:ob)+'</OPENINGBALANCE>';
   x+='</LEDGER>';
   return tallyEnvelope('All Masters','<TALLYMESSAGE xmlns:UDF="TallyUDF">'+(groupXml||[]).join('')+x+'</TALLYMESSAGE>');}
+// ── Ledgers waiting for Tally ──
+// A ledger made while Tally is closed (or the connector is off) is kept here with all its details and
+// created in Tally by itself once Tally answers: on ⟳ Read ledgers, Send to Tally, Tally Export → Check,
+// and every few minutes in the background while something is waiting.
+const TL_QKEY='salonos_tally_ledger_queue';
+function tlQueue(sid){try{const v=JSON.parse(cachedLocalGet(outletKey(TL_QKEY,sid))||'[]');return Array.isArray(v)?v:[];}catch(e){return[];}}
+function tlQueueSave(sid,L){safeLocalSet(outletKey(TL_QKEY,sid),JSON.stringify(L||[]));try{window.dispatchEvent(new Event('tl-queue'));}catch(e){}}
+function tlQueued(sid,name){const k=String(name||'').trim().toLowerCase();return k?tlQueue(sid).find(q=>String(q.name).trim().toLowerCase()===k)||null:null;}
+function tlQueueAdd(sid,f,why){const name=String(f.name||'').trim().replace(/\s+/g,' ');if(!name)return;const u=typeof currentSessionUser==='function'?currentSessionUser():null;
+  const L=tlQueue(sid).filter(q=>String(q.name).trim().toLowerCase()!==name.toLowerCase());
+  L.push({name,group:f.group,f:{...f,name},at:new Date().toISOString(),by:(u&&(u.name||u.email))||'',why:why||''});tlQueueSave(sid,L);
+  try{logAuditEvent(sid,{entity:'Tally ledger',entityId:name,action:'Saved — waiting for Tally',summary:name+' under '+f.group+(why?' ('+why+')':'')});}catch(e){}}
+function tlQueueRemove(sid,name){const k=String(name||'').trim().toLowerCase();tlQueueSave(sid,tlQueue(sid).filter(q=>String(q.name).trim().toLowerCase()!==k));}
+/* Is this failure "Tally / connector not there" (keep and retry) rather than Tally refusing the ledger? */
+function tlOffline(e){const m=String((e&&e.message)||e||'');return !!(e&&(e.notRunning||e.offline))||/not answering|not running|failed to fetch|network|timed? ?out|abort|connect/i.test(m);}
+let TL_FLUSHING=false;
+// Sends the waiting ledgers of one outlet; c = a connector config already found to reach Tally.
+async function tlQueueFlush(sid,c){const L=tlQueue(sid);if(!L.length||!c)return{done:0,left:0,errors:[]};
+  let done=0;const errors=[];
+  for(const q of L){try{ACC_GROUP_SID=sid;let gx=[];try{gx=typeof accTallyGroupXml==='function'?accTallyGroupXml([q.group]):[];}catch(e){}
+      const res=parseTallyImportResult(await tallySend(c,tlLedgerXml(q.f||tlBlank({name:q.name,group:q.group}),gx)));
+      const le=(res.lineErrors||[]).join('; ');
+      if((res.errors||res.exceptions)&&!/already exists|duplicate/i.test(le))throw new Error('Tally refused it'+(le?': '+le:''));
+      tlQueueRemove(sid,q.name);done++;
+      try{logAuditEvent(sid,{entity:'Tally ledger',entityId:q.name,action:'Created in Tally',summary:q.name+' under '+q.group+' (saved '+new Date(q.at).toLocaleDateString('en-GB')+(q.by?' by '+q.by:'')+')'});}catch(e){}}
+    catch(e){if(tlOffline(e))break;errors.push(q.name+': '+((e&&e.message)||e));
+      tlQueueSave(sid,tlQueue(sid).map(x=>x.name===q.name?{...x,lastError:String((e&&e.message)||e),tried:new Date().toISOString()}:x));}}
+  return{done,left:tlQueue(sid).length,errors};}
+// Every outlet with waiting ledgers. Finds the connector itself unless c is given. Quiet: never throws.
+async function tlQueueFlushAll(c,quiet){if(TL_FLUSHING)return{done:0};
+  const S=(typeof SALONS!=='undefined'?SALONS:[]).filter(s=>s&&tlQueue(s.id).length);if(!S.length)return{done:0};
+  TL_FLUSHING=true;let done=0;const errors=[];
+  try{if(!c){let cf=loadTallyConnectorCfg();if(cf.disconnected)return{done:0};const fc=await tallyFindConnector(cf);if(!fc.status||!fc.status.tallyReachable)return{done:0};c={...cf,url:fc.url};}
+    for(const s of S){const r=await tlQueueFlush(s.id,c);done+=r.done;errors.push(...r.errors);}
+    if(done){try{for(const s of S)if(typeof blReadTallyLedgers==='function')await blReadTallyLedgers(s.id,{noFlush:true});}catch(e){}}
+    if(done&&!quiet&&typeof window!=='undefined'&&window.__salonosToast)window.__salonosToast(done+' saved ledger'+(done===1?'':'s')+' created in Tally','success');}
+  catch(e){}finally{TL_FLUSHING=false;}
+  return{done,errors};}
+/* Background: while ledgers are waiting, look for Tally every 3 minutes (only on a computer where the connector was set up). */
+if(typeof window!=='undefined'&&!window.__tlQueueTimer)window.__tlQueueTimer=setInterval(()=>{try{const c=loadTallyConnectorCfg();if(c.disconnected||!c.url)return;
+  if((typeof SALONS!=='undefined'?SALONS:[]).some(s=>s&&tlQueue(s.id).length))tlQueueFlushAll(null,true).then(r=>{if(r&&r.done)try{window.dispatchEvent(new Event('tl-queue'));}catch(e){}});}catch(e){}},180000);
 function TallyLedgerCreateWindow({sid,prefill,onCreated,onClose}){
   const h=React.createElement;const [f,setF]=useState(()=>tlBlank(prefill));const [busy,setBusy]=useState(false);const [err,setErr]=useState('');
   const set=(k,v)=>setF(o=>({...o,[k]:v}));const kind=tlKind(f.group);const party=kind==='party';
@@ -175,17 +216,24 @@ function TallyLedgerCreateWindow({sid,prefill,onCreated,onClose}){
     if(ledgers.some(l=>String(l.name).trim().toLowerCase()===name.toLowerCase())){setErr('“'+name+'” already exists in Tally — close this and pick it from the list.');return;}
     if(party&&f.regType!=='Unregistered'&&f.regType!=='Consumer'&&!/^\d{2}[A-Z]{5}\d{4}[A-Z][0-9A-Z]Z[0-9A-Z]$/.test(f.gstin)){setErr('GSTIN/UIN does not look right (15 characters, e.g. 29ABCDE1234F1Z5) — or set Registration type to Unregistered.');return;}
     if(f.pan&&!/^[A-Z]{5}\d{4}[A-Z]$/.test(f.pan)){setErr('PAN/IT no. does not look right (e.g. ABCDE1234F).');return;}
-    let c=loadTallyConnectorCfg();if(c.disconnected){setErr('Tally is not connected on this computer — Tally Export → Settings → Connect.');return;}
+    /* Tally not open / not connected here: keep the ledger in SalonOS and create it in Tally once connected. */
+    const later=why=>{tlQueueAdd(sid,{...f,name},why);setBusy(false);onCreated&&onCreated(name,f.group,{queued:true,why});onClose&&onClose();};
+    let c=loadTallyConnectorCfg();if(c.disconnected){later('Tally not connected on this computer');return;}
     setBusy(true);
-    try{const fc=await tallyFindConnector(c);if(fc.url!==String(c.url||'').replace(/\/+$/,'')){c={...c,url:fc.url};saveTallyConnectorCfg(c);}
-      if(!fc.status.tallyReachable)throw new Error('the connector is running but Tally is not answering — open Tally and the company');
+    try{let fc;try{fc=await tallyFindConnector(c);}catch(e){later(e&&e.notRunning?'Tally Connector not running':'Tally not reachable');return;}
+      if(fc.url!==String(c.url||'').replace(/\/+$/,'')){c={...c,url:fc.url};saveTallyConnectorCfg(c);}
+      if(!fc.status.tallyReachable){later('Tally not open');return;}
       ACC_GROUP_SID=sid;let gx=[];try{gx=typeof accTallyGroupXml==='function'?accTallyGroupXml([f.group]):[];}catch(e){}
       const res=parseTallyImportResult(await tallySend(c,tlLedgerXml({...f,name},gx)));
       if(res.errors||res.exceptions)throw new Error('Tally refused it'+(res.lineErrors&&res.lineErrors.length?': '+res.lineErrors.join('; '):''));
       try{logAuditEvent(sid,{entity:'Tally ledger',entityId:name,action:'Created in Tally',summary:name+' under '+f.group});}catch(e){}
+      tlQueueRemove(sid,name);
       if(typeof blReadTallyLedgers==='function')await blReadTallyLedgers(sid);
       setBusy(false);onCreated&&onCreated(name,f.group);onClose&&onClose();}
-    catch(e){setBusy(false);setErr('Could not create it in Tally: '+(e.message||e));}};
+    catch(e){setBusy(false);if(tlOffline(e)){later('Tally stopped answering');return;}setErr('Could not create it in Tally: '+(e.message||e));}};
+  const saveLater=()=>{const name=String(f.name||'').trim().replace(/\s+/g,' ');if(!name){setErr('Enter the ledger name.');return;}if(!f.group){setErr('Choose the group it is Under.');return;}
+    if(ledgers.some(l=>String(l.name).trim().toLowerCase()===name.toLowerCase())){setErr('“'+name+'” already exists in Tally — close this and pick it from the list.');return;}
+    tlQueueAdd(sid,{...f,name},'saved to send later');onCreated&&onCreated(name,f.group,{queued:true});onClose&&onClose();};
   const S={padding:'4px 8px',fontSize:13};
   const row=(label,ctl,key)=>h('div',{key,style:{display:'grid',gridTemplateColumns:'170px 1fr',alignItems:'center',gap:8,marginBottom:6}},h('span',{style:{fontSize:12.5,color:'var(--text2)'}},label),ctl);
   const inp=(k,extra)=>h('input',{className:'form-control',value:f[k]||'',onChange:e=>set(k,e.target.value),style:S,...(extra||{})});
@@ -241,8 +289,9 @@ function TallyLedgerCreateWindow({sid,prefill,onCreated,onClose}){
         sel('openDrCr',['Cr','Dr'],70)),
       err?h('div',{style:{color:'var(--red)',fontSize:12.5,marginTop:8}},err):null,
       h('div',{style:{display:'flex',gap:8,justifyContent:'flex-end',marginTop:12}},
-        h('span',{style:{fontSize:11,color:'var(--text3)',marginRight:'auto',alignSelf:'center'}},'Created straight in Tally Prime through the SalonOS Tally Connector.'),
+        h('span',{style:{fontSize:11,color:'var(--text3)',marginRight:'auto',alignSelf:'center'}},'Created straight in Tally Prime through the SalonOS Tally Connector. If Tally is not open, it is saved in SalonOS and created in Tally once connected.'),
         h('button',{type:'button',className:'btn btn-ghost',disabled:busy,onClick:onClose},'Cancel'),
+        h('button',{type:'button','data-tl':'later',className:'btn btn-ghost',disabled:busy,title:'Keep it in SalonOS now; it is created in Tally by itself when Tally is connected',onClick:saveLater},'💾 Save — send to Tally later'),
         h('button',{type:'button','data-tl':'create',className:'btn btn-primary'+(busy?' btn-loading':''),disabled:busy,onClick:create},'Accept — create in Tally'))));
 }
 // party: a vendor ledger (GSTIN, bill-wise on); otherwise a plain ledger (an expense ledger for bills).
@@ -256,6 +305,9 @@ function accVendorLedgerXml(name,group,gst,party){if(party===undefined)party=tru
 function AccTallyLedgerField({sid,value,onSet,own,defGroup,gst,party,label,hint,style,prefill}){
   const h=React.createElement;const soft=accSoftOf(sid);const [,bump]=useState(0);const [msg,setMsg]=useState(null);const [busy,setBusy]=useState('');
   const [nw,setNw]=useState(null);const [win,setWin]=useState(false);
+  useEffect(()=>{const f=()=>bump(x=>x+1);window.addEventListener('tl-queue',f);return()=>window.removeEventListener('tl-queue',f);},[]);
+  const sendNow=async()=>{setBusy('read');setMsg(null);const r=await tlQueueFlushAll(null,true);const left=tlQueue(sid).length;setBusy('');
+    setMsg(r.done?{ok:true,t:'✓ '+r.done+' saved ledger'+(r.done===1?'':'s')+' created in Tally.'}:{ok:false,t:(r.errors&&r.errors.length?r.errors[0]:'Tally is not open or not connected yet')+' — still waiting'+(left?' ('+left+')':'')+'.'});bump(x=>x+1);};
   const ledgers=typeof blTallyLedgers==='function'?blTallyLedgers(sid):[];
   const val=value||'';const hit=val?ledgers.find(l=>String(l.name).trim().toLowerCase()===val.trim().toLowerCase()):null;
   const def=defGroup||accVendorDefault(sid)||'Sundry Creditors';const secs=accGroupSections(sid);const mine=accCustomGroups(sid).filter(g=>!g.soft||g.soft===soft);
@@ -266,17 +318,20 @@ function AccTallyLedgerField({sid,value,onSet,own,defGroup,gst,party,label,hint,
     if(!name){setMsg({ok:false,t:'Enter the ledger name.'});return;}
     const ex=ledgers.find(l=>String(l.name).trim().toLowerCase()===name.toLowerCase());
     if(ex){pick(ex);setNw(null);setMsg({ok:true,t:'“'+ex.name+'” is already in Tally — linked to it.'});return;}
-    const keep=t=>{onSet(name,group);setNw(null);setMsg({ok:false,t});};
-    let c=loadTallyConnectorCfg();if(c.disconnected){keep('Tally is not connected on this computer — “'+name+'” is kept and is created in Tally at the next Send to Tally / Tally Export.');return;}
+    const qf=()=>{const g=String(gst||'').trim().toUpperCase();const b=tlBlank({...(prefill||{}),name,group,gst:party!==false?g:''});return party===false?{...b,billWise:false}:b;};
+    const keep=t=>{tlQueueAdd(sid,qf(),'Tally not open');onSet(name,group);setNw(null);setMsg({ok:false,t});bump(x=>x+1);};
+    let c=loadTallyConnectorCfg();if(c.disconnected){keep('Tally is not connected on this computer — “'+name+'” is saved in SalonOS and created in Tally by itself once Tally is connected.');return;}
     setBusy('create');
     try{const fc=await tallyFindConnector(c);if(fc.url!==String(c.url||'').replace(/\/+$/,'')){c={...c,url:fc.url};saveTallyConnectorCfg(c);}
       if(!fc.status.tallyReachable)throw new Error('Tally is not answering');
       ACC_GROUP_SID=sid;const res=parseTallyImportResult(await tallySend(c,accVendorLedgerXml(name,group,String(gst||'').trim().toUpperCase(),party!==false)));
       if(res.errors||res.exceptions)throw new Error('Tally refused it'+(res.lineErrors&&res.lineErrors.length?': '+res.lineErrors.join('; '):''));
       try{logAuditEvent(sid,{entity:'Tally ledger',entityId:name,action:'Created in Tally',summary:name+' under '+group+(own?' (for '+own+')':'')});}catch(e){}
+      tlQueueRemove(sid,name);
       if(typeof blReadTallyLedgers==='function')await blReadTallyLedgers(sid);
       onSet(name,group);setNw(null);setMsg({ok:true,t:'✓ Ledger “'+name+'” created in Tally under '+group+'.'});bump(x=>x+1);}
-    catch(e){keep('Could not create it in Tally now ('+(e.message||e)+') — “'+name+'” is kept and is created at the next Send to Tally / Tally Export.');}
+    catch(e){if(tlOffline(e))keep('Tally is not open ('+(e.message||e)+') — “'+name+'” is saved in SalonOS and created in Tally by itself once Tally is connected.');
+      else{setMsg({ok:false,t:'Could not create it in Tally: '+(e.message||e)});}}
     setBusy('');};
   const grpOpts=g=>h('option',{key:g,value:g},g);
   return h('div',{className:'form-group','data-acc-tally':'1',style},
@@ -295,7 +350,9 @@ function AccTallyLedgerField({sid,value,onSet,own,defGroup,gst,party,label,hint,
       :h(React.Fragment,null,
         h(TallyLedgerCombo,{ledgers,value:val,width:'100%',label:label||'Ledger as per Tally Prime',placeholder:ledgers.length?'🔍 Search '+ledgers.length+' Tally ledgers':'— Read ledgers from Tally first —',onPick:pick}),
         h('div',{style:{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',marginTop:4,fontSize:11}},
-          val?(hit?h('span',{style:{color:'var(--green)'}},'✓ In Tally · under '+(hit.parent||'—')):h('span',{style:{color:'#b26a00'}},'“'+val+'” is not in Tally yet — created at the next Send to Tally / Tally Export'))
+          val?(hit?h('span',{style:{color:'var(--green)'}},'✓ In Tally · under '+(hit.parent||'—'))
+              :tlQueued(sid,val)?h('span',{'data-tl-queued':'1',style:{color:'#b26a00'}},'⏳ Saved in SalonOS — created in Tally once Tally is connected',tlQueued(sid,val).lastError?' (last try: '+tlQueued(sid,val).lastError+')':'',' · ',h('a',{href:'#',onClick:e=>{e.preventDefault();if(!busy)sendNow();}},'Send now'))
+              :h('span',{style:{color:'#b26a00'}},'“'+val+'” is not in Tally yet — created at the next Send to Tally / Tally Export'))
             :h('span',{style:{color:'var(--text3)'}},'Not linked — Tally uses '+(own?'“'+own+'”':'the name in SalonOS')+'.'),
           val?h('a',{href:'#',onClick:e=>{e.preventDefault();onSet('',null);}},'✕ unlink'):null,
           h('a',{href:'#','data-vt-new':'1',onClick:e=>{e.preventDefault();setMsg(null);setWin(true);}},'＋ New ledger in Tally'),
@@ -303,7 +360,7 @@ function AccTallyLedgerField({sid,value,onSet,own,defGroup,gst,party,label,hint,
         hint?h('div',{style:{fontSize:10.5,color:'var(--text3)',marginTop:3}},hint):null),
     msg?h('div',{style:{fontSize:11,marginTop:4,color:msg.ok?'var(--green)':'#b26a00'}},msg.t):null,
     win?h(TallyLedgerCreateWindow,{sid,prefill:{...(prefill||{}),name:(val&&!hit?val:(own||'')),group:def,gst:party!==false?gst:''},onClose:()=>setWin(false),
-      onCreated:(n,g)=>{onSet(n,g);setMsg({ok:true,t:'✓ Ledger “'+n+'” created in Tally under '+g+'.'});bump(x=>x+1);}}):null);
+      onCreated:(n,g,o)=>{onSet(n,g);setMsg(o&&o.queued?{ok:false,t:'💾 Ledger “'+n+'” saved in SalonOS'+(o.why?' ('+o.why+')':'')+' — it is created in Tally under '+g+' by itself once Tally is connected. Save the vendor as usual.'}:{ok:true,t:'✓ Ledger “'+n+'” created in Tally under '+g+'.'});bump(x=>x+1);}}):null);
 }
 function VendorTallyLedgerField({sid,form,setForm}){const soft=accSoftOf(sid);
   return React.createElement(AccTallyLedgerField,{sid,value:accVendorTallyName(sid,form),own:form.name||'',defGroup:form.ledgerGroup||accVendorDefault(sid),gst:form.gst,party:true,

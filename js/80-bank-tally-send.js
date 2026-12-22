@@ -215,6 +215,7 @@ function TallyBankSendModal({sid,onClose}){
     setConn({state:'checking',msg:'Looking for the SalonOS Tally Connector…'});
     try{const f=await tallyFindConnector(c);if(f.url!==String(c.url||'').replace(/\/+$/,'')){c={...c,url:f.url};saveTallyConnectorCfg(c);}setCfg(c);
       if(!f.status.tallyReachable){setConn({state:'off',msg:'The connector is running, but Tally is not answering — open Tally and your company, then ↻ Read again.'});return;}
+      if(typeof tlQueueFlushAll==='function')await tlQueueFlushAll(c,true);
       const rr=await tallyReadLedgersFor(c);const L=rr.ledgers;
       if(!L.length){setConn({state:'off',msg:tallyNotOpenMsg(c.company,rr.companies)+' Choose the company in Tally Integration.'});return;}
       if(rr.company!==(c.company||'')){c={...c,company:rr.company};saveTallyConnectorCfg(c);setCfg(c);}
