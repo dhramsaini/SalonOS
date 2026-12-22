@@ -2877,7 +2877,7 @@ function BankPaymentSheet({period,salon,onNavTab}={}){
   const [selYear,setSelYear]=useState(initCal?initCal.year:today.getFullYear());
   useEffect(()=>{const cal=periodToCalendar(period);if(cal){setSelMonth(cal.month);setSelYear(cal.year);}},[period&&period.mi,period&&period.fy]);
 
-  const [subTab,setSubTab]=useState('salary');
+  const [subTab,setSubTab]=useState('all');
   // ── Bank selector — a single generic template genuinely doesn't work identically across banks
   // (confirmed from each bank's own published bulk-upload documentation, not assumption):
   //  • HDFC Bank (ENet/CBX) — publishes SEPARATE file structures for beneficiaries who hold an
@@ -2973,11 +2973,47 @@ function BankPaymentSheet({period,salon,onNavTab}={}){
   // invoice nos. in the remarks) instead of a separate transfer per invoice.
   const [combineVendor,setCombineVendor]=useState(true);
 
+  // ── Other payments (rent, deposits, refunds, contractors … anyone who is not a vendor or employee) — kept for this outlet ──
+  const OTHER_KEY=outletKey('salonos_bank_other_payees',salonId);
+  const readOthers=()=>{try{const v=JSON.parse(cachedLocalGet(OTHER_KEY)||'[]');return Array.isArray(v)?v:[];}catch(e){return[];}};
+  const [others,setOthersRaw]=useState(readOthers);
+  useEffect(()=>{setOthersRaw(readOthers());},[salonId]);
+  const setOthers=n=>{setOthersRaw(n);safeLocalSet(OTHER_KEY,JSON.stringify(n));};
+  const [otherForm,setOtherForm]=useState(null);
+  const [selOther,setSelOther]=useState(new Set());
+  // ── All payments in ONE file: Salary + Incentive + Vendor + Other, ticked by hand or by what is due ──
+  const [fileTick,setFileTick]=useState(0);
+  const payouts=useMemo(()=>typeof rcLoadPayouts==='function'?rcLoadPayouts(salonId):[],[salonId,refreshTick,fileTick]);
+  const bpSet=(typeof outletSettings==='function'?outletSettings(salonId):null)||salon||{};
+  const dueIn=day=>localIsoOf(new Date(selYear,selMonth+1,Math.min(Math.max(Number(day)||7,1),28)));
+  const fileOf=f=>payouts.filter(f).map(p=>p.valueDate||String(p.at||'').slice(0,10)).sort().pop()||'';
+  const empRow=(e,kind)=>{const sal=kind==='salary';return{id:(sal?'S|':'I|')+e.id,kind,kindLabel:sal?'Salary':'Incentive',name:e.name,disp:e.name,accountHolder:e.accountHolder,bankName:e.bankName,accountNo:e.accountNo,ifsc:e.ifsc,email:e.email||'',phone:e.phone||e.mobile||'',
+    amount:Math.round(Number(sal?e.net:e.totalInc)||0),__remarks:(sal?'Salary ':'Incentive ')+MONTHS[selMonth]+' '+selYear,__code:e.empCode||e.code||e.id,empId:e.id,
+    due:dueIn(sal?bpSet.salaryDueDay:(bpSet.incentiveDueDay||10)),inFile:fileOf(p=>p.kind===kind&&String(p.empId)===String(e.id)&&p.year===selYear&&p.month===selMonth)};};
+  const otherRows=others.map(o=>({...o,id:'O|'+o.id,kind:'other',kindLabel:'Other',disp:o.name+(o.remarks?' · '+o.remarks:''),amount:Math.round(Number(o.amount)||0),__remarks:o.remarks||'Payment',__code:'',otherId:o.id,due:o.dueDate||'',
+    inFile:fileOf(p=>p.kind==='other'&&String(p.otherId)===String(o.id)&&(!o.since||String(p.at||'')>=o.since))}));
+  const allRows=[...salaryEligible.map(e=>empRow(e,'salary')),...incEligible.map(e=>empRow(e,'incentive')),
+    ...vendorRows.map(r=>({id:'V|'+r.invId,kind:'vendor',kindLabel:'Vendor',name:r.vendor.name,disp:r.vendor.name+' · Inv# '+(r.invoiceNo||'—'),accountHolder:r.vendor.accountHolder,bankName:r.vendor.bankName,accountNo:r.vendor.accountNo,ifsc:r.vendor.ifsc,email:r.vendor.email||'',phone:r.vendor.phone||r.vendor.mobile||'',
+      amount:r.balance,__remarks:'Payment against Inv# '+(r.invoiceNo||'—'),__code:r.vendor.id,vendorId:r.vendor.id,invIds:[r.invId],invoiceNo:r.invoiceNo||'—',due:r.due,inFile:fileOf(p=>p.kind==='vendor'&&(p.invIds||[]).includes(r.invId))})),
+    ...otherRows];
+  const [allKinds,setAllKinds]=useState({salary:true,incentive:true,vendor:true,other:true});
+  const allEligible=allRows.filter(x=>allKinds[x.kind]);
+  const [selAll,setSelAll]=useState(new Set());
+  useEffect(()=>{setSelAll(new Set());},[selYear,selMonth,salonId]);
+  const [allAmt,setAllAmt]=useState({});
+  const [dueBy,setDueBy]=useState(localTodayIso());
+  const payable=x=>!!(x.bankName&&x.accountNo&&x.ifsc)&&Number(x.amount)>0;
+  // Due: salary / incentive of the month by the outlet's due day, vendor bills by their due date, other payments by
+  // theirs (or none) — and not already put in a payment file.
+  const dueRows=allEligible.filter(x=>payable(x)&&!x.inFile&&(x.due?x.due<=dueBy:x.kind==='other'));
+
   const hasBank=(x)=>!!(x.bankName&&x.accountNo&&x.ifsc);
 
   const toggle=(setFn)=>(id)=>setFn(prev=>{const n=new Set(prev);if(n.has(id))n.delete(id);else n.add(id);return n;});
 
   const rowsFor=(tab)=>{
+    if(tab==='all')return{eligible:allEligible,selected:selAll,amtFor:x=>allAmt[x.id]!=null?allAmt[x.id]:x.amount};
+    if(tab==='other')return{eligible:otherRows,selected:selOther,amtFor:x=>x.amount};
     if(tab==='salary')return{eligible:salaryEligible,selected:selSalary,amtFor:salaryAmtFor};
     if(tab==='incentive')return{eligible:incEligible,selected:selIncentive,amtFor:incAmtFor};
     return{eligible:vendorRows,selected:selVendor,amtFor:vendorAmtFor};
@@ -2988,7 +3024,11 @@ function BankPaymentSheet({period,salon,onNavTab}={}){
     const amtFor=x=>x.__merged?x.amount:amtFor0(x);
     const withBank=eligible.filter(x=>tab==='vendor'?hasBank(x.vendor):hasBank(x));
     const missingBank=eligible.length-withBank.length;
+    if((tab==='all'||tab==='other')&&!selected.size){bpError('Tick the payments to put in the file (or use “Tick what is due”).');return;}
     let chosen=(selected.size>0?withBank.filter(x=>selected.has(tab==='vendor'?x.invId:x.id)):withBank);
+    // One file for everything: the ticked bills of one vendor still go as one transfer when “One transfer per vendor” is on.
+    if(tab==='all'&&combineVendor){const by=new Map();const out=[];chosen.forEach(x=>{if(x.kind!=='vendor'){out.push(x);return;}const a=Math.round(Number(amtFor0(x))||0);const g=by.get(String(x.vendorId));
+      if(g){g.amount+=a;g.invoiceNos.push(x.invoiceNo);g.invIds.push(...x.invIds);g.__remarks='Payment against Inv# '+g.invoiceNos.join(', ');}else{const n={...x,__merged:true,amount:a,invoiceNos:[x.invoiceNo],invIds:[...x.invIds]};by.set(String(x.vendorId),n);out.push(n);}});chosen=out;}
     if(tab==='vendor'&&combineVendor){
       const by=new Map();
       chosen.forEach(x=>{const k=String(x.vendor.id);const g=by.get(k);
@@ -2998,15 +3038,15 @@ function BankPaymentSheet({period,salon,onNavTab}={}){
     }
     if(!chosen.length){bpError('Nothing to include — select at least one payee with complete bank details.');return;}
     if(!debitAccount){bpError('Enter the Debit Account Number (this outlet\'s own bank account) before generating the file.');return;}
-    const label=tab==='salary'?'Salary':tab==='incentive'?'Incentive':'VendorPayments';
+    const label=tab==='salary'?'Salary':tab==='incentive'?'Incentive':tab==='all'?'AllPayments':tab==='other'?'OtherPayments':'VendorPayments';
     if(!bankFileApprovalOk(salon&&salon.id,chosen.reduce((t,x)=>t+(Math.round(Number(amtFor(x))||0)),0),chosen.length,label+' '+(valueDate||'')))return;
     // Remember each payout in this file, so Reconcile (js/72) matches the bank debit to it exactly.
-    try{if(typeof rcRecordPayouts==='function')rcRecordPayouts(salonId,chosen.map(x=>{const bank=tab==='vendor'?x.vendor:x;
-      return{kind:tab,amount:Math.round(Number(amtFor(x))||0),name:bank.accountHolder||bank.name||'',ifsc:String(bank.ifsc||'').toUpperCase().trim(),acct:String(bank.accountNo||'').replace(/\s/g,''),
-        vendorId:tab==='vendor'?x.vendor.id:'',invIds:tab==='vendor'?(x.invIds||[x.invId]).filter(i=>i&&!String(i).startsWith('V-')):[],empId:tab==='vendor'?'':(x.id||''),
-        year:tab==='vendor'?null:selYear,month:tab==='vendor'?null:selMonth,valueDate:valueDate||''};}));}catch(e){}
+    try{if(typeof rcRecordPayouts==='function')rcRecordPayouts(salonId,chosen.map(x=>{const bank=tab==='vendor'?x.vendor:x;const k=tab==='all'||tab==='other'?x.kind:tab;const emp=k==='salary'||k==='incentive';
+      return{kind:k,amount:Math.round(Number(amtFor(x))||0),name:bank.accountHolder||bank.name||'',ifsc:String(bank.ifsc||'').toUpperCase().trim(),acct:String(bank.accountNo||'').replace(/\s/g,''),
+        vendorId:k==='vendor'?(tab==='vendor'?x.vendor.id:x.vendorId):'',invIds:k==='vendor'?(x.invIds||[x.invId]).filter(i=>i&&!String(i).startsWith('V-')):[],empId:emp?((tab==='all'?x.empId:x.id)||''):'',
+        otherId:k==='other'?(x.otherId||''):'',what:k==='other'?(x.__remarks||'Other payment'):'',year:emp?selYear:null,month:emp?selMonth:null,valueDate:valueDate||''};}));setFileTick(t=>t+1);}catch(e){}
     const outletTag=salon?salon.name.split('—')[0].trim().replace(/\s+/g,''):'Outlet';
-    const remarksFor=(x)=>tab==='salary'?'Salary '+MONTHS[selMonth]+' '+selYear:tab==='incentive'?'Incentive '+MONTHS[selMonth]+' '+selYear:'Payment against Inv# '+(x.invoiceNo||'—');
+    const remarksFor=(x)=>x.__remarks?x.__remarks:tab==='salary'?'Salary '+MONTHS[selMonth]+' '+selYear:tab==='incentive'?'Incentive '+MONTHS[selMonth]+' '+selYear:'Payment against Inv# '+(x.invoiceNo||'—');
     if(tab==='vendor'&&combineVendor&&chosen.some(x=>x.invoiceNos&&x.invoiceNos.length>1))
       info('Invoices of the same vendor are combined into one transfer — after the bank pays, record it on Vendors with “💳 Pay Vendor” (tick the same invoices) and link it to the bank line.');
     const rowFor=(x,withIfsc)=>{
@@ -3049,7 +3089,7 @@ function BankPaymentSheet({period,salon,onNavTab}={}){
           case'remarks':return remarksFor(x);
           case'dateDmy':return dmy;
           case'dateIso':return valueDate;
-          case'code':return tab==='vendor'?(x.vendor.id||''):(x.id||'');
+          case'code':return tab==='vendor'?(x.vendor.id||''):(x.__code||x.id||'');
           default:return'';
         }
       };
@@ -3071,7 +3111,7 @@ function BankPaymentSheet({period,salon,onNavTab}={}){
         const ifsc=String(bank.ifsc||'').toUpperCase().trim();
         const pt=paymentTypeFor(amt);
         const type=ifsc.startsWith('IDFB')?'IFT':(pt==='RTGS'?'RTGS':'NEFT');
-        const code=tab==='vendor'?(x.vendor.id||''):(x.empId||x.code||x.id||'');
+        const code=tab==='vendor'?(x.vendor.id||''):(x.__code||x.empId||x.code||x.id||'');
         return[bank.accountHolder||bank.name,String(bank.accountNo||'').trim(),ifsc,type,String(debitAccount).trim(),dmy,amt,'INR',bank.email||'',remarksFor(x).slice(0,60),
           remarksFor(x),code,outletName,'',''];
       });
@@ -3098,7 +3138,51 @@ function BankPaymentSheet({period,salon,onNavTab}={}){
     success(chosen.length+' payment(s) exported ('+modeSummary(chosen)+', total ₹'+chosen.reduce((s,x)=>s+(Math.round(Number(amtFor(x))||0)),0).toLocaleString('en-IN')+'). Do one small test batch with your bank the first time before a full run.'+(missingBank?' '+missingBank+' payee(s) were skipped — missing bank details.':''));
   };
 
-  const tabDef=[{id:'salary',label:'Salary'},{id:'incentive',label:'Incentive'},{id:'vendor',label:'Vendor Payments'}];
+  const tabDef=[{id:'all',label:'All payments (one file)'},{id:'salary',label:'Salary'},{id:'incentive',label:'Incentive'},{id:'vendor',label:'Vendor Payments'},{id:'other',label:'Other payments'}];
+  const KIND_PFX={salary:'S|',incentive:'I|',vendor:'V|',other:'O|'};
+  const dmyOf=iso=>iso?iso.split('-').reverse().join('/'):'';
+  const saveOther=()=>{const f=otherForm;const amt=Math.round(Number(f.amount)||0);
+    if(!String(f.name||'').trim()||!String(f.accountNo||'').trim()||!String(f.ifsc||'').trim()||!String(f.bankName||'').trim()){bpError('Enter the payee name, bank, account number and IFSC.');return;}
+    if(!(amt>0)){bpError('Enter the amount to pay.');return;}
+    const clean={...f,name:String(f.name).trim(),bankName:String(f.bankName).trim(),accountNo:String(f.accountNo).replace(/\s/g,''),ifsc:String(f.ifsc).toUpperCase().trim(),amount:amt};
+    if(f.id)setOthers(others.map(o=>o.id===f.id?{...clean,since:new Date().toISOString()}:o));else setOthers([...others,{...clean,id:'OP'+Date.now().toString(36)}]);
+    setOtherForm(null);success('Saved '+clean.name+'.');};
+  const bpTable=(list,sel,setSel,isAll)=>{const h=React.createElement;const today=localTodayIso();
+    return list.length===0?h('div',{className:'card',style:{textAlign:'center',padding:32,color:'var(--text3)'}},isAll?'Nothing to pay for the types ticked above.':'No other payments yet — add rent, deposits, refunds or anyone who is not a vendor or employee.')
+    :h('div',{className:'card',style:{padding:0,overflow:'hidden'}},h('div',{style:{overflowX:'auto'}},h('table',null,
+      h('thead',null,h('tr',null,['',isAll?'Type':null,'Payee','Bank','Account No.','IFSC','Due','Amount (₹)','Status'].filter(x=>x!==null).map((t,i)=>h('th',{key:i},t)))),
+      h('tbody',null,list.map(x=>{const ok=payable(x);
+        return h('tr',{key:x.id,'data-bp-row':x.id,style:!ok?{opacity:0.5}:undefined},
+          h('td',null,h('input',{type:'checkbox',disabled:!ok,checked:sel.has(x.id),onChange:()=>toggle(setSel)(x.id)})),
+          isAll&&h('td',null,h('span',{className:'badge badge-gray'},x.kindLabel)),
+          h('td',null,x.disp),h('td',null,x.bankName||'⚠ missing'),h('td',null,x.accountNo||'—'),h('td',null,x.ifsc||'—'),
+          h('td',{style:{whiteSpace:'nowrap',color:x.due&&x.due<today&&!x.inFile?'var(--red)':undefined}},dmyOf(x.due)||'—'),
+          h('td',null,isAll?h('input',{type:'number',className:'form-control',style:{width:110,fontSize:12,padding:'4px 8px'},disabled:!ok,value:allAmt[x.id]!=null?allAmt[x.id]:x.amount,onChange:e=>{const v=e.target.value;setAllAmt(p=>({...p,[x.id]:v}));}}):h('span',{style:{fontWeight:600}},Number(x.amount).toLocaleString('en-IN'))),
+          h('td',{style:{fontSize:11.5,whiteSpace:'nowrap'}},x.inFile?h('span',{className:'badge badge-green',title:'Already put in a payment file'},'In file '+dmyOf(x.inFile)):x.due&&x.due<today?h('span',{style:{color:'var(--red)',fontWeight:600}},'Overdue'):'',
+            !isAll&&h('span',{style:{marginLeft:6}},h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setOtherForm({...others.find(o=>o.id===x.otherId)})},'Edit'),
+              h('button',{className:'btn btn-ghost btn-sm',onClick:()=>{if(!window.confirm('Remove '+x.name+' from Other payments?'))return;setOthers(others.filter(o=>o.id!==x.otherId));setSelOther(p=>{const n=new Set(p);n.delete(x.id);return n;});}},'Delete'))));})))));};
+  const bpAllView=()=>{const h=React.createElement;const isAll=subTab==='all';
+    const F=(label,k,ph,type)=>h('div',{className:'form-group'},h('label',null,label),h('input',{className:'form-control',type:type||'text','data-bp-other':k,value:otherForm[k]==null?'':otherForm[k],placeholder:ph||'',onChange:e=>{const v=e.target.value;setOtherForm(f=>({...f,[k]:v}));}}));
+    return h(React.Fragment,null,
+      isAll&&h('div',{style:{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap',background:'var(--bg3)',borderRadius:8,padding:'8px 10px',marginBottom:10,fontSize:12.5}},
+        h('b',null,'Include'),
+        [['salary','Salary'],['incentive','Incentive'],['vendor','Vendor'],['other','Other']].map(([k,l])=>h('label',{key:k,style:{display:'flex',gap:5,alignItems:'center',cursor:'pointer'}},
+          h('input',{type:'checkbox','data-bp-kind':k,checked:allKinds[k],onChange:e=>{const on=e.target.checked;setAllKinds(p=>({...p,[k]:on}));if(!on)setSelAll(p=>new Set([...p].filter(id=>!id.startsWith(KIND_PFX[k]))));}}),
+          l+' ('+allRows.filter(x=>x.kind===k).length+')')),
+        h('span',{style:{width:1,height:18,background:'var(--border)'}}),
+        'Due by',h('input',{type:'date',className:'form-control',style:{width:150,padding:'3px 6px'},value:dueBy,onChange:e=>setDueBy(e.target.value)}),
+        h('button',{className:'btn btn-primary btn-sm','data-bp-tickdue':'1',disabled:!dueRows.length,onClick:()=>setSelAll(new Set(dueRows.map(x=>x.id)))},'Tick what is due ('+dueRows.length+')'),
+        h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setSelAll(new Set(allEligible.filter(payable).map(x=>x.id)))},'Tick all'),
+        h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setSelAll(new Set())},'Clear')),
+      isAll&&h('div',{style:{fontSize:11.5,color:'var(--text3)',marginBottom:10}},'Due: salary by day '+(Number(bpSet.salaryDueDay)||7)+' and incentive by day '+(Number(bpSet.incentiveDueDay)||10)+' of the month after '+MONTHS[selMonth]+' '+selYear+' (Master → outlet), vendor bills by their due date, other payments by the date you gave. Anything already in a payment file is not ticked again.'),
+      !isAll&&(otherForm?h('div',{className:'card',style:{marginBottom:12}},
+          h('div',{className:'card-title'},otherForm.id?'Edit payment':'Add a payment'),
+          h('div',{className:'form-row cols4'},F('Payee name *','name','e.g. Landlord — R K Estates'),F('Bank *','bankName','e.g. HDFC Bank'),F('Account No. *','accountNo'),F('IFSC *','ifsc'),
+            F('Amount (₹) *','amount','','number'),F('Due date','dueDate','','date'),F('Remarks (goes to the bank)','remarks','e.g. Rent Dec 2026'),F('Email','email'),F('Mobile','phone')),
+          h('div',{style:{display:'flex',gap:8}},h('button',{className:'btn btn-primary btn-sm','data-bp-other-save':'1',onClick:saveOther},'Save'),h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setOtherForm(null)},'Cancel')))
+        :h('div',{style:{display:'flex',gap:10,alignItems:'center',marginBottom:10}},h('button',{className:'btn btn-ghost btn-sm','data-bp-other-add':'1',onClick:()=>setOtherForm({name:'',bankName:'',accountNo:'',ifsc:'',amount:'',dueDate:'',remarks:'',email:'',phone:''})},'+ Add payment'),
+          h('span',{style:{fontSize:11.5,color:'var(--text3)'}},'Rent, deposits, refunds, contractors — saved here, so a monthly one is ready next time (edit its amount / due date). They also show under All payments.'))),
+      bpTable(isAll?allEligible:otherRows,isAll?selAll:selOther,isAll?setSelAll:setSelOther,isAll));};
   const {eligible,selected,amtFor}=rowsFor(subTab);
   const withBankCount=eligible.filter(x=>subTab==='vendor'?hasBank(x.vendor):hasBank(x)).length;
   const missingBankCount=eligible.length-withBankCount;
@@ -3139,19 +3223,19 @@ function BankPaymentSheet({period,salon,onNavTab}={}){
       tabDef.map(t=>React.createElement('button',{key:t.id,className:`tab-btn ${subTab===t.id?'active':''}`,onClick:()=>setSubTab(t.id)},t.label))
     ),
 
-    (subTab==='salary'||subTab==='incentive')&&React.createElement('div',{style:{display:'flex',gap:10,alignItems:'center',marginBottom:16}},
+    (subTab==='salary'||subTab==='incentive'||subTab==='all')&&React.createElement('div',{style:{display:'flex',gap:10,alignItems:'center',marginBottom:16}},
       React.createElement('select',{className:'form-control',style:{width:'auto'},value:selMonth,onChange:e=>setSelMonth(Number(e.target.value))},MONTHS.map((m,i)=>React.createElement('option',{key:m,value:i},m))),
       React.createElement('select',{className:'form-control',style:{width:'auto'},value:selYear,onChange:e=>setSelYear(Number(e.target.value))},appYears().map(y=>React.createElement('option',{key:y},y)))
     ),
 
     missingBankCount>0&&React.createElement('div',{className:'attention-card attention-card-sm',style:{marginBottom:14,color:'var(--orange)'}},
-      '⚠ '+missingBankCount+' payee(s) are missing bank details and can\'t be included — add Bank Name/Account/IFSC under '+(subTab==='vendor'?'Vendors':'Master Salary')+' first.'),
+      '⚠ '+missingBankCount+' payee(s) are missing bank details and can\'t be included — add Bank Name/Account/IFSC under '+(subTab==='vendor'?'Vendors':subTab==='all'?'Vendors / Master Salary / Other payments':subTab==='other'?'Other payments':'Master Salary')+' first.'),
 
     subTab==='vendor'&&eligible.length>0&&React.createElement(PaymentRunBar,{sid:salonId,rows:vendorRows,onSelect:ids=>setSelVendor(new Set(ids))}),
-    subTab==='vendor'&&eligible.length>0&&React.createElement('label',{style:{display:'flex',gap:8,alignItems:'center',fontSize:12.5,color:'var(--text2)',marginBottom:10,cursor:'pointer'}},
+    (subTab==='vendor'||(subTab==='all'&&allKinds.vendor&&vendorRows.length>0))&&eligible.length>0&&React.createElement('label',{style:{display:'flex',gap:8,alignItems:'center',fontSize:12.5,color:'var(--text2)',marginBottom:10,cursor:'pointer'}},
       React.createElement('input',{type:'checkbox',checked:combineVendor,onChange:e=>setCombineVendor(e.target.checked)}),
       React.createElement('span',null,React.createElement('b',null,'One transfer per vendor'),' — the ticked invoices of the same vendor go to the bank as ONE payment (total amount, all invoice nos. in the remarks). Untick for a separate transfer per invoice.')),
-    eligible.length===0
+    (subTab==='all'||subTab==='other')?bpAllView():eligible.length===0
       ?React.createElement('div',{className:'card',style:{textAlign:'center',padding:32,color:'var(--text3)'}},
           subTab==='vendor'?'No outstanding vendor invoices right now.':(subTab==='salary'&&!swReady?'Attendance for '+MONTHS[selMonth]+' '+selYear+' is not marked Month Final yet — salary is worked out only after that.':'No '+(subTab==='salary'?'active employees with net pay':'employees with a payable incentive')+' for '+MONTHS[selMonth]+' '+selYear+'.'))
       :React.createElement('div',{className:'card',style:{padding:0,overflow:'hidden'}},
@@ -3182,8 +3266,8 @@ function BankPaymentSheet({period,salon,onNavTab}={}){
 
     React.createElement('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',marginTop:16}},
       React.createElement('div',{style:{fontSize:12,color:'var(--text3)'}},
-        (selected.size>0?selected.size:withBankCount)+' payee(s) selected — total ₹'+
-        (selected.size>0?eligible.filter(x=>selected.has(subTab==='vendor'?x.invId:x.id)):eligible.filter(x=>hasBank(subTab==='vendor'?x.vendor:x)))
+        ((selected.size>0||subTab==='all'||subTab==='other')?selected.size:withBankCount)+' payee(s) selected — total ₹'+
+        ((selected.size>0||subTab==='all'||subTab==='other')?eligible.filter(x=>selected.has(subTab==='vendor'?x.invId:x.id)):eligible.filter(x=>hasBank(subTab==='vendor'?x.vendor:x)))
           .reduce((s,x)=>s+(Math.round(Number(amtFor(x))||0)),0).toLocaleString('en-IN')),
       React.createElement('button',{className:'btn btn-primary',onClick:()=>generateFile(subTab)},'⬇ Generate Bank Payment File')
     ),

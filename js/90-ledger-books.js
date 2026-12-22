@@ -123,6 +123,7 @@ function lbPostings(sid,startIso,toIso){
     else slot('top','bankLedger','Bank (primary account)','Bank','Bank Accounts');
     const parts=tallyBankSplitParts(r,vendors,vName,map);const cps=parts||[tallyBankCounterparty(r,vendors,vName,map)];
     cps.forEach(cp=>{if(cp.kind==='nature'){if(r.tallyLedger&&cp.ledger===String(r.tallyLedger).trim()){hint[cp.ledger]=hint[cp.ledger]||cp.parent;}else slot('natures',cp.nature,cp.nature,(TALLY_NATURE_LEDGERS[cp.nature]||[cp.ledger])[0],cp.parent);}
+      else if(cp.kind==='employee')hint[cp.ledger]=hint[cp.ledger]||cp.parent;
       else if(cp.kind==='suspense'){hint[cp.ledger]='Suspense A/c';suspenseLines++;}});
   });
   add('Bank',tallyVoucherEntries({bankRows:br,vendors,vName,cName,map:{...map,bankLedger:lbSlotLedger(map,'top','bankLedger','Bank')}}));
@@ -134,6 +135,7 @@ function lbPostings(sid,startIso,toIso){
   const payroll=typeof tallyPayrollEntries==='function'?tallyPayrollEntries(sid,startIso,toIso,map):[];
   const usedPay=new Set();payroll.forEach(e=>e.lines.forEach(l=>usedPay.add(l[0])));
   Object.keys(TALLY_PAYROLL_LEDGERS).forEach(k=>{const n=tallyPayrollLedger(map,k);if(usedPay.has(n))slot('payroll',k,TALLY_PAYROLL_LEDGERS[k][0],TALLY_PAYROLL_LEDGERS[k][0],TALLY_PAYROLL_LEDGERS[k][1]);});
+  Object.values(map.employees||{}).forEach(n=>{n=String(n||'').trim();if(n&&usedPay.has(n))hint[n]=hint[n]||TALLY_EMP_GROUP;}); // employees' own ledgers
   add('Salary / incentive',payroll);
   // Sales: day-wise from the P&L's revenue source (Collection Reco or Daily Sales & Exp), GST backed out.
   // Same GST rule as the P&L, MTD and GST working: 5% backed out of every sale.

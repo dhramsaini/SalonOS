@@ -1040,7 +1040,7 @@ function loadAuditLog(salonId){
 // per-outlet feature, add it here too, or its data will survive a delete and can leak into a
 // future outlet that happens to reuse the same numeric id.
 const SALON_SCOPED_KEY_BASES=[
-  'salonos_ledger_openings','salonos_ledger_stock','salonos_ledger_group_nature','salonos_dse_from_billing',
+  'salonos_bank_other_payees','salonos_ledger_openings','salonos_ledger_stock','salonos_ledger_group_nature','salonos_dse_from_billing',
   'salonos_sal_manual','salonos_bank_accounts','salonos_vendor_month_locks','salonos_bank_deleted','salonos_vendor_bin','salonos_bill_history','salonos_pnl_line_notes',
   'salonos_salary_template','salonos_emp_update_requests',
   'salonos_final_snap',
@@ -1975,9 +1975,25 @@ function bankRowSplits(r){
   return r.splits;
 }
 // Tally ledger for each part of a split line: [{ledger, parent, kind, nature, amount}]
+// Employees mapped to their own Tally ledger (Tally Export → Ledgers → Employee): salary / incentive payable per
+// employee instead of one Salary Payable / Incentive Payable. map.employees = {employeeId: 'Ledger name in Tally'}.
+const TALLY_EMP_GROUP='Sundry Creditors';
+const TALLY_EMP_NATURES=new Set(['Salary','Incentive']);
+function tallyEmpLedger(map,id){return id==null?'':String((map&&map.employees&&map.employees[id])||'').trim();}
+// A Salary / Incentive bank line settled to mapped employees → one part per employee ledger (what is left: the payable).
+function tallyEmpParts(r,map){
+  if(!r||!TALLY_EMP_NATURES.has(r.nature)||r.splits||!(map&&map.employees)||!Array.isArray(r.linkedEmployeePay)||!r.linkedEmployeePay.length)return null;
+  const amt=Number(r.debit)>0?Number(r.debit):Number(r.credit);if(!(amt>0))return null;const r2=n=>Math.round(n*100)/100;const by=new Map();
+  r.linkedEmployeePay.forEach(l=>{const led=tallyEmpLedger(map,l.employeeId);const a=(Number(l.salary)||0)+(Number(l.incentive)||0);if(led&&a>0)by.set(led,r2((by.get(led)||0)+a));});
+  if(!by.size)return null;const used=r2([...by.values()].reduce((t,a)=>t+a,0));if(used>amt+0.5)return null;
+  const parts=[...by].map(([ledger,a])=>({ledger,parent:TALLY_EMP_GROUP,kind:'employee',nature:r.nature,amount:a}));
+  const rest=r2(amt-used);if(rest>0.5)parts.push({ledger:tallyNatureLedgerName(map,r.nature),parent:TALLY_NATURE_LEDGERS[r.nature][1],kind:'nature',nature:r.nature,amount:rest});
+  else if(rest>0)parts[parts.length-1].amount=r2(parts[parts.length-1].amount+rest);
+  return parts;
+}
 function tallyBankSplitParts(r,vendors,vendorLedgerNameFor,map){
-  const sp=bankRowSplits(r);if(!sp)return null;
-  return sp.map(p=>{const cp=tallyBankCounterparty({...r,splits:undefined,nature:p.nature,linkedInvoice:'',vendorOverride:p.vendorOverride||(p.nature==='Vendor Payment'?r.vendorOverride:'')},vendors,vendorLedgerNameFor,map);
+  const sp=bankRowSplits(r);if(!sp){const ep=tallyEmpParts(r,map);return ep&&ep.length>1?ep:null;}
+  return sp.map(p=>{const cp=tallyBankCounterparty({...r,splits:undefined,linkedEmployeePay:undefined,nature:p.nature,linkedInvoice:'',vendorOverride:p.vendorOverride||(p.nature==='Vendor Payment'?r.vendorOverride:'')},vendors,vendorLedgerNameFor,map);
     return{...cp,nature:p.nature,amount:Math.round((Number(p.amount)||0)*100)/100};});
 }
 function tallyBankCounterparty(r,vendors,vendorLedgerNameFor,map){
@@ -1987,6 +2003,7 @@ function tallyBankCounterparty(r,vendors,vendorLedgerNameFor,map){
   if(k&&k.indexOf('due|')!==0){const vid=k.split(/[|,]/)[0];v=vendors.find(x=>String(x.id)===vid)||null;}
   if(!v&&r.vendorOverride)v=vendors.find(x=>x.name===r.vendorOverride)||null;
   if(v)return{ledger:vName(v.id),parent:'Sundry Creditors',kind:'vendor',vendorId:v.id};
+  {const ep=tallyEmpParts(r,map);if(ep&&ep.length===1)return ep[0];}
   if(r.nature&&TALLY_NATURE_LEDGERS[r.nature]){
     const parent=TALLY_NATURE_LEDGERS[r.nature][1];
     const own=r.tallyLedger&&(typeof BL_NATURES==='undefined'||BL_NATURES.has(r.nature))&&(typeof blOn!=='function'||blOn(null))?String(r.tallyLedger).trim():'';
@@ -2075,7 +2092,10 @@ function tallyPayrollEntries(salonId,fromIso,toIso,map){
         const dr=[[L('salary'),gross],[L('welfare'),tea],[L('pfEr'),pfEr],[L('esicEr'),esicEr],[L('pfAdmin'),pfAdmin]].filter(l=>l[1]>0);
         const cr=[[L('pf'),r2(pfEmp+pfEr+pfAdmin)],[L('esic'),r2(esicEmp+esicEr)],[L('pt'),pt],[L('tds'),tds],[L('advances'),adv],[L('penalties'),pen]].filter(l=>l[1]>0);
         const net=r2(dr.reduce((t,l)=>t+l[1],0)-cr.reduce((t,l)=>t+l[1],0));
-        const lines=[...dr,...cr.map(l=>[l[0],-l[1]]),[L('salaryPay'),-net]].filter(l=>l[1]);
+        // Employees with their own Tally ledger: their net pay is credited there, the rest to Salary Payable.
+        const per=new Map();rows.forEach(e=>{const led=tallyEmpLedger(map,e.id);if(!led)return;const n=r2((Number(e.grossAfterLop)||0)+(Number(e.tea)||0)-(Number(e.pfEmp)||0)-(Number(e.esicEmp)||0)-(Number(e.ptAmt)||0)-(Number(e.tdsAmt)||0)-(Number(e.penAmt)||0)-(Number(e.advAdj)||0));if(n>0)per.set(led,r2((per.get(led)||0)+n));});
+        const perTot=r2([...per.values()].reduce((t,a)=>t+a,0));
+        const lines=[...dr,...cr.map(l=>[l[0],-l[1]]),...[...per].map(([l,a])=>[l,-a]),[L('salaryPay'),-r2(net-perTot)]].filter(l=>l[1]);
         out.push({key:'sal|'+ym,kind:'salary',iso,date:dmy,type:'Journal',ref:'SAL-'+ym,refDate:'',lines,
           narr:'Salary for '+label+' — '+rows.length+' employee'+(rows.length===1?'':'s')+': earned ₹'+gross.toLocaleString('en-IN')+', PF ₹'+r2(pfEmp+pfEr).toLocaleString('en-IN')+', ESIC ₹'+r2(esicEmp+esicEr).toLocaleString('en-IN')+(pt?', PT ₹'+pt.toLocaleString('en-IN'):'')+(tds?', TDS ₹'+tds.toLocaleString('en-IN'):'')+(adv?', advance recovered ₹'+adv.toLocaleString('en-IN'):'')+(pen?', penalties ₹'+pen.toLocaleString('en-IN'):'')+', net payable ₹'+net.toLocaleString('en-IN')});
       }
@@ -2086,7 +2106,9 @@ function tallyPayrollEntries(salonId,fromIso,toIso,map){
       if(rows.length){
         const net=r2(rows.reduce((t,e)=>t+(Number(e.totalInc)||0),0)),adv=r2(rows.reduce((t,e)=>t+(Number(e.advAdj)||0),0)),pen=r2(rows.reduce((t,e)=>t+(Number(e.penaltyAmt)||0),0));
         const gross=r2(net+adv+pen);
-        const lines=[[L('incentive'),gross],[L('incentivePay'),-net],[L('advances'),-adv],[L('penalties'),-pen]].filter(l=>l[1]);
+        const per=new Map();rows.forEach(e=>{const led=tallyEmpLedger(map,e.id);const n=r2(Number(e.totalInc)||0);if(led&&n>0)per.set(led,r2((per.get(led)||0)+n));});
+        const perTot=r2([...per.values()].reduce((t,a)=>t+a,0));
+        const lines=[[L('incentive'),gross],...[...per].map(([l,a])=>[l,-a]),[L('incentivePay'),-r2(net-perTot)],[L('advances'),-adv],[L('penalties'),-pen]].filter(l=>l[1]);
         out.push({key:'inc|'+ym,kind:'incentive',iso,date:dmy,type:'Journal',ref:'INC-'+ym,refDate:'',lines,
           narr:'Incentive for '+label+' — '+rows.length+' employee'+(rows.length===1?'':'s')+': earned ₹'+gross.toLocaleString('en-IN')+(adv?', advance recovered ₹'+adv.toLocaleString('en-IN'):'')+(pen?', penalties ₹'+pen.toLocaleString('en-IN'):'')+', net payable ₹'+net.toLocaleString('en-IN')});
       }
@@ -2235,9 +2257,10 @@ function tallyExtraLedgers(invoices,bankRows,vendors,vendorLedgerNameFor,map,gst
   if(!gstInputBlocked&&invoices.some(i=>i.docNature!=='Performa Invoice'&&Number(i.roundOff)))add('Round Off','Indirect Expenses','System','Purchase round-off');
   bankRows.filter(r=>r.debit||r.credit).forEach(r=>{
     const parts=tallyBankSplitParts(r,vendors,vendorLedgerNameFor,map);
-    if(parts){parts.forEach(q=>{if(q.kind==='nature')add(q.ledger,q.parent,'Bank type','Bank Statement: '+q.nature);});return;}
+    if(parts){parts.forEach(q=>{if(q.kind==='nature')add(q.ledger,q.parent,'Bank type','Bank Statement: '+q.nature);else if(q.kind==='employee')add(q.ledger,q.parent,'Employee','Salary / Incentive paid to the employee');});return;}
     const cp=tallyBankCounterparty(r,vendors,vendorLedgerNameFor,map);
-    if(cp.kind==='nature')add(cp.ledger,cp.parent,'Bank type','Bank Statement: '+cp.nature);
+    if(cp.kind==='employee')add(cp.ledger,cp.parent,'Employee','Salary / Incentive paid to the employee');
+    else if(cp.kind==='nature')add(cp.ledger,cp.parent,'Bank type','Bank Statement: '+cp.nature);
     else if(cp.kind==='suspense')add(cp.ledger,cp.parent,'System','Bank lines with no supplier or type — reclassify in Tally');
   });
   const PL=tallyPayLedgers(map);
@@ -2246,7 +2269,8 @@ function tallyExtraLedgers(invoices,bankRows,vendors,vendorLedgerNameFor,map,gst
   if((payroll||[]).length){const used=new Set();payroll.forEach(e=>e.lines.forEach(l=>used.add(l[0])));
     Object.keys(TALLY_PAYROLL_LEDGERS).forEach(k=>{const n=tallyPayrollLedger(map,k);if(used.has(n))add(n,TALLY_PAYROLL_LEDGERS[k][1],'System','Salary / Incentive journal');});
     // The books' own journals (js/90) bring each ledger's group.
-    payroll.forEach(e=>{if(e.ledgerGroups)Object.keys(e.ledgerGroups).forEach(n=>add(n,e.ledgerGroups[n],'System',e.src||'Journal'));});}
+    payroll.forEach(e=>{if(e.ledgerGroups)Object.keys(e.ledgerGroups).forEach(n=>add(n,e.ledgerGroups[n],'System',e.src||'Journal'));});
+    Object.values((map&&map.employees)||{}).forEach(n=>{n=String(n||'').trim();if(n&&used.has(n))add(n,TALLY_EMP_GROUP,'Employee','Salary / Incentive payable to the employee');});}
   // Your own ledgers for loans, capital and assets (js/71 — Tally Export → Ledgers), even before a bank line uses them.
   ((map&&map.ownLedgers)||[]).forEach(l=>{if(l&&l.name)add(String(l.name).trim(),l.group||'Unsecured Loans','Own ledger','Created in SalonOS');});
   return out;

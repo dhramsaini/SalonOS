@@ -1305,6 +1305,24 @@
           [1000,21,0,true,true,1,'Zen',150,50,15,false,true,'InvoiceDate',false,true]);
       }catch(err){results.push({name:'Review fixes: restaurant, MDR, GST set-off, Tally, imports, tabs',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Employees mapped to their own Tally ledger: salary journal per employee, bank lines to the employee's ledger.
+        const wasF=isManagerFinalMonth(901,'attendance',2026,8);setManagerFinalMonth(901,'attendance',2026,8,true,'test');
+        const sw=swWorkingsFor(901,2026,8).filter(e=>(Number(e.grossAfterLop)||0)>0);const e1=sw[0];
+        const base=tallyPayrollEntries(901,'2026-09-01','2026-09-30',{}).find(x=>x.kind==='salary');
+        const pe=tallyPayrollEntries(901,'2026-09-01','2026-09-30',{employees:{[e1.id]:'Emp Ledger One'}}).find(x=>x.kind==='salary');
+        if(!wasF)setManagerFinalMonth(901,'attendance',2026,8,false,'test');
+        const amt=n=>-((pe.lines.find(l=>l[0]===n)||[0,0])[1]);const r2=n=>Math.round(n*100)/100;
+        const baseNet=-((base.lines.find(l=>l[0]==='Salary Payable')||[0,0])[1]);
+        const r={nature:'Salary',debit:30000,linkedEmployeePay:[{employeeId:1,salary:20000},{employeeId:2,salary:10000}]};
+        const mp={employees:{1:'Ravi Kumar'}};const sp=tallyBankSplitParts(r,[],null,mp);
+        const one=tallyBankCounterparty({nature:'Salary',debit:20000,linkedEmployeePay:[{employeeId:1,salary:20000}]},[],null,mp);
+        const none=tallyBankCounterparty({nature:'Salary',debit:20000,linkedEmployeePay:[{employeeId:2,salary:20000}]},[],null,mp);
+        const xl=tallyExtraLedgers([],[r],[],null,mp,true,[],[],[pe]).filter(l=>l.type==='Employee').map(l=>l.name+'|'+l.parent);
+        eq('Employee Tally ledgers: salary journal and bank lines per employee',[r2(pe.lines.reduce((t,l)=>t+l[1],0)),amt('Emp Ledger One')>0,r2(amt('Emp Ledger One')+amt('Salary Payable')),
+          sp.map(p=>p.ledger+':'+p.amount+':'+p.kind).join(','),one.ledger+':'+one.kind,none.ledger,xl.join(',')],
+          [0,true,baseNet,'Ravi Kumar:20000:employee,Salary Payable:10000:nature','Ravi Kumar:employee','Salary Payable','Ravi Kumar|Sundry Creditors']);
+      }catch(err){results.push({name:'Employee Tally ledgers: salary journal and bank lines per employee',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);

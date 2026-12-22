@@ -489,12 +489,16 @@ function TallyExportSheet({salon,onNavTab}={}){
   const ledgerRows=[
     ...vendors.map(v=>({key:'v'+v.id,kind:'Supplier',label:v.name,value:(map.vendors&&map.vendors[v.id])||'',def:v.name,group:'Sundry Creditors',set:val=>updateMap({...map,vendors:{...(map.vendors||{}),[v.id]:val}})})),
     ...categories.map(c=>({key:'c'+c,kind:'Expense ledger',label:c,value:(map.categories&&map.categories[c])||'',def:c,group:tallyGroupForCategory(c),set:val=>updateMap({...map,categories:{...(map.categories||{}),[c]:val}})})),
+    // Employees → their ledger in Tally (optional): salary / incentive payable and their bank payments post there.
+    ...(typeof loadEmployees==='function'?loadEmployees(salonId)||[]:[]).filter(e=>e&&(e.status!=='Inactive'||(map.employees&&map.employees[e.id]))).map(e=>({key:'e'+e.id,kind:'Employee',optional:true,label:e.name+(e.empCode||e.code?' ('+(e.empCode||e.code)+')':''),matchName:e.name,value:(map.employees&&map.employees[e.id])||'',def:'',ph:'Salary / Incentive Payable (not per employee)',
+      group:(((ledgerCache&&ledgerCache.ledgers)||[]).find(l=>l.name===(map.employees&&map.employees[e.id]))||{}).parent||TALLY_EMP_GROUP,set:val=>updateMap({...map,employees:{...(map.employees||{}),[e.id]:val}})})),
     ...naturesUsed.map(n=>({key:'n'+n,kind:'Bank transaction type',label:n,value:(map.natures&&map.natures[n])||'',def:TALLY_NATURE_LEDGERS[n][0],group:TALLY_NATURE_LEDGERS[n][1],set:val=>updateMap({...map,natures:{...(map.natures||{}),[n]:val}})})),
   ];
   const resolved=r=>(r.value||r.def);
   const inTally=name=>tallyNames?tallyNames.has(String(name).toLowerCase()):null;
   const [lMissingOnly,setLMissingOnly]=useState(false);
-  const lShown=ledgerRows.filter(r=>(!lSearch||(r.label+' '+resolved(r)+' '+r.kind).toLowerCase().includes(lSearch.toLowerCase()))&&(!lMissingOnly||inTally(resolved(r))===false));
+  const tIn=r=>r.optional&&!r.value?null:inTally(resolved(r)); // an employee left blank uses the common payable
+  const lShown=ledgerRows.filter(r=>(!lSearch||(r.label+' '+resolved(r)+' '+r.kind).toLowerCase().includes(lSearch.toLowerCase()))&&(!lMissingOnly||tIn(r)===false));
   // Similar ledgers already in Tally, best first — so a SalonOS name can be mapped to the one Tally
   // already has instead of creating a near-duplicate (e.g. "Rajiv A Luthria" → "Rajiv Luthria").
   const tallyIndex=useMemo(()=>{
@@ -518,14 +522,14 @@ function TallyExportSheet({salon,onNavTab}={}){
   const autoMatch=()=>{
     if(!ledgerCache){tallyErr('Read Tally’s ledgers first.');return;}
     const tl=ledgerCache.ledgers.map(l=>l.name);
-    let n=0;const next={...map,vendors:{...(map.vendors||{})},categories:{...(map.categories||{})},natures:{...(map.natures||{})}};
+    let n=0;const next={...map,vendors:{...(map.vendors||{})},categories:{...(map.categories||{})},natures:{...(map.natures||{})},employees:{...(map.employees||{})}};
     ledgerRows.forEach(r=>{
-      if(inTally(resolved(r)))return;
-      const want=normName(r.label);if(want.length<3)return;
+      if(r.optional?r.value&&inTally(r.value):inTally(resolved(r)))return;
+      const want=normName(r.matchName||r.label);if(want.length<3)return;
       let hits=tl.filter(t=>normName(t)===want);
       if(!hits.length&&want.length>=5)hits=tl.filter(t=>{const x=normName(t);return x.length>=5&&(x.includes(want)||want.includes(x));});
       if(hits.length!==1)return;
-      const bucket=r.key[0]==='v'?'vendors':r.key[0]==='c'?'categories':'natures';
+      const bucket=r.key[0]==='v'?'vendors':r.key[0]==='c'?'categories':r.key[0]==='e'?'employees':'natures';
       next[bucket][r.key.slice(1)]=hits[0];n++;
     });
     updateMap(next);
@@ -558,11 +562,11 @@ function TallyExportSheet({salon,onNavTab}={}){
       h('div',{className:'table-wrap',style:{maxHeight:520,overflowY:'auto'}},h('table',null,
         h('thead',null,h('tr',null,['In SalonOS','Kind','Tally ledger','Group','In Tally'].map(t=>h('th',{key:t},t)))),
         h('tbody',null,
-          lShown.map(r=>{const t=inTally(resolved(r));return h('tr',{key:r.key},
+          lShown.map(r=>{const t=tIn(r);return h('tr',{key:r.key},
             h('td',{'data-label':'In SalonOS',style:{fontWeight:600}},r.label),
             h('td',{'data-label':'Kind',style:{fontSize:12,color:'var(--text3)'}},r.kind),
-            h('td',{'data-label':'Tally ledger'},h('input',{className:'form-control',style:{minWidth:220,fontSize:12.5,padding:'4px 8px'},list:'tally-ledger-names',placeholder:r.def,value:r.value,onChange:e=>r.set(e.target.value)}),
-              t===false&&(()=>{const sg=suggestFor(r.label).filter(x=>x.name!==resolved(r));return sg.length?h('div',{style:{display:'flex',gap:4,flexWrap:'wrap',marginTop:4,alignItems:'center'}},
+            h('td',{'data-label':'Tally ledger'},h('input',{className:'form-control',style:{minWidth:220,fontSize:12.5,padding:'4px 8px'},list:'tally-ledger-names',placeholder:r.ph||r.def,value:r.value,onChange:e=>r.set(e.target.value)}),
+              (t===false||(r.optional&&!r.value))&&(()=>{const sg=suggestFor(r.matchName||r.label).filter(x=>x.name!==resolved(r));return sg.length?h('div',{style:{display:'flex',gap:4,flexWrap:'wrap',marginTop:4,alignItems:'center'}},
                 h('span',{style:{fontSize:10.5,color:'var(--text3)'}},'Similar in Tally:'),
                 sg.map(x=>h('button',{key:x.name,className:'btn btn-ghost btn-sm',style:{fontSize:10.5,padding:'1px 8px'},title:'Use Tally’s “'+x.name+'”'+(x.parent?' (under '+x.parent+')':'')+' — '+Math.round(x.score*100)+'% similar',onClick:()=>r.set(x.name)},'Use “'+x.name+'”'))):null;})()),
             h('td',{'data-label':'Group',style:{fontSize:12,color:'var(--text2)'}},r.group),
@@ -571,7 +575,7 @@ function TallyExportSheet({salon,onNavTab}={}){
             h('td',{style:{fontWeight:600}},r.name),h('td',{style:{fontSize:12,color:'var(--text3)'}},'System'),h('td',{style:{fontSize:12.5,color:'var(--text2)'}},r.name),
             h('td',{style:{fontSize:12,color:'var(--text2)'}},r.group),
             h('td',null,t===null?h('span',{style:{color:'var(--text3)'}},'—'):t?h('span',{className:'badge badge-green'},'✓ Yes'):h('span',{className:'badge badge-amber'},'Missing')));})))),
-      h('div',{style:{fontSize:11.5,color:'var(--text3)',marginTop:8,lineHeight:1.6}},'Bank transaction types come from the Nature set on Bank Statement (Salary, UPI Settlement, TDS…). A bank line linked to a supplier invoice always goes to that supplier. Lines with neither go to “'+TALLY_SUSPENSE_LEDGER+'” to reclassify in Tally.')));
+      h('div',{style:{fontSize:11.5,color:'var(--text3)',marginTop:8,lineHeight:1.6}},'Bank transaction types come from the Nature set on Bank Statement (Salary, UPI Settlement, TDS…). A bank line linked to a supplier invoice always goes to that supplier. An Employee given a Tally ledger gets their salary and incentive payable credited there and their Salary / Incentive bank payments debited there; leave it blank to use Salary / Incentive Payable. Lines with neither go to “'+TALLY_SUSPENSE_LEDGER+'” to reclassify in Tally.')));
 
   // History
   const historyTab=h('div',{className:'card'},
