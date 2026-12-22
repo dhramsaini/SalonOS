@@ -182,7 +182,7 @@ function fdCampaigns(sid){const v=fdJ(fdCampaignKey(sid),[]);return Array.isArra
 function fdCampaignAudience(sid,f){
   const bills=fdBills(sid);const t=fdTodayIso();const mon=new Date().toLocaleDateString('en-IN',{month:'short'}).toLowerCase();
   const needConsent=controlOn('requireMarketingConsent',sid);
-  return fdClients(sid).filter(c=>fdP10(c.phone).length===10&&!c.optOut&&(!needConsent||c.marketingConsent)).map(c=>({c,st:fdClientStats(c,bills)})).filter(({c,st})=>{const seg=fdSegOf(st);
+  return fdClients(sid).filter(c=>fdP10(c.phone).length===10&&!c.optOut&&(!needConsent||c.marketingConsent)).map(c=>({c,st:fdClientStats(c,bills)})).filter(({c,st})=>{const seg=fdSegOf(st,sid);
     if(f.seg&&f.seg!=='All'&&seg!==f.seg)return false;if(f.service&&!st.bills.some(b=>(b.items||[]).some(it=>it.name===f.service)))return false;
     if(f.minDays&&!(st.since!=null&&st.since>=Number(f.minDays)))return false;if(f.maxDays&&!(st.since!=null&&st.since<=Number(f.maxDays)))return false;
     if(f.bday&&!String(c.birthday||'').toLowerCase().includes(mon))return false;if(f.minSpend&&st.spend<Number(f.minSpend))return false;if(f.tag&&!String(c.tags||'').toLowerCase().includes(String(f.tag).toLowerCase()))return false;return true;});
@@ -196,6 +196,8 @@ function FdCampaignModal({sid,onClose}){
   const fld=(k,l,w,t)=>h('label',{style:{fontSize:11,color:'var(--text3)'}},l,h('input',{type:t||'text',className:'form-control',style:{width:w,padding:'4px 6px'},value:f[k],onChange:e=>setF({...f,[k]:e.target.value})}));
   return h('div',{className:'modal-overlay',onClick:onClose},h('div',{className:'modal',style:{width:760,maxWidth:'97vw',maxHeight:'92vh',overflowY:'auto'},onClick:e=>e.stopPropagation()},
     h('div',{className:'modal-title'},'📣 Campaign'),
+    (()=>{if(controlOn('requireMarketingConsent',sid))return h('div',{style:{fontSize:12,color:'var(--green)',marginBottom:6}},'✓ Only clients who agreed to receive offers are included.');
+      const n=aud.filter(x=>!x.c.marketingConsent).length;return n?h('div',{className:'help-note',style:{color:'var(--orange)',marginBottom:6}},'⚠ '+n+' of these '+aud.length+' client(s) have not recorded consent to receive offers. India’s data protection law (DPDP Act) expects consent for marketing — record it in the client form, or turn on Controls → “Campaigns go only to clients who agreed to offers”.'):null;})(),
     !camp?h('div',null,
       h('div',{style:{display:'flex',gap:6,flexWrap:'wrap',alignItems:'flex-end',marginBottom:8}},
         h('label',{style:{fontSize:11,color:'var(--text3)'}},'Segment',h('select',{className:'form-control',style:{width:110,padding:'4px 6px'},value:f.seg,onChange:e=>setF({...f,seg:e.target.value})},['All','VIP','Regular','New','Lapsed'].map(s=>h('option',{key:s},s)))),

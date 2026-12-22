@@ -8,7 +8,8 @@
 function fdBilledSalesByStaff(sid,year,month){
   const pre=year+'-'+String(month+1).padStart(2,'0');const out={};
   fdBills(sid).filter(b=>b&&b.status!=='Cancelled'&&String(b.date).startsWith(pre)).forEach(b=>{const t=billCalc(b);const k=t.subtotal?t.taxable/t.subtotal:0;
-    (b.items||[]).forEach(it=>{const id=String(it.staffId||b.staffId||'');if(!id)return;const o=out[id]=out[id]||{svc:0,prod:0,mem:0,name:it.staffName||b.staff||''};const amt=(Number(it.qty)||0)*(Number(it.rate)||0)*k;
+    (b.items||[]).forEach(it=>{if(it.type==='Voucher'||it.type==='Fee'||it.feeId)return; // gift vouchers and no-show fees are not anyone's sales
+      const id=String(it.staffId||b.staffId||'');if(!id)return;const o=out[id]=out[id]||{svc:0,prod:0,mem:0,name:it.staffName||b.staff||''};const amt=(Number(it.qty)||0)*(Number(it.rate)||0)*k;
       if(it.type==='Product')o.prod+=amt;else if(it.type==='Membership'||it.type==='Package')o.mem+=amt;else o.svc+=amt;});});
   Object.values(out).forEach(o=>{o.svc=Math.round(o.svc);o.prod=Math.round(o.prod);o.mem=Math.round(o.mem);});return out;
 }
@@ -31,15 +32,18 @@ function fdDaySummary(sid,iso){
 // Day-wise Cash / Card / UPI received in Billing, as collection rows (source:'billing') in the same store as
 // the Cradlee import, so Collection Reco, P&L, MTD and bank matching read them. Package / voucher redemptions
 // and unpaid bills are not money received; a later receipt counts on the day it is received.
-function billCollDays(bills){const D={};const add=(iso,mode,amt)=>{amt=Number(amt)||0;if(!iso||!amt)return;const d=D[iso]=D[iso]||{cash:0,card:0,upi:0,wallet:0};
-    const m=String(mode||'').toLowerCase();if(m==='package'||m==='voucher'||m==='unpaid'||m==='split')return;d[m==='cash'?'cash':m==='card'?'card':m==='upi'?'upi':'wallet']+=amt;};
+// An advance counts on the day it was received (and a refund on the day it was paid back), not again when a bill uses it;
+// session-package use is not money received. Same as the Day-end summary.
+function billCollDays(bills,sid){const D={};const add=(iso,mode,amt)=>{amt=Number(amt)||0;if(!iso||!amt)return;const d=D[iso]=D[iso]||{cash:0,card:0,upi:0,wallet:0};
+    const m=String(mode||'').toLowerCase();if(m==='package'||m==='voucher'||m==='unpaid'||m==='split'||m==='advance')return;d[m==='cash'?'cash':m==='card'?'card':m==='upi'?'upi':'wallet']+=amt;};
   (bills||[]).forEach(b=>{if(!b||b.status==='Cancelled'||!b.date)return;
     if(b.status!=='Unpaid'){const t=typeof billCalc==='function'?billCalc(b):{total:Number(b.total)||0};
       if(b.paymentMode==='Split')(b.payments||[]).forEach(p=>add(b.date,p.mode,p.amount));
-      else if(b.paymentMode!=='Package'&&b.paymentMode!=='Voucher')add(b.date,b.paymentMode,t.total-(Number(b.packagePaid)||0)-(Number(b.voucherPaid)||0));}
+      else if(b.paymentMode!=='Package'&&b.paymentMode!=='Voucher'&&b.paymentMode!=='Advance')add(b.date,b.paymentMode,t.total-(Number(b.packagePaid)||0)-(Number(b.voucherPaid)||0)-(Number(b.advancePaid)||0)-(Number(b.sessionPaid)||0));}
     (b.receipts||[]).forEach(r=>add(r.date||b.date,r.mode,r.amount));});
+  if(sid!=null&&typeof fdAdvances==='function')try{fdAdvances(sid).forEach(a=>{add(a.date,a.mode,a.amount);if(a.refunded)add(a.refunded.date,a.refunded.mode||a.mode,-(Number(a.amount)||0));});}catch(e){}
   Object.values(D).forEach(d=>{['cash','card','upi','wallet'].forEach(k=>{d[k]=Math.round(d[k]);});});return D;}
-function billCollRows(sid,bills){const sn=(typeof SALONS!=='undefined'&&SALONS||[]).find(s=>String(s.id)===String(sid))||{};const center=String(sn.name||'').split('—')[0].trim();const D=billCollDays(bills);
+function billCollRows(sid,bills){const sn=(typeof SALONS!=='undefined'&&SALONS||[]).find(s=>String(s.id)===String(sid))||{};const center=String(sn.name||'').split('—')[0].trim();const D=billCollDays(bills,sid);
   return Object.keys(D).sort().map(iso=>{const d=D[iso];const total=d.cash+d.card+d.upi+d.wallet;
     return{id:'bill-'+iso,source:'billing',centerName:center,invoiceDate:iso.split('-').reverse().join('/'),cash:d.cash,card:d.card,upi:d.upi,wallet:d.wallet,district:0,luzo:0,online:0,total,calculatedTotal:total,fileTotal:null,isValid:true};});}
 // Puts Billing's days into the store: a day with bills replaces that day's row; a Billing row whose bills are
@@ -60,7 +64,7 @@ function billCollSync(sid,bills){
   // day whose bills are all cancelled is cleared again. Locked months are left as they are.
   try{const dk=outletKey('salonos_daily_sales_collection_data',sid),mk=outletKey('salonos_dse_from_billing',sid);let ds={},mine={};
     try{ds=JSON.parse(cachedLocalGet(dk)||'{}')||{};}catch(e){}try{mine=JSON.parse(cachedLocalGet(mk)||'{}')||{};}catch(e){}
-    const D=billCollDays(bills||(typeof fdBills==='function'?fdBills(sid):[]));let n=0;const lockedIso=iso=>locked({invoiceDate:iso.split('-').reverse().join('/')});
+    const D=billCollDays(bills||(typeof fdBills==='function'?fdBills(sid):[]),sid);let n=0;const lockedIso=iso=>locked({invoiceDate:iso.split('-').reverse().join('/')});
     Object.keys(D).forEach(iso=>{if(lockedIso(iso))return;const d=D[iso];const cur=ds[iso]||{};const want={...cur,0:d.cash,1:d.card,2:d.upi+d.wallet};
       if(Number(cur[0])!==want[0]||Number(cur[1])!==want[1]||Number(cur[2])!==want[2]){ds[iso]=want;n++;}mine[iso]=1;});
     Object.keys(mine).forEach(iso=>{if(D[iso]||lockedIso(iso))return;if(ds[iso]){const c={...ds[iso]};delete c[0];delete c[1];delete c[2];if(Object.keys(c).length)ds[iso]=c;else delete ds[iso];n++;}delete mine[iso];});
@@ -77,7 +81,7 @@ function fdPrintBill(sid,inv){
   const rows=(inv.items||[]).map((it,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(it.name)+'<div class="m">'+esc(it.type)+(it.staffName?' · '+esc(it.staffName):'')+(typeof fdSacOf==='function'&&fdSacOf(sid,it)?' · '+(it.type==='Product'?'HSN ':'SAC ')+esc(fdSacOf(sid,it)):'')+'</div></td><td class="r">'+it.qty+'</td><td class="r">'+FD_M(it.rate)+'</td><td class="r">'+(inv.noGst?'—':(it.gst==null?18:it.gst)+'%')+'</td><td class="r">'+FD_M((Number(it.qty)||0)*(Number(it.rate)||0))+'</td></tr>').join('');
   const html='<!doctype html><html><head><meta charset="utf-8"><title>'+esc(inv.id)+'</title><style>'+(typeof fdPrintCss==='function'?fdPrintCss(sid):'')+'</style></head><body>'
     +(salon.logo?'<img src="'+salon.logo+'" style="max-height:40px">':'')+'<h1>'+esc(sName)+'</h1><div class="m">'+esc(addr)+(salon.gst&&!inv.noGst?'<br>GSTIN '+esc(salon.gst):'')+'</div>'
-    +'<p><b>'+(inv.kind==='credit-note'?'Credit note ':'Tax invoice ')+esc(inv.id)+'</b> · '+esc(inv.date.split('-').reverse().join('/'))+(inv.refBill?' · against '+esc(inv.refBill):'')+'<br>'+esc(inv.customer)+(inv.phone?' · '+esc(inv.phone):'')+(inv.custGstin?'<br>GSTIN '+esc(inv.custGstin):'')+'<br><span class="m">Place of supply: '+esc((salon.state||'')+(salon.gst?' ('+String(salon.gst).slice(0,2)+')':''))+'</span></p>'
+    +'<p><b>'+(inv.kind==='credit-note'?'Credit note ':(inv.noGst||!salon.gst)?'Bill of supply ':'Tax invoice ')+esc(inv.id)+'</b> · '+esc(inv.date.split('-').reverse().join('/'))+(inv.refBill?' · against '+esc(inv.refBill):'')+'<br>'+esc(inv.customer)+(inv.phone?' · '+esc(inv.phone):'')+(inv.custGstin?'<br>GSTIN '+esc(inv.custGstin):'')+'<br><span class="m">Place of supply: '+esc((salon.state||'')+(salon.gst?' ('+String(salon.gst).slice(0,2)+')':''))+'</span></p>'
     +'<table><tr><th>#</th><th>Item</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">GST</th><th class="r">Amount</th></tr>'+rows+'</table>'
     +'<table class="tot"><tr><td>Subtotal</td><td class="r">'+FD_M(t.subtotal)+'</td></tr>'+(t.disc?'<tr><td>Discount</td><td class="r">−'+FD_M(t.disc)+'</td></tr>':'')
     +(inv.noGst?'':'<tr><td>Taxable</td><td class="r">'+FD_M(t.taxable)+'</td></tr>'+(typeof fdIsInterState==='function'&&fdIsInterState(sid,inv)?'<tr><td>IGST</td><td class="r">'+FD_M(t.gst)+'</td></tr>':'<tr><td>CGST</td><td class="r">'+FD_M(half)+'</td></tr><tr><td>SGST</td><td class="r">'+FD_M(t.gst-half)+'</td></tr>'))
@@ -102,11 +106,12 @@ function BillingSheet({salon}){
   const todaySales=live.filter(b=>b.date===today).reduce((s,b)=>s+T(b),0),monthSales=live.filter(b=>String(b.date).slice(0,7)===cur).reduce((s,b)=>s+T(b),0);
   const unpaid=live.filter(b=>fdBillDue(b)>0);const reload=()=>setInvoices(fdBills(sid));const lowRated=controlOn('lowRatingAlert',sid)?invoices.filter(b=>Number(b.rating)>0&&Number(b.rating)<=2&&!b.ratingSeen):[];
   const q=search.trim().toLowerCase();
-  const filtered=invoices.filter(b=>(!q||String(b.customer||'').toLowerCase().includes(q)||String(b.id).toLowerCase().includes(q)||String(b.phone||'').includes(q))&&(fMode==='All'||b.paymentMode===fMode)&&(fStatus==='All'||b.status===fStatus)&&(fStaff==='All'||b.staff===fStaff||(b.items||[]).some(it=>it.staffName===fStaff)));
+  const filtered=invoices.filter(b=>(!q||String(b.customer||'').toLowerCase().includes(q)||String(b.id).toLowerCase().includes(q)||String(b.phone||'').includes(q))&&(fMode==='All'||b.paymentMode===fMode||(fMode==='Package'&&Number(b.packagePaid)>0)||(fMode==='Voucher'&&Number(b.voucherPaid)>0)||(fMode==='Advance'&&Number(b.advancePaid)>0)||(b.paymentMode==='Split'&&(b.payments||[]).some(p=>p.mode===fMode)))&&(fStatus==='All'||b.status===fStatus)&&(fStaff==='All'||b.staff===fStaff||(b.items||[]).some(it=>it.staffName===fStaff)));
   const saveBill=rec=>{
     if(editor&&editor.editId){const orig=invoices.find(b=>b.id===editor.editId)||{};if(!fdDayOpenFor(sid,orig.date,'edit bill '+editor.editId))return;const diff=fdBillDiff(orig,rec);const who=(currentSessionUser()||{}).name||'';
-      setInvoices(L=>L.map(b=>b.id===editor.editId?{...rec,id:editor.editId,history:[...(orig.history||[]),...(Object.keys(diff).length?[{id:fdRid(),at:new Date().toISOString(),by:who,changes:diff}]:[])]}:b));try{logAuditEvent(sid,{entity:'Bill',entityId:editor.editId,action:'Edited',summary:FD_M(T(rec))});}catch(e){}toast('Bill '+editor.editId+' updated','success');setEditor(null);return;}
-    const id=fdNextBillNo(sid,invoices,rec.date);const bill={...rec,id,createdBy:(currentSessionUser()||{}).name||'',createdAt:new Date().toISOString()};
+      const next={...rec,id:editor.editId,fx:orig.fx};setTimeout(()=>{try{const n=fdRedoBill(sid,orig,next);if(n.length)toast(n.join(' · '),'info');}catch(e){}},0);
+      setInvoices(L=>L.map(b=>b.id===editor.editId?{...rec,id:editor.editId,fx:orig.fx,history:[...(orig.history||[]),...(Object.keys(diff).length?[{id:fdRid(),at:new Date().toISOString(),by:who,changes:diff}]:[])]}:b));try{logAuditEvent(sid,{entity:'Bill',entityId:editor.editId,action:'Edited',summary:FD_M(T(rec))});}catch(e){}toast('Bill '+editor.editId+' updated','success');setEditor(null);return;}
+    const id=fdNextBillNo(sid,invoices,rec.date);const bill={...rec,id,fx:1,createdBy:(currentSessionUser()||{}).name||'',createdAt:new Date().toISOString()};
     setInvoices(L=>[bill,...L]);setTimeout(()=>{const notes=fdAfterBillSaved(sid,bill,true);
       try{if(editor&&editor.initial&&editor.initial.apptKey&&typeof fdMarkApptBilled==='function')fdMarkApptBilled(sid,editor.initial.apptKey,editor.initial.apptIds||[],id);}catch(e){}
       try{if(editor&&editor.initial&&editor.initial.tabId)fdCloseTab(sid,editor.initial.tabId,id);}catch(e){}
@@ -114,7 +119,8 @@ function BillingSheet({salon}){
     setEditor(null);};
   const del=b=>{const reason=fdCancelOk(sid,b,'cancel');if(reason==null)return;setInvoices(L=>L.map(x=>x.id===b.id?{...x,status:'Cancelled',cancelReason:reason,cancelledBy:(currentSessionUser()||{}).name||'',cancelledAt:new Date().toISOString()}:x));
     try{logAuditEvent(sid,{entity:'Bill',entityId:b.id,action:'Cancelled',summary:FD_M(T(b))+' — '+reason});}catch(e){}setViewInv(null);
-    fdOfferUndo(sid,'Bill '+b.id+' cancelled',()=>{const L=fdBills(sid).map(x=>x.id===b.id?b:x);safeLocalSet(outletKey('salonos_billing_invoices',sid),JSON.stringify(L));try{logAuditEvent(sid,{entity:'Bill',entityId:b.id,action:'Cancel undone',summary:FD_M(T(b))});}catch(e){}window.dispatchEvent(new CustomEvent('fd-bills-changed',{detail:{sid}}));});};
+    if(b.status!=='Cancelled')setTimeout(()=>{try{const r=fdReverseBill(sid,b,null);if(r.length)toast('Undone: '+r.join(' · '),'info');}catch(e){}},0);
+    fdOfferUndo(sid,'Bill '+b.id+' cancelled',()=>{const L=fdBills(sid).map(x=>x.id===b.id?b:x);safeLocalSet(outletKey('salonos_billing_invoices',sid),JSON.stringify(L));if(b.status!=='Cancelled')try{fdReapplyBill(sid,b);}catch(e){}try{logAuditEvent(sid,{entity:'Bill',entityId:b.id,action:'Cancel undone',summary:FD_M(T(b))});}catch(e){}window.dispatchEvent(new CustomEvent('fd-bills-changed',{detail:{sid}}));});};
   const setRating=(b,r)=>{setInvoices(L=>L.map(x=>x.id===b.id?{...x,rating:r}:x));setViewInv(v=>v&&v.id===b.id?{...v,rating:r}:v);};
   const sendWa=b=>{const ph=typeof waNumber==='function'?waNumber(b.phone):'';if(!ph){toast('No valid mobile on this bill','error');return;}window.open('https://wa.me/'+ph+'?text='+encodeURIComponent(fdBillText(sid,b)),'_blank','noopener');};
   const ds=dayOpen?fdDaySummary(sid,dayIso):null;
@@ -140,7 +146,10 @@ function BillingSheet({salon}){
         controlOn('giftVouchers',sid)&&h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setVchOpen(true)},'🎁 Vouchers'),
         h('button',{className:'btn btn-ghost btn-sm',title:'Bills from the Cradlee sales register or any Excel',onClick:()=>setImpOpen(true)},'⬆ Import bills'),
         typeof SalesInsightsModal==='function'&&h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setInsOpen(true)},'📊 Insights'),
-        fi&&h('button',{className:'btn btn-ghost btn-sm',title:'Fill this month’s Service / Product / Membership sales in Incentive Working from the bills',onClick:()=>{if(!window.confirm('Send '+RPT_MONTHS[now.getMonth()]+' billed sales of each staff member to Incentive Working? (Used only where no staff work report is imported.)'))return;const n=fdPushIncentive(sid,now.getFullYear(),now.getMonth());toast('Sales of '+n+' staff sent to Incentive Working','success');}},'↗ Sales to incentives'),
+        fi&&h('button',{className:'btn btn-ghost btn-sm',title:'Fill this month’s Service / Product / Membership sales in Incentive Working from the bills',onClick:()=>{const pm=new Date(now.getFullYear(),now.getMonth()-1,1);const a=RPT_MONTHS[pm.getMonth()]+' '+pm.getFullYear(),b2=RPT_MONTHS[now.getMonth()]+' '+now.getFullYear();
+          const v=window.prompt('Send billed sales of each staff member to Incentive Working (used only where no staff work report is imported).\n\nType 1 for '+a+' (last month)\nType 2 for '+b2+' (this month)',now.getDate()<=15?'1':'2');if(v==null)return;
+          const y=String(v).trim()==='1'?pm.getFullYear():now.getFullYear(),m=String(v).trim()==='1'?pm.getMonth():now.getMonth();if(!['1','2'].includes(String(v).trim()))return toast('Type 1 or 2','error');
+          const n=fdPushIncentive(sid,y,m);toast('Sales of '+n+' staff for '+RPT_MONTHS[m]+' sent to Incentive Working','success');}},'↗ Sales to incentives'),
         h('button',{className:'btn btn-primary',onClick:()=>setEditor({})},'+ New bill'))),
     insOpen&&h(SalesInsightsModal,{salon,invoices:live,onClose:()=>setInsOpen(false)}),
     h(FdTodayStrip,{sid}),h(FdSyncBanner,{sid}),h(FdRebookHost,{sid}),
@@ -149,11 +158,11 @@ function BillingSheet({salon}){
     (()=>{const od=fdOldDues(sid);return od.length?h('div',{className:'attention-card',style:{marginBottom:12,color:'var(--red)'}},'💳 '+od.length+' client(s) owe money for more than '+(controlLimit('oldDuesAlert')||60)+' days — '+FD_M(od.reduce((t,e)=>t+e.due,0))+'. ',h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setDuesOpen(true)},'Open dues')):null;})(),
     lowRated.length>0&&h('div',{className:'attention-card',style:{marginBottom:12,color:'var(--red)'}},'⭐ '+lowRated.length+' low rating(s): ',lowRated.slice(0,4).map(b=>h('button',{key:b.id,className:'btn btn-ghost btn-sm',onClick:()=>setViewInv(b)},b.customer+' ('+b.rating+'★)'))),
     h('div',{className:'grid4',style:{marginBottom:16}},metric("Today's sales",FD_M(todaySales),h('span',null,live.filter(b=>b.date===today).length+' bill(s)',controlOn('miniCharts',sid)&&fdSpark(fdDailyTotals(sid,14),'var(--green)')),'green'),(()=>{const mm=fdMonthMoney(sid,cur);return metric('This month — new money',FD_M(mm.newMoney),(mm.fromPackages?FD_M(mm.fromPackages)+' used from packages / vouchers · ':'')+RPT_MONTHS[now.getMonth()],'blue');})(),
-      metric('Average bill',FD_M(live.filter(b=>String(b.date).slice(0,7)===cur).length?monthSales/live.filter(b=>String(b.date).slice(0,7)===cur).length:0),'this month','amber'),
+      (()=>{const n=live.filter(b=>String(b.date).slice(0,7)===cur&&b.kind!=='credit-note').length;return metric('Average bill',FD_M(n?monthSales/n:0),'this month','amber');})(),
       metric('Client dues',FD_M(unpaid.reduce((s,b)=>s+fdBillDue(b),0)),unpaid.length+' bill(s)',unpaid.length?'red':'teal')),
     h('div',{style:{display:'flex',gap:8,marginBottom:12,flexWrap:'wrap',alignItems:'center'}},
       h('input',{className:'form-control',style:{flex:1,minWidth:200},placeholder:'Search bill no., customer, mobile…',value:search,onChange:e=>setSearch(e.target.value)}),
-      h('select',{className:'form-control',style:{width:'auto'},value:fMode,onChange:e=>setFMode(e.target.value)},['All','Cash','Card','UPI','Split','Package'].map(m=>h('option',{key:m,value:m},m==='All'?'All payments':m))),
+      h('select',{className:'form-control',style:{width:'auto'},value:fMode,onChange:e=>setFMode(e.target.value)},['All','Cash','Card','UPI','Split','Package','Voucher','Advance'].map(m=>h('option',{key:m,value:m},m==='All'?'All payments':m))),
       h('select',{className:'form-control',style:{width:'auto'},value:fStatus,onChange:e=>setFStatus(e.target.value)},['All','Paid','Unpaid','Cancelled'].map(m=>h('option',{key:m,value:m},m==='All'?'All status':m))),
       h('select',{className:'form-control',style:{width:'auto'},value:fStaff,onChange:e=>setFStaff(e.target.value)},h('option',{value:'All'},'All staff'),staff.map(s=>h('option',{key:s.id,value:s.name},s.name))),
       h('span',{style:{fontSize:12,color:'var(--text3)'}},filtered.length+' of '+invoices.length),h(FdMoreBar,{shown:Math.min(lim,filtered.length),total:filtered.length,onMore:()=>setLim(l=>l+200)}),

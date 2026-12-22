@@ -12,6 +12,11 @@ const FD_M=n=>rupee0(n);
 const fdP10=p=>String(p||'').replace(/\D/g,'').slice(-10);
 const fdTodayIso=()=>localIsoOf(new Date());
 const fdJ=(k,d)=>{try{const v=JSON.parse(cachedLocalGet(k)||'null');return v==null?d:v;}catch(e){return d;}};
+// true while a saved bill's effects are being applied again after an edit / undone cancel (no “Created” log, no rebook prompt)
+let FD_REDO=false;
+// A booking belongs to a stylist by employee id (name only for old bookings without one), so a renamed employee keeps their bookings.
+function fdApIs(a,s){if(!a||!s)return false;if(s.id!=null&&s.id!==''&&a.staffId!=null&&a.staffId!=='')return String(a.staffId)===String(s.id);return!!a.staff&&a.staff===s.name;}
+function fdApAsst(a,s){if(!a||!s||!(a.assistant||a.assistantId))return false;if(s.id!=null&&s.id!==''&&a.assistantId)return String(a.assistantId)===String(s.id);return!!a.assistant&&a.assistant===s.name;}
 
 // ── Settings ──
 function fdSettings(sid){
@@ -59,6 +64,8 @@ function fdNextClientId(list){return'CL'+String(Math.max(0,...list.map(c=>Number
 function fdUpsertClient(sid,data){
   const list=fdClients(sid);const p=fdP10(data.phone);const name=String(data.name||'').trim();if(!name&&!p)return null;
   let i=p.length===10?list.findIndex(c=>fdP10(c.phone)===p):list.findIndex(c=>!fdP10(c.phone)&&String(c.name||'').trim().toLowerCase()===name.toLowerCase());
+  // a client first added by name only, now billed / booked with a mobile: that record gets the mobile (no second record)
+  if(i<0&&p.length===10&&name){const L2=list.map((c,j)=>({c,j})).filter(({c})=>!fdP10(c.phone)&&String(c.name||'').trim().toLowerCase()===name.toLowerCase());if(L2.length===1){i=L2[0].j;list[i]={...list[i],phone:p};}}
   if(i<0){const c={id:fdNextClientId(list),name:name||'Client '+p.slice(-4),phone:p?p:'',tier:'None',visits:0,spend:0,createdAt:new Date().toISOString(),source:data.source||'Billing',...data,phone:p?p:(data.phone||'')};list.push(c);fdSaveClients(sid,list);return c;}
   const keep={...list[i]};Object.keys(data).forEach(k=>{if(data[k]!==undefined&&data[k]!==''&&k!=='phone')keep[k]=data[k];});if(!keep.name&&name)keep.name=name;list[i]=keep;fdSaveClients(sid,list);return keep;
 }
@@ -71,7 +78,11 @@ function fdClientStats(c,bills){
   const top=o=>Object.entries(o).sort((a,b)=>b[1]-a[1])[0];
   return{visits:mine.length,spend:Math.round(spend),last,since:Math.round((new Date(fdTodayIso()+'T00:00:00')-new Date(last+'T00:00:00'))/864e5),fav:(top(svc)||[c.fav||''])[0],stylist:(top(sty)||[c.stylist||''])[0],bills:mine.sort((a,b)=>String(b.date).localeCompare(String(a.date)))};
 }
-function fdSegOf(st){return st.since==null?'New':st.since>90?'Lapsed':st.visits>=12?'VIP':st.visits>=4?'Regular':'New';}
+// Lapsed: no visit for the outlet's lapse days (default 90) or twice the client's own usual gap, whichever is longer.
+// VIP: 12+ visits, or lifetime spend at or above the outlet's VIP spend (default ₹25,000; 0 = visits only).
+function fdSegOf(st,sid){const raw=sid!=null?(fdSettings(sid).raw||{}):{};const lapse=Number(raw.lapseDays)>0?Number(raw.lapseDays):90;const vip=raw.vipSpend!=null&&raw.vipSpend!==''?Number(raw.vipSpend)||0:25000;
+  const gap=typeof fdVisitGap==='function'?fdVisitGap(st):null;const lim=Math.max(lapse,gap?gap*2:0);
+  return st.since==null?'New':st.since>lim?'Lapsed':(st.visits>=12||(vip>0&&Number(st.spend)>=vip))?'VIP':st.visits>=4?'Regular':'New';}
 
 // ── Memberships & packages (Membership register, js/22) ──
 function fdMemberships(sid){return typeof loadMemberships==='function'?loadMemberships(sid)||[]:[];}
@@ -90,12 +101,13 @@ function fdSaveStock(sid,list){safeLocalSet(outletKey('salonos_inventory_items',
 
 // ── Saving a bill: client, membership / package, loyalty, stock ──
 function fdAfterBillSaved(sid,bill,isNew){
-  const out=[];if(!isNew)return out;const t=billCalc(bill);const p=fdP10(bill.phone);
+  const out=[];if(!isNew||!bill||bill.status==='Cancelled')return out;const t=billCalc(bill);const p=fdP10(bill.phone);
   // client
   const st0=fdUpsertClient(sid,{name:bill.customer,phone:bill.phone,source:'Billing'});
   // membership / package sold
   (bill.items||[]).filter(it=>it.type==='Membership'||it.type==='Package').forEach(it=>{const m=fdMenuItem(sid,it.name)||{};const days=Number(m.validityDays)||365;
     const valid=localIsoOf(new Date(Date.now()+days*864e5));const paid=Math.round((Number(it.qty)||1)*(Number(it.rate)||0));const value=it.type==='Package'?Math.round((Number(m.credit)||paid)*(Number(it.qty)||1)):paid;
+    if(FD_REDO&&fdMemberships(sid).some(m=>m.bill===bill.id&&m.plan===it.name))return; // an edited bill keeps what it already sold
     if(typeof saveMemberships==='function'){const L=fdMemberships(sid);L.push({id:'M'+Date.now()+Math.random().toString(36).slice(2,4),client:bill.customer,phone:p,type:it.type,soldOn:bill.date,paid,value,validTill:valid,redemptions:[],bill:bill.id,plan:it.name,discountPct:Number(m.discountPct)||0,...(it.type==='Package'&&Number(m.sessions)>0?{sessions:Number(m.sessions)*(Number(it.qty)||1),sessionService:m.sessionService||'',sessionsUsed:[]}:{})});saveMemberships(sid,L);}
     if(it.type==='Membership')fdUpsertClient(sid,{phone:bill.phone,name:bill.customer,tier:it.name,tierValidTill:valid});
     out.push(it.type+' '+it.name+' recorded (till '+valid.split('-').reverse().join('/')+')');});
@@ -108,7 +120,7 @@ function fdAfterBillSaved(sid,bill,isNew){
     if(need>0.5){if(typeof fdClientAdjust==='function')fdClientAdjust(sid,bill.phone,'packageBalance',-need,'Bill '+bill.id);}
     out.push(FD_M(bill.packagePaid)+' paid from the package');}
   // gift voucher sold / used
-  if(bill.voucherSale&&typeof fdSaveVouchers==='function'){fdSaveVouchers(sid,[...fdVouchers(sid),{...bill.voucherSale,soldOn:bill.date,bill:bill.id,redemptions:[]}]);out.push('Voucher '+bill.voucherSale.code+' issued');}
+  if(bill.voucherSale&&typeof fdSaveVouchers==='function'&&!(FD_REDO&&fdVouchers(sid).some(v=>v.bill===bill.id&&v.code===bill.voucherSale.code))){fdSaveVouchers(sid,[...fdVouchers(sid),{...bill.voucherSale,soldOn:bill.date,bill:bill.id,redemptions:[]}]);out.push('Voucher '+bill.voucherSale.code+' issued');}
   if(Number(bill.voucherPaid)>0&&bill.voucherCode&&typeof fdRedeemVoucher==='function'){const u=fdRedeemVoucher(sid,bill.voucherCode,bill.voucherPaid,bill.id);if(u)out.push(FD_M(u)+' from voucher '+bill.voucherCode);}
   {const rr=typeof fdReferralReward==='function'?fdReferralReward(sid,bill):'';if(rr)out.push(rr);}
   // loyalty points
@@ -116,13 +128,14 @@ function fdAfterBillSaved(sid,bill,isNew){
     const delta=earned-(Number(bill.pointsUsed)||0);if(delta&&typeof fdClientAdjust==='function')fdClientAdjust(sid,bill.phone,'points',delta,'Bill '+bill.id);if(earned)out.push(earned+' points earned');}
   // stock: retail sold, and back-bar use per service (standard usage)
   const stock=fdStock(sid);let changed=false;
-  if(controlOn('billReducesStock',sid))(bill.items||[]).filter(it=>it.type==='Product').forEach(it=>{const m=fdMenuItem(sid,it.name)||{};
+  const noStock=FD_REDO&&!bill.fx;
+  if(!noStock&&controlOn('billReducesStock',sid))(bill.items||[]).filter(it=>it.type==='Product').forEach(it=>{const m=fdMenuItem(sid,it.name)||{};
     const s=stock.find(z=>(m.stockItemId&&z.id===m.stockItemId)||String(z.name).toLowerCase()===String(it.name).toLowerCase());if(!s)return;const q=Number(it.qty)||1;s.qty=Math.round(((Number(s.qty)||0)-q)*100)/100;changed=true;
-    if(typeof logInvMove==='function')logInvMove(sid,s,'sale',q,Number(it.rate)||0);});
-  if(controlOn('autoIssueStdUsage',sid)&&typeof loadStdUsage==='function'){const U=loadStdUsage(sid);(bill.items||[]).filter(it=>it.type==='Service').forEach(it=>{(U[it.name]||[]).forEach(u=>{const s=stock.find(z=>z.id===u.itemId);if(!s)return;const q=(Number(u.qty)||0)*(Number(it.qty)||1);if(!(q>0))return;
-    s.qty=Math.round(((Number(s.qty)||0)-q)*100)/100;changed=true;if(typeof logInvMove==='function')logInvMove(sid,s,'issue',q,null,{staff:it.staffName||bill.staff||''});});});}
+    if(typeof logInvMove==='function')logInvMove(sid,s,'sale',q,Number(it.rate)||0,{bill:bill.id,date:bill.date});});
+  if(!noStock&&controlOn('autoIssueStdUsage',sid)&&typeof loadStdUsage==='function'){const U=loadStdUsage(sid);(bill.items||[]).filter(it=>it.type==='Service').forEach(it=>{(U[it.name]||[]).forEach(u=>{const s=stock.find(z=>z.id===u.itemId);if(!s)return;const q=(Number(u.qty)||0)*(Number(it.qty)||1);if(!(q>0))return;
+    s.qty=Math.round(((Number(s.qty)||0)-q)*100)/100;changed=true;if(typeof logInvMove==='function')logInvMove(sid,s,'issue',q,null,{staff:it.staffName||bill.staff||'',bill:bill.id,date:bill.date});});});}
   if(changed){fdSaveStock(sid,stock);if(typeof fdRecalcStock==='function')fdRecalcStock(sid);}
-  try{logAuditEvent(sid,{entity:'Bill',entityId:bill.id,action:'Created',summary:(bill.customer||'')+' — '+FD_M(t.total)+(out.length?' · '+out.join(' · '):'')});}catch(e){}
+  if(!FD_REDO)try{logAuditEvent(sid,{entity:'Bill',entityId:bill.id,action:'Created',summary:(bill.customer||'')+' — '+FD_M(t.total)+(out.length?' · '+out.join(' · '):'')});}catch(e){}
   return out;
 }
 
@@ -145,16 +158,25 @@ function BillEditor({sid,initial,editId,onSave,onClose,existingIds}){
   const save=()=>{
     if(!String(form.customer).trim()){toast('Customer name is required','error');return;}
     if(!form.items.length){toast('Add at least one service or product','error');return;}
+    if(String(form.date||'')>fdTodayIso()){toast('A bill cannot be dated after today','error');return;}
     if(isBackdateBlocked(sid,form.date)||(editId&&initial&&isBackdateBlocked(sid,initial.date))){toast(backdateBlockMessage(sid),'error');return;}
     {const ffm=typeof ffBlock==='function'&&(ffBlock(sid,form.date,'billing')||(editId&&initial&&ffBlock(sid,initial.date,'billing')));if(ffm){toast(ffm,'error');return;}}
     const rateDisc=typeof fdRateDiscount==='function'?fdRateDiscount(sid,form.items):0;const sub=typeof fdListSubtotal==='function'?fdListSubtotal(sid,form.items):t.subtotal;const discPct=sub?((Number(form.discount)||0)-(Number(form.couponDisc)||0)+rateDisc)/sub*100:0;
     if(rateDisc>0&&controlOn('discountReason',sid)&&discPct>(controlLimit('discountReason',sid)||10)&&!String(form.discountReason||'').trim()){toast('Rates below the menu price give '+FD_M(rateDisc)+' off — enter the discount reason','error');return;}
     if(editId&&initial&&controlOn('staffChangeLock',sid)&&!isSuperAdminUser(currentSessionUser())){const was=(initial.items||[]).map(x=>x.name+'|'+(x.staffId||'')).join(';'),now=form.items.map(x=>x.name+'|'+(x.staffId||'')).join(';');if(was!==now&&(initial.items||[]).length===form.items.length&&(initial.items||[]).every((x,i)=>x.name===form.items[i].name)){toast('Changing who did a service on a saved bill needs a Super Admin (Controls → Stylist change lock)','error');return;}}
     if(controlOn('discountReason',sid)&&discPct>(controlLimit('discountReason',sid)||10)&&!String(form.discountReason||'').trim()){toast('Discount above '+(controlLimit('discountReason',sid)||10)+'% — enter the reason','error');return;}
-    if(!editId&&controlOn('discountApproval',sid)&&discPct>(controlLimit('discountApproval',sid)||25)&&!requireApproval({control:'discountApproval',sid,key:sid+'|disc|'+fdP10(form.phone)+'|'+form.date+'|'+Math.round((Number(form.discount)||0)+rateDisc),summary:'Discount of '+Math.round(discPct)+'% ('+FD_M((Number(form.discount)||0)+rateDisc)+(rateDisc?' incl. '+FD_M(rateDisc)+' below menu price':'')+') on a '+FD_M(sub)+' bill for '+form.customer}))return;
-    if(form.status==='Unpaid'&&!editId&&!form.corpId&&controlOn('creditLimit',sid)&&typeof fdClientDue==='function'){const owed=fdClientDue(sid,form.phone);const lim=controlLimit('creditLimit',sid)||5000;if(owed+t.total>lim){toast('Credit limit '+FD_M(lim)+': '+form.customer+' already owes '+FD_M(owed)+' — take payment or raise the limit in Controls','error');return;}}
+    // on an edit too, when the discount goes up (a bill saved with a small discount cannot be raised without approval)
+    const discWas=editId&&initial?(Number(initial.discount)||0)+(typeof fdRateDiscount==='function'?fdRateDiscount(sid,initial.items||[]):0):-1;
+    if((!editId||(Number(form.discount)||0)+rateDisc>discWas+0.5)&&controlOn('discountApproval',sid)&&discPct>(controlLimit('discountApproval',sid)||25)&&!requireApproval({control:'discountApproval',sid,key:sid+'|disc|'+fdP10(form.phone)+'|'+form.date+'|'+Math.round((Number(form.discount)||0)+rateDisc),summary:'Discount of '+Math.round(discPct)+'% ('+FD_M((Number(form.discount)||0)+rateDisc)+(rateDisc?' incl. '+FD_M(rateDisc)+' below menu price':'')+') on a '+FD_M(sub)+' bill for '+form.customer}))return;
+    if(form.status==='Unpaid'&&!form.corpId&&controlOn('creditLimit',sid)&&typeof fdClientDue==='function'&&(!editId||!initial||initial.status!=='Unpaid'||t.total>billCalc(initial).total+0.5)){const owed=fdClientDue(sid,form.phone)-(editId&&initial&&initial.status==='Unpaid'&&typeof fdBillDue==='function'?fdBillDue(initial):0);const lim=controlLimit('creditLimit',sid)||5000;if(owed+t.total>lim){toast('Credit limit '+FD_M(lim)+': '+form.customer+' already owes '+FD_M(owed)+' — take payment or raise the limit in Controls','error');return;}}
+    // Package / voucher / advance / sessions together never pay more than the bill: the package is worked out first
+    // (what the others leave), then the voucher is cut to what is left. The split check then sees the real amounts.
+    {const adv=Number(form.advancePaid)||0,ses=Number(form.sessionPaid)||0;let vch=Number(form.voucherPaid)||0;let pk=Number(form.packagePaid)||0;
+      if(form.usePackage&&pkg>0)pk=Math.max(0,Math.min(pkg,t.total-adv-ses-vch));
+      if(pk+vch+adv+ses>t.total+0.5)vch=Math.max(0,Math.round((t.total-pk-adv-ses)*100)/100);
+      if(pk+vch+adv+ses>t.total+0.5){toast('Package, voucher and advance add up to more than the bill — remove one','error');return;}
+      form.packagePaid=pk;form.voucherPaid=vch;}
     if(form.paymentMode==='Split'){const paid=(form.payments||[]).reduce((s,x)=>s+(Number(x.amount)||0),0)+(Number(form.packagePaid)||0)+(Number(form.voucherPaid)||0)+(Number(form.advancePaid)||0)+(Number(form.sessionPaid)||0);if(Math.abs(paid-t.total)>1){toast('Split payments add up to '+FD_M(paid)+' — the bill is '+FD_M(t.total),'error');return;}}
-    if(form.usePackage&&pkg>0){form.packagePaid=Math.min(pkg,t.total);}
     if(Number(form.pointsUsed)>Number(c&&c.points||0)){toast('Only '+(c&&c.points||0)+' points available','error');return;}
     const rec={...form,noGst:!set.gst,inclusive:set.inclusive,items:form.items.map(x=>({...x,qty:Number(x.qty)||1,rate:Number(x.rate)||0,gst:Number(x.gst)||0})),discount:Number(form.discount)||0,
       tips:(form.tips||[]).filter(x=>Number(x.amount)>0).map(x=>({...x,amount:Number(x.amount)})),payments:form.paymentMode==='Split'?(form.payments||[]).filter(x=>Number(x.amount)>0).map(x=>({...x,amount:Number(x.amount)})):[]};
@@ -198,7 +220,7 @@ function BillEditor({sid,initial,editId,onSave,onClose,existingIds}){
     h('div',{className:'form-row cols3'},
       lbl('Main stylist',h('select',{className:'form-control',value:form.staffId,onChange:e=>{const s=staff.find(z=>z.id===e.target.value);setForm(f=>({...f,staffId:e.target.value,staff:s?s.name:''}));}},h('option',{value:''},staff.length?'— choose —':'Add staff in Master Salary'),staff.map(s=>h('option',{key:s.id,value:s.id},s.name+(s.role?' · '+s.role:''))))),
       lbl('Payment',h('div',{style:{display:'flex',gap:4}},h('select',{className:'form-control',value:form.paymentMode,onChange:fc('paymentMode')},['Cash','Card','UPI','Split'].map(m=>h('option',{key:m},m))),form.paymentMode==='UPI'&&controlOn('upiQr',sid)&&typeof fdUpiId==='function'&&fdUpiId(sid)&&h('button',{className:'btn btn-ghost btn-sm',type:'button',title:'Show a UPI QR for this amount',onClick:()=>setQrOpen(true)},'📱 QR'))),
-      lbl('Status',h('select',{className:'form-control',value:form.status,onChange:fc('status')},['Paid','Unpaid','Cancelled'].map(m=>h('option',{key:m},m))))),
+      lbl('Status',h('select',{className:'form-control',value:form.status,onChange:fc('status')},['Paid','Unpaid',...(form.status==='Cancelled'?['Cancelled']:[])].map(m=>h('option',{key:m},m))))),
     h('div',{style:{background:'var(--bg3)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:10,marginBottom:10,display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}},
       h('input',{className:'form-control',style:{flex:1,minWidth:220},list:'fd-menu-list',value:pick,placeholder:'Type a service / product, or scan a barcode — Enter to add',onChange:e=>setPick(e.target.value),onKeyDown:e=>{if(e.key==='Enter'){e.preventDefault();addItem(pick);}}}),
       h('datalist',{id:'fd-menu-list'},menu.map(m=>h('option',{key:m.id,value:m.name},m.type+' · '+FD_M(m.rate)))),
@@ -250,14 +272,14 @@ function BillEditor({sid,initial,editId,onSave,onClose,existingIds}){
 // ── Menu & settings (Billing → ⚙ Menu & settings) ──
 function FdMenuSettings({sid,onClose}){
   const h=React.createElement;const {toast}=useToast();const [menu,setMenu]=useState(()=>fdMenu(sid).map(x=>({...x})));const [tab,setTab]=useState('menu');const [typeF,setTypeF]=useState('All');const [schedOpen,setSchedOpen]=useState(false);
-  const staff=fdStaff(sid);const stock=fdStock(sid);const st=fdSettings(sid);const [s2,setS2]=useState({open:st.raw.open||'09:00',close:st.raw.close||'21:00',slot:st.slot,inclusive:st.inclusive,gst:st.gst,resources:(st.raw.resources||[]).join(', '),waTemplates:{...((st.raw.waTemplates)||{})},offPeak:{...((st.raw.offPeak)||{})},upiId:st.raw.upiId||'',printSize:st.raw.printSize||'A5'});
+  const staff=fdStaff(sid);const stock=fdStock(sid);const st=fdSettings(sid);const [s2,setS2]=useState({open:st.raw.open||'09:00',close:st.raw.close||'21:00',slot:st.slot,inclusive:st.inclusive,gst:st.gst,resources:(st.raw.resources||[]).join(', '),waTemplates:{...((st.raw.waTemplates)||{})},offPeak:{...((st.raw.offPeak)||{})},upiId:st.raw.upiId||'',printSize:st.raw.printSize||'A5',vipSpend:st.raw.vipSpend!=null&&st.raw.vipSpend!==''?st.raw.vipSpend:25000,lapseDays:st.raw.lapseDays||90});
   const upd=(i,k,v)=>setMenu(L=>L.map((x,j)=>j===i?{...x,[k]:v}:x));
   const add=tp=>setMenu(L=>[...L,{id:(tp==='Service'?'S':tp==='Product'?'P':'X')+Date.now().toString().slice(-6),name:'',type:tp,category:tp==='Product'?'Retail product':tp==='Membership'?'Membership':tp==='Package'?'Package':'Hair',rate:0,duration:tp==='Service'?30:0,gst:18,staffIds:[],active:true,validityDays:tp==='Membership'||tp==='Package'?365:0}]);
   const saveAll=()=>{const bad=menu.find(x=>!String(x.name).trim());if(bad){toast('Every item needs a name','error');return;}const names=menu.map(x=>x.name.trim().toLowerCase());if(names.some((n,i)=>names.indexOf(n)!==i)){toast('Two items have the same name','error');return;}
     {const badC=menu.find(x=>x.type==='Combo'&&(fdComboParts(x).length<2||fdComboParts(x).some(n=>!menu.some(y=>y.name.trim()===n&&y.type!=='Combo'))));if(badC){toast('Combo “'+badC.name+'”: list 2 or more menu items by their exact names, separated by commas','error');return;}
      const badS=menu.find(x=>x.type==='Package'&&Number(x.sessions)>0&&!menu.some(y=>y.type==='Service'&&y.name===x.sessionService));if(badS){toast('Package “'+badS.name+'”: pick the service its sessions are for','error');return;}}
     fdSaveMenu(sid,menu.map(x=>({...x,name:x.name.trim(),rate:Number(x.rate)||0,duration:Number(x.duration)||0,gst:Number(x.gst)||0,credit:Number(x.credit)||0,validityDays:Number(x.validityDays)||0,discountPct:Number(x.discountPct)||0})));
-    fdSaveSettings(sid,{open:s2.open,close:s2.close,slot:Number(s2.slot)||30,inclusive:!!s2.inclusive,gst:!!s2.gst,resources:String(s2.resources||'').split(',').map(z=>z.trim()).filter(Boolean),waTemplates:s2.waTemplates||{},offPeak:s2.offPeak||{},upiId:String(s2.upiId||'').trim(),printSize:s2.printSize||'A5'});try{logAuditEvent(sid,{entity:'Front desk',entityId:'menu',action:'Menu / settings saved',summary:menu.length+' items'});}catch(e){}toast('Saved','success');onClose();};
+    fdSaveSettings(sid,{open:s2.open,close:s2.close,slot:Number(s2.slot)||30,inclusive:!!s2.inclusive,gst:!!s2.gst,resources:String(s2.resources||'').split(',').map(z=>z.trim()).filter(Boolean),waTemplates:s2.waTemplates||{},offPeak:s2.offPeak||{},upiId:String(s2.upiId||'').trim(),printSize:s2.printSize||'A5',vipSpend:Math.max(0,Number(s2.vipSpend)||0),lapseDays:Math.max(15,Number(s2.lapseDays)||90)});try{logAuditEvent(sid,{entity:'Front desk',entityId:'menu',action:'Menu / settings saved',summary:menu.length+' items'});}catch(e){}toast('Saved','success');onClose();};
   const copyTo=()=>{const outs=(typeof SALONS!=='undefined'?SALONS:[]).filter(s=>s&&s.id!==sid&&s.status!=='Inactive'&&userCanSeeOutlet(currentSessionUser(),s.id));if(!outs.length){toast('No other outlets','error');return;}
     if(!window.confirm('Copy this menu (prices, durations, GST) to '+outs.map(s=>rptShort(s)).join(', ')+'? Their own menu is replaced; staff and stock links are not copied.'))return;
     outs.forEach(s=>fdSaveMenu(s.id,menu.map(x=>({...x,staffIds:[],stockItemId:''}))));toast('Menu copied to '+outs.length+' outlet(s)','success');};
@@ -296,6 +318,9 @@ function FdMenuSettings({sid,onClose}){
       h('div',{style:{fontSize:11.5,color:'var(--text3)'}},'Not registered → bills carry no GST. Each item’s GST rate is set in the menu.'),
       h('div',{className:'form-group',style:{marginTop:10}},h('label',null,'Rooms / equipment (comma separated)'),h('input',{className:'form-control',value:s2.resources||'',placeholder:'e.g. Spa room, Pedicure chair, Facial bed',onChange:e=>setS2({...s2,resources:e.target.value})})),
       h('div',{style:{fontSize:11.5,color:'var(--text3)'}},'A service tied to a room (Services tab) cannot be booked twice at the same time, whoever the stylist.'),
+      h('div',{className:'form-row cols2',style:{marginTop:10}},h('div',{className:'form-group'},h('label',null,'VIP from lifetime spend ₹ (0 = by visits only)'),h('input',{type:'number',min:0,className:'form-control','data-fd-vipspend':'1',value:s2.vipSpend,onChange:e=>setS2({...s2,vipSpend:e.target.value})})),
+        h('div',{className:'form-group'},h('label',null,'Lapsed after days without a visit'),h('input',{type:'number',min:15,className:'form-control',value:s2.lapseDays,onChange:e=>setS2({...s2,lapseDays:e.target.value})}))),
+      h('div',{style:{fontSize:11.5,color:'var(--text3)'}},'VIP: 12+ visits or this spend. Lapsed: no visit for these days, or twice the client’s own usual gap if longer.'),
       h('div',{className:'form-group',style:{marginTop:10}},h('label',null,'Bill paper size'),h('select',{className:'form-control',value:s2.printSize||'A5',onChange:e=>setS2({...s2,printSize:e.target.value})},[['58mm','58 mm thermal roll'],['80mm','80 mm thermal roll'],['A5','A5 sheet'],['A4','A4 sheet']].map(([v,l])=>h('option',{key:v,value:v},l)))),
       h('div',{className:'form-group',style:{marginTop:10}},h('label',null,'UPI ID for the payment QR (e.g. salon@okhdfcbank)'),h('input',{className:'form-control',value:s2.upiId||'',onChange:e=>setS2({...s2,upiId:e.target.value.trim()})})),
       h('div',{style:{fontWeight:600,fontSize:13,marginTop:12}},'Off-peak hours (used when “Off-peak price” is on in Controls)'),

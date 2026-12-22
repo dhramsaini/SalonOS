@@ -51,14 +51,14 @@ function fdRebookSuggest(sid,bill){
   const it=(bill.items||[]).filter(x=>x.type==='Service').map(x=>({x,d:fdRebookDays(sid,x.name)})).filter(z=>z.d>0).sort((a,b)=>a.d-b.d)[0];if(!it)return null;
   return{sid,client:bill.customer,phone:p,service:it.x.name,staffId:it.x.staffId||bill.staffId||'',date:fdAddD(bill.date||fdTodayIso(),it.d),days:it.d};
 }
-function fdSlotBusy(list,name,start,dur,ignoreId){return(list||[]).some(x=>x.id!==ignoreId&&x.status!=='Cancelled'&&x.status!=='No-show'&&(x.staff===name||x.assistant===name)&&start<x.start+x.dur&&x.start<start+dur);}
+function fdSlotBusy(list,name,start,dur,ignoreId){const s=name&&typeof name==='object'?name:{name};return(list||[]).some(x=>x.id!==ignoreId&&x.status!=='Cancelled'&&x.status!=='No-show'&&(fdApIs(x,s)||fdApAsst(x,s))&&start<x.start+x.dur&&x.start<start+dur);}
 function FdRebookHost({sid,onBooked}){
   const h=React.createElement;const {toast}=useToast();const [rb,setRb]=useState(null);
   useEffect(()=>{const f=e=>{if(e.detail&&Number(e.detail.sid)===Number(sid))setRb({...e.detail,start:null});};window.addEventListener('fd-rebook',f);return()=>window.removeEventListener('fd-rebook',f);},[sid]);
   if(!rb)return null;const set=fdSettings(sid);const staff=fdStaff(sid,rb.date);const s=staff.find(z=>z.id===rb.staffId)||staff[0];const dur=fdDuration(sid,rb.service);const list=fdLoadBook(sid)[sid+'|'+rb.date]||[];
-  const slots=[];for(let m=set.open;m+dur<=set.close;m+=set.slot)if(!s||!fdSlotBusy(list,s.name,m,dur))slots.push(m);const start=rb.start!=null?rb.start:(slots.find(m=>m>=11*60)||slots[0]);
+  const slots=[];for(let m=set.open;m+dur<=set.close;m+=set.slot)if(!s||!fdSlotBusy(list,s,m,dur))slots.push(m);const start=rb.start!=null?rb.start:(slots.find(m=>m>=11*60)||slots[0]);
   const book=()=>{if(!s)return toast('No stylist for that day','error');const off=fdStaffOff(sid,s,rb.date);if(off)return toast(s.name+': '+off,'error');if(start==null)return toast(s.name+' has no free slot that day','error');
-    const B=fdLoadBook(sid);const k=sid+'|'+rb.date;if(fdSlotBusy(B[k]||[],s.name,start,dur))return toast(s.name+' is busy then','error');
+    const B=fdLoadBook(sid);const k=sid+'|'+rb.date;if(fdSlotBusy(B[k]||[],s,start,dur))return toast(s.name+' is busy then','error');
     B[k]=[...(B[k]||[]),{id:'AP-'+Date.now(),staff:s.name,staffId:s.id,start,dur,service:rb.service,client:rb.client,phone:rb.phone,status:'Booked',rate:fdRateOf(sid,rb.service),source:'Rebooked at checkout',notes:'',createdAt:new Date().toISOString()}];
     safeLocalSet(fdBookKey(sid),JSON.stringify(B));toast(rb.client+' booked '+fdPrettyD(rb.date)+' at '+fdHM(start),'success');onBooked&&onBooked();
     if(rb.wa)fdWa(rb.phone,'Hi '+String(rb.client).split(' ')[0]+', your next '+rb.service+' is booked for '+fdPrettyD(rb.date)+' at '+fdHM(start)+' with '+String(s.name).split(' ')[0]+'. See you then!');setRb(null);};
@@ -78,9 +78,9 @@ function fdNowSlot(sid){const set=fdSettings(sid);return Math.ceil(fdNowMin()/se
 function fdLateBy(sid,date,a){if(!controlOn('lateArrival',sid)||date!==fdTodayIso()||!a||a.block||!['Booked','Confirmed'].includes(a.status))return 0;const late=fdNowMin()-a.start;return late>=(controlLimit('lateArrival',sid)||15)?late:0;}
 function FdLatePanel({sid,date,a,list,onChange}){
   const h=React.createElement;const late=fdLateBy(sid,date,a);if(!late)return null;const set=fdSettings(sid);const now=fdNowSlot(sid);
-  const free=now+a.dur<=set.close?fdStaff(sid,date).filter(s=>s.name!==a.staff&&!fdStaffOff(sid,s,date)&&!fdSlotBusy(list,s.name,now,a.dur,a.id)).slice(0,3):[];
-  let next=null;for(let m=now;m+a.dur<=set.close;m+=set.slot)if(!fdSlotBusy(list,a.staff,m,a.dur,a.id)){next=m;break;}
-  const short=Math.max(15,a.dur-late);const canShort=!fdSlotBusy(list,a.staff,now,short,a.id)&&now+short<=set.close;
+  const free=now+a.dur<=set.close?fdStaff(sid,date).filter(s=>s.name!==a.staff&&!fdStaffOff(sid,s,date)&&!fdSlotBusy(list,s,now,a.dur,a.id)).slice(0,3):[];
+  let next=null;for(let m=now;m+a.dur<=set.close;m+=set.slot)if(!fdSlotBusy(list,{id:a.staffId,name:a.staff},m,a.dur,a.id)){next=m;break;}
+  const short=Math.max(15,a.dur-late);const canShort=!fdSlotBusy(list,{id:a.staffId,name:a.staff},now,short,a.id)&&now+short<=set.close;
   return h('div',{style:{background:'rgba(231,76,60,0.08)',border:'1px solid var(--red)',borderRadius:8,padding:'8px 10px',marginTop:10,fontSize:12.5}},
     h('b',{style:{color:'var(--red)'}},'⏰ '+late+' min late'),h('div',{style:{display:'flex',gap:6,flexWrap:'wrap',marginTop:6}},
       canShort&&a.dur>short&&h('button',{className:'btn btn-ghost btn-sm',onClick:()=>onChange({start:now,dur:short,notes:((a.notes||'')+' · shortened (late)').replace(/^ · /,'')})},'Shorten to '+short+' min, start '+fdHM(now)),
@@ -244,7 +244,7 @@ function fdDuplicateBill(sid,rec){
   try{if((bill.advanceIds||[]).length){const L=fdAdvances(sid);L.forEach(a=>{if(bill.advanceIds.includes(a.id)&&!a.usedBill)a.usedBill=bill.id;});fdSaveAdvances(sid,L);out.push(FD_M(bill.advancePaid)+' advance adjusted');}}catch(e){}
   try{const ids=(bill.items||[]).map(it=>it.feeId).filter(Boolean);if(ids.length)fdDropFees(sid,bill.phone,ids,'');}catch(e){}
   try{const c=fdRecordCoupon(sid,bill);if(c)out.push(c);}catch(e){}
-  try{if(bill.date===fdTodayIso()){const rb=fdRebookSuggest(sid,bill);if(rb)setTimeout(()=>window.dispatchEvent(new CustomEvent('fd-rebook',{detail:rb})),400);}}catch(e){}
+  try{if(!FD_REDO&&bill.date===fdTodayIso()){const rb=fdRebookSuggest(sid,bill);if(rb)setTimeout(()=>window.dispatchEvent(new CustomEvent('fd-rebook',{detail:rb})),400);}}catch(e){}
   return out;};})();
 
 // ── C13 · consultation / allergy form (Controls → consultForm) ──

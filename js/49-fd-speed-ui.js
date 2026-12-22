@@ -130,7 +130,7 @@ const FD_STAFF_COLS=['#2563EB','#db2777','#16a34a','#f59e0b','#8e44ad','#0891b2'
 function fdStaffCol(staff,s){const i=(staff||[]).findIndex(z=>z.id===s.id||z.name===s.name);return FD_STAFF_COLS[(i<0?0:i)%FD_STAFF_COLS.length];}
 function fdNowRow(sid,date,m,slot){if(!controlOn('calendarPolish',sid)||date!==fdTodayIso())return false;const n=fdNowMin();return n>=m&&n<m+slot;}
 function fdCardBadges(sid,a){if(!controlOn('calendarPolish',sid)||!a||a.block)return'';const p=fdP10(a.phone);if(p.length!==10)return'';const bills=fdBillsRO(sid);const mine=fdBillsByPhone(bills).get(p)||[];const live=mine.filter(b=>b.status!=='Cancelled');
-  let out='';if(!live.length)out+=' 🆕';else{const st=fdClientStats({phone:p},bills);if(fdSegOf(st)==='VIP')out+=' ⭐';}if(live.some(b=>fdBillDue(b)>0))out+=' 💳';return out;}
+  let out='';if(!live.length)out+=' 🆕';else{const st=fdClientStats({phone:p},bills);if(fdSegOf(st,sid)==='VIP')out+=' ⭐';}if(live.some(b=>fdBillDue(b)>0))out+=' 💳';return out;}
 
 // ── 16 · bill print layouts (Controls → billPrintDesign; size in ⚙ Menu & settings) ──
 const FD_PRINT_OLD='@page{size:A5 portrait;margin:10mm}body{font-family:Arial,sans-serif;font-size:12px;color:#222}h1{font-size:18px;margin:0}.m{color:#777;font-size:10px}table{width:100%;border-collapse:collapse;margin:10px 0}td,th{border-bottom:1px solid #eee;padding:5px}th{text-align:left;font-size:10px;color:#666;text-transform:uppercase}.r{text-align:right}.tot td{border:0;padding:3px 5px}.big td{font-weight:700;font-size:14px;border-top:2px solid #2f5fe0}';

@@ -67,7 +67,7 @@ function fdTimings(sid,fromIso,toIso){
 }
 function fdUtilisation(sid,iso){
   const set=fdSettings(sid);const all=fdLoadBook(sid)[sid+'|'+iso]||[];const L=all.filter(a=>a.status!=='Cancelled'&&a.status!=='No-show'&&!a.block);
-  return fdStaff(sid,iso).map(s=>{const off=fdStaffOff(sid,s,iso);const blk=all.filter(a=>a.block&&a.staff===s.name&&a.status!=='Cancelled').reduce((t,a)=>t+a.dur,0);const avail=off?0:Math.max(0,set.close-set.open-blk);const booked=L.filter(a=>a.staff===s.name).reduce((t,a)=>t+a.dur,0);return{name:s.name,off,booked,avail,pct:avail?Math.round(booked/avail*100):null};});
+  return fdStaff(sid,iso).map(s=>{const off=fdStaffOff(sid,s,iso);const blk=all.filter(a=>a.block&&fdApIs(a,s)&&a.status!=='Cancelled').reduce((t,a)=>t+a.dur,0);const avail=off?0:Math.max(0,set.close-set.open-blk);const booked=L.filter(a=>fdApIs(a,s)).reduce((t,a)=>t+a.dur,0);return{name:s.name,off,booked,avail,pct:avail?Math.round(booked/avail*100):null};});
 }
 
 // ── 📄 Stylist commission statement ──
@@ -76,7 +76,7 @@ function fdStylistStatement(sid,staff,year,month){
   const tips=fdBills(sid).filter(b=>b.status!=='Cancelled'&&String(b.date).startsWith(pre)).reduce((t,b)=>t+(b.tips||[]).filter(x=>String(x.staffId)===String(staff.id)).reduce((u,x)=>u+(Number(x.amount)||0),0),0);
   let inc=null;try{const r=(incWorkingsFor(sid,year,month)||[]).find(z=>String(z.id)===String(staff.id));if(r)inc=Math.round((Number(r.svcIncAmt)||0)+(Number(r.prodIncAmt)||0)+(Number(r.memIncAmt)||0)+(Number(r.mgrIncAmt)||0));}catch(e){}
   let adv=0;try{adv=Math.round(advanceDeductionFor(sid,staff.name,'Incentive',year,month)||0);}catch(e){}
-  const B=fdLoadBook(sid);let done=0;Object.keys(B).forEach(k=>{if(!k.split('|')[1].startsWith(pre))return;(B[k]||[]).forEach(a=>{if(a.staff===staff.name&&(a.status==='Done'||a.billId))done++;});});
+  const B=fdLoadBook(sid);let done=0;Object.keys(B).forEach(k=>{if(!k.split('|')[1].startsWith(pre))return;(B[k]||[]).forEach(a=>{if(fdApIs(a,staff)&&(a.status==='Done'||a.billId))done++;});});
   return{name:staff.name,month:RPT_MONTHS[month]+' '+year,svc:by.svc,prod:by.prod,mem:by.mem,tips:Math.round(tips),inc,adv,done};
 }
 function fdStatementText(st,salonName){return'Hi '+String(st.name).split(' ')[0]+', your '+st.month+' statement from '+salonName+':\nServices '+FD_M(st.svc)+' · Products '+FD_M(st.prod)+(st.mem?' · Memberships '+FD_M(st.mem):'')+'\nClients served: '+st.done+'\nTips: '+FD_M(st.tips)+(st.inc!=null?'\nIncentive (estimate): '+FD_M(st.inc):'')+(st.adv?'\nAdvance recovered from incentive: '+FD_M(st.adv):'')+'\nThank you for your work!';}

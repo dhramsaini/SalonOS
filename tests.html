@@ -1323,6 +1323,26 @@
           [0,true,baseNet,'Ravi Kumar:20000:employee,Salary Payable:10000:nature','Ravi Kumar:employee','Salary Payable','Ravi Kumar|Sundry Creditors']);
       }catch(err){results.push({name:'Employee Tally ledgers: salary journal and bank lines per employee',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Front desk review: a cancelled bill undoes stock / points; an edit redoes them; collection counts advances on the day received.
+        const A=window.alert,Cf=window.confirm;window.alert=()=>{};window.confirm=()=>true;const S0=99970;const c0=loadControls();
+        saveControls({...c0,billReducesStock:{on:true},loyaltyPoints:{on:true},autoIssueStdUsage:{on:false}});
+        fdSaveStock(S0,[{id:'S1',name:'Shampoo X',qty:10}]);fdSaveClients(S0,[{id:'C1',name:'Asha',phone:''}]);
+        const r=fdCreateBill(S0,{customer:'Asha',phone:'9876500001',date:fdTodayIso(),items:[{name:'Shampoo X',type:'Product',qty:2,rate:500,gst:18},{name:'Cut',type:'Service',qty:1,rate:1000,gst:18}],paymentMode:'Cash',status:'Paid',discount:0});
+        const pts=()=>Number((fdClients(S0).find(c=>fdP10(c.phone)==='9876500001')||{}).points)||0;
+        const q1=fdStock(S0)[0].qty,p1=pts(),nCl=fdClients(S0).length;
+        const next={...r.bill,items:[{...r.bill.items[0],qty:3},r.bill.items[1]]};fdRedoBill(S0,r.bill,next);const q2=fdStock(S0)[0].qty,p2=pts();
+        fdReverseBill(S0,next,null);const q3=fdStock(S0)[0].qty,p3=pts();
+        fdSaveAdvances(S0,[{id:'A1',date:'2026-10-03',mode:'UPI',amount:300,phone:'9876500001',usedBill:'X'}]);
+        const D=billCollDays([{date:'2026-10-05',status:'Paid',paymentMode:'Cash',noGst:true,items:[{name:'x',type:'Service',qty:1,rate:1000,gst:0}],advancePaid:300}],S0);
+        const moved=fdMoveClientPhone(S0,'9876500001','9876500002','Asha');const ph=fdBills(S0).map(b=>b.phone).join(',');
+        const seg=[fdSegOf({since:10,visits:5,spend:30000,bills:[]},S0),fdSegOf({since:100,visits:5,spend:100,bills:[]},S0),fdSegOf({since:10,visits:5,spend:100,bills:[]},S0)];
+        const ap=[fdApIs({staff:'Old Name',staffId:'7'},{id:'7',name:'New Name'}),fdApIs({staff:'A',staffId:'7'},{id:'8',name:'A'}),fdApIs({staff:'A'},{id:'8',name:'A'})];
+        saveControls(c0);['salonos_billing_invoices','salonos_clients','salonos_inventory_log','salonos_inventory_items'].forEach(k=>safeLocalSet(outletKey(k,S0),'[]'));fdSaveAdvances(S0,[]);window.alert=A;window.confirm=Cf;
+        eq('Front desk review: cancel / edit undo and redo, collection advances, segments, staff by id, mobile change',
+          [q1,p1>0,nCl,q2,p2>p1,q3,p3,D['2026-10-05'].cash,D['2026-10-03'].upi,moved>0,ph,seg.join(','),ap.join(',')],
+          [8,true,1,7,true,10,0,700,300,true,'9876500002','VIP,Lapsed,Regular','true,false,true']);
+      }catch(err){results.push({name:'Front desk review: cancel / edit undo and redo, collection advances, segments, staff by id, mobile change',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);
