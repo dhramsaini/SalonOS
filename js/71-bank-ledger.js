@@ -7,6 +7,10 @@
 // narration, ledgers used before for that nature, and ledgers already in Tally under that group.
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 const BL_NATURES=new Set(['Secured Loan','Unsecured Loan','Capital Introduced','Drawings','Fixed Asset Purchase','Fixed Asset Sale','Loan Principal','Other']); // Other: any ledger you create
+/* The outlet's accounting software (Outlet → Accounting software used): Tally (or none named — Tally's
+   groups are the default) shows Tally's own ledger list; any other software a plain ledger name box. */
+function blIsTally(sid){try{const d=typeof accDef==='function'&&typeof accSoftOf==='function'?accDef(accSoftOf(sid)):null;return!d||d.family==='tally';}catch(e){return true;}}
+function blSoftName(sid){return blIsTally(sid)?'Tally':(typeof accSoftLabel==='function'?accSoftLabel(sid):'your accounting software');}
 function blOn(sid){return typeof controlOn!=='function'||controlOn('bankTallyLedger',sid);}
 // The party named in a NEFT / IMPS / RTGS / UPI narration ("NEFT/KKBK…/NISHA YADAV/KKBK…" → "Nisha Yadav").
 function blParty(desc){
@@ -29,21 +33,33 @@ function blSuggestions(sid,nature){
 // mapped): {tallyLedger} or {} — Cancel keeps the general ledger of that type.
 function blAsk(sid,nature,row){
   if(!BL_NATURES.has(nature)||!blOn(sid))return{};
-  if(nature==='Other'&&!window.confirm('Post this line to a ledger of your own in Tally (instead of Suspense)?'))return{};
+  if(nature==='Other'&&!window.confirm('Post this line to a ledger of your own in '+blSoftName(sid)+' (instead of Suspense)?'))return{};
   const def=String((row&&row.tallyLedger)||'')||blParty(row&&row.description)||'';const sug=blSuggestions(sid,nature);
-  const v=window.prompt('Tally ledger for this '+nature+' line (under '+(BL_GROUP[nature]||'its group')+') — e.g. the lender’s or partner’s name.'+(sug.length?'\nUsed before: '+sug.slice(0,6).join(', '):'')+'\nLeave blank for the general “'+((TALLY_NATURE_LEDGERS[nature]||[])[0]||nature)+'” ledger.',def);
+  const sw=blSoftName(sid);const v=window.prompt(sw+' ledger for this '+nature+' line (under '+(BL_GROUP[nature]||'its group')+') — e.g. the lender’s or partner’s name.'+(sug.length?'\nUsed before: '+sug.slice(0,6).join(', '):'')+'\nLeave blank for the general “'+((TALLY_NATURE_LEDGERS[nature]||[])[0]||nature)+'” ledger.',def);
   if(v==null)return{};const nm=String(v).trim();if(nm&&!blOwnFind(loadTallyLedgerMap(sid),nm)){let g=BL_GROUP[nature];if(!g){g=window.prompt('Which Tally group is “'+nm+'” under?\n'+BL_GROUPS.join(', '),'Indirect Expenses');if(g==null)return{};g=BL_GROUPS.find(x=>x.toLowerCase()===String(g).trim().toLowerCase())||String(g).trim()||'Indirect Expenses';}blOwnAdd(sid,nm,g);}return{tallyLedger:nm};
 }
 function BankLedgerField({sid,row,onSet}){
   const h=React.createElement;const [nw,setNw]=useState(false);if(!row||!BL_NATURES.has(row.nature)||!blOn(sid))return null;
   const party=blParty(row.description);const cur=String(row.tallyLedger||'');const listId='bl-'+String(row.id).replace(/\W/g,'');const sug=blSuggestions(sid,row.nature);
-  return h('div',{style:{display:'flex',flexDirection:'column',gap:3,marginTop:4,minWidth:160}},
-    h('input',{key:cur,className:'form-control',list:listId,style:{padding:'4px 7px',fontSize:11.5},defaultValue:cur,placeholder:'Tally ledger'+(BL_GROUP[row.nature]?' ('+BL_GROUP[row.nature]+')':' (any group)'),title:'The Tally ledger this line posts to, under '+(BL_GROUP[row.nature]||'its group')+' — e.g. the lender’s or partner’s name. Blank: the general “'+row.nature+'” ledger.',
+  const sw=blSoftName(sid);const grpOf=nm=>((blOwnFind(loadTallyLedgerMap(sid),nm)||{}).group)||BL_GROUP[row.nature]||'';
+  /* Tally with its ledger list read: one search box over Tally's ledgers (the current one shown in it). */
+  const TL=blIsTally(sid)?blTallyLedgers(sid):[];
+  if(TL.length){const hit=cur?TL.find(l=>String(l.name).trim().toLowerCase()===cur.trim().toLowerCase()):null;
+    return h('div',{'data-bl-field':'tally',style:{display:'flex',flexDirection:'column',gap:3,marginTop:4,minWidth:160},onClick:e=>e.stopPropagation()},
+      h(TallyLedgerCombo,{ledgers:TL,width:220,value:cur,label:'Tally ledger for this line',placeholder:'🔍 Tally ledger'+(BL_GROUP[row.nature]?' ('+BL_GROUP[row.nature]+')':''),
+        onPick:l=>{if(!blOwnFind(loadTallyLedgerMap(sid),l.name))blOwnAdd(sid,l.name,l.parent||BL_GROUP[row.nature]);onSet(l.name);}}),
+      h('div',{style:{display:'flex',gap:4,flexWrap:'wrap',alignItems:'center'}},
+        !cur&&party&&h('button',{type:'button',className:'btn btn-ghost btn-sm',style:{fontSize:10.5,padding:'1px 6px'},onClick:()=>onSet(party)},'Use “'+party+'”'),
+        h('button',{type:'button',className:'btn btn-ghost btn-sm',style:{fontSize:10.5,padding:'1px 6px'},title:'A ledger Tally does not have yet — created in Tally on the next send',onClick:()=>setNw(true)},'+ New ledger')),
+      cur&&h('span',{style:{fontSize:10.5,color:hit?'var(--green)':'#b45309',fontWeight:600}},hit?'✓ In Tally'+(hit.parent?' · '+hit.parent:''):'New in Tally — created under '+(grpOf(cur)||'its group')+' on the next send'),
+      nw&&h(BlNewLedger,{sid,nature:row.nature,defName:cur?'':party,onDone:nm=>onSet(nm),onClose:()=>setNw(false)}));}
+  return h('div',{'data-bl-field':'text',style:{display:'flex',flexDirection:'column',gap:3,marginTop:4,minWidth:160}},
+    h('input',{key:cur,className:'form-control',list:listId,style:{padding:'4px 7px',fontSize:11.5},defaultValue:cur,placeholder:sw+' ledger'+(BL_GROUP[row.nature]?' ('+BL_GROUP[row.nature]+')':' (any group)'),title:'The '+sw+' ledger this line posts to, under '+(BL_GROUP[row.nature]||'its group')+' — e.g. the lender’s or partner’s name. Blank: the general “'+row.nature+'” ledger.',
       onBlur:e=>{const v=e.target.value.trim();if(v!==cur){if(v&&!blOwnFind(loadTallyLedgerMap(sid),v))blOwnAdd(sid,v,BL_GROUP[row.nature]);onSet(v);}},onKeyDown:e=>{if(e.key==='Enter')e.target.blur();}}),
     h('datalist',{id:listId},sug.map(n=>h('option',{key:n,value:n}))),
     !cur&&party&&h('button',{type:'button',className:'btn btn-ghost btn-sm',style:{fontSize:10.5,padding:'1px 6px',alignSelf:'flex-start'},onClick:()=>onSet(party)},'Use “'+party+'”'),
     h('button',{type:'button',className:'btn btn-ghost btn-sm',style:{fontSize:10.5,padding:'1px 6px',alignSelf:'flex-start'},onClick:()=>setNw(true)},'+ New ledger'),
-    cur&&h('span',{style:{fontSize:10.5,color:'var(--text3)'}},'→ Tally: '+cur+' ('+(((blOwnFind(loadTallyLedgerMap(sid),cur)||{}).group)||BL_GROUP[row.nature]||'')+')'),
+    cur&&h('span',{style:{fontSize:10.5,color:'var(--text3)'}},'→ '+sw+': '+cur+(grpOf(cur)?' ('+grpOf(cur)+')':'')),
     nw&&h(BlNewLedger,{sid,nature:row.nature,defName:cur?'':party,onDone:nm=>onSet(nm),onClose:()=>setNw(false)}));
 }
 
