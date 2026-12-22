@@ -1018,6 +1018,17 @@
           [true,false,true,['due|B1|'+D(-5)+'|400'],['Housekeeping:10']]);
       }catch(err){results.push({name:'Dashboard & Messages review',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Vendor Ledger review: bank advance not yet adjusted is a Debit, notes on the Debit side, TDS labelled, undated entries shown in the period.
+        const I=[{id:'B1',vendorId:'V1',invoiceNo:'B1',invoiceDate:'10/09/2026',amount:1000,payments:[{paidAmount:400,paidDate:'2026-09-15',mode:'NEFT'},{paidAmount:100,paidDate:'2026-09-15',mode:'TDS'}]},
+          {id:'C1',vendorId:'V1',invoiceNo:'CN1',docNature:'Credit Note',invoiceDate:'20/09/2026',amount:-200,payments:[]},
+          {id:'U1',vendorId:'V1',invoiceNo:'U1',invoiceDate:'',amount:300,payments:[]}];
+        const br=[{id:5,transactionDate:'05/09/2026',debit:500,vendorOverride:'Adv Co',vendorAdvance:{amount:500,applied:0}},{id:6,transactionDate:'06/09/2026',debit:700,vendorOverride:'Adv Co',vendorAdvance:{amount:700,applied:700}},{id:7,transactionDate:'07/09/2026',debit:900,vendorOverride:'Other',vendorAdvance:{amount:900}}];
+        const L=vendorLedgerFor(I,'V1','2026-09-01','2026-09-30',{sid:909,vendor:{id:'V1',name:'Adv Co'},bankRows:br});
+        eq('Vendor Ledger review: advance, note and TDS on the Debit side; undated bill shown, not hidden in the opening',
+          [L.opening,L.credit,L.debit,L.closing,L.rows.map(r=>r.type+(r.noDate?'?':'')+':'+(r.debit||-r.credit))],
+          [0,1300,1200,100,['Bill?:-300','Advance (bank):500','Bill:-1000','Payment:400','TDS deducted:100','Credit Note:200']]);
+      }catch(err){results.push({name:'Vendor Ledger review',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         const e={id:'PL1',name:'Leave Test',doj:'01/07/2026',weeklyOff:'None',gross:30000};
         const days=Array(30).fill('present');days[2]='absent';days[3]='absent';days[4]='absent';
         const base=attSummaryFor(e,2026,8,{days:days.concat([null]),adjustment:0}),pl=attSummaryFor(e,2026,8,{days:days.concat([null]),adjustment:0,paidLeave:9});

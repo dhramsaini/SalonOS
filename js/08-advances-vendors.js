@@ -3448,21 +3448,34 @@ function BankPaymentSheet({period,salon,onNavTab}={}){
 // date, else invoice date) is a Credit, each payment a Debit (by payment date). Payments recorded
 // on a Performa Invoice are advances paid, so they count too; the PI itself is not a bill.
 // Opening = bills − payments before the period; Closing = Opening + bills − payments in it.
-// A positive balance is what we owe the vendor.
+// A positive balance is what we owe the vendor. Credit / Debit Notes reduce it (Debit side); TDS deducted
+// is a Debit; an advance paid through Bank Statement and not yet adjusted against a bill is a Debit on its
+// bank date (opts.sid + opts.vendor) — once adjusted it is a payment on the bill, dated the same, so it is
+// never counted twice. Entries with no readable date are shown in the period (flagged), never hidden in the opening.
 function vlIso(s){const t=String(s==null?'':s).trim();const p=parseInvoiceDateFlexible(/^[0-9]{4}-[0-9]{2}-[0-9]{2}T/.test(t)?t.slice(0,10):t);return p?p.y+'-'+String(p.m).padStart(2,'0')+'-'+String(p.d).padStart(2,'0'):'';}
-function vendorLedgerFor(invoices,vendorId,from,to){
-  const ents=[];
+function vendorLedgerFor(invoices,vendorId,from,to,opts){
+  const ents=[];const o=opts||{};
   (invoices||[]).filter(inv=>inv&&String(inv.vendorId)===String(vendorId)).forEach(inv=>{
-    const pi=inv.docNature==='Performa Invoice';
-    if(!pi){const d=vlIso(inv.bookingDate||inv.invoiceDate);ents.push({date:d,type:'Bill',ref:inv.invoiceNo||'',desc:inv.desc||inv.category||'',credit:Number(inv.amount)||0,debit:0});}
+    const pi=inv.docNature==='Performa Invoice';const note=typeof isReducingNote==='function'&&isReducingNote(inv);
+    if(!pi){const d=vlIso(inv.bookingDate||inv.invoiceDate);const amt=Number(inv.amount)||0;
+      const na=!note&&o.sid!=null&&typeof invoiceNeedsApproval==='function'&&invoiceNeedsApproval(inv,o.sid);
+      ents.push(note?{date:d,type:inv.docNature,ref:inv.invoiceNo||'',desc:inv.desc||inv.category||'',credit:0,debit:Math.abs(amt)}
+        :{date:d,type:na?'Bill (needs approval)':'Bill',needsApproval:na||undefined,ref:inv.invoiceNo||'',desc:inv.desc||inv.category||'',credit:amt,debit:0});}
     (inv.payments||[]).forEach(p=>{const amt=Number(p.paidAmount)||0;if(!amt)return;
-      ents.push({date:vlIso(p.paidDate),type:pi?'Advance (PI)':'Payment',ref:(inv.invoiceNo||'')+(p.ref?' · '+p.ref:''),desc:(p.mode||'')+(p.note?' — '+p.note:''),credit:0,debit:amt});});
+      ents.push({date:vlIso(p.paidDate),type:p.mode==='TDS'?'TDS deducted':pi?'Advance (PI)':'Payment',ref:(inv.invoiceNo||'')+(p.ref?' · '+p.ref:''),desc:(p.mode==='TDS'?'':(p.mode||''))+(p.note?(p.mode==='TDS'?'':' — ')+p.note:''),credit:0,debit:amt});});
   });
+  if(o.sid!=null&&o.vendor&&o.vendor.name&&typeof vendorAdvanceLeft==='function'){
+    const rows=o.bankRows||(typeof bankRowsFor==='function'?bankRowsFor(o.sid):[]);
+    (rows||[]).forEach(r=>{if(!r||!r.vendorAdvance||r.linkedInvoice||r.vendorOverride!==o.vendor.name)return;const left=vendorAdvanceLeft(r);if(left<=0.5)return;
+      const pk=r.vendorAdvance.pi?String(r.vendorAdvance.pi).split('|').slice(1).join('|'):'';
+      ents.push({date:vlIso(r.transactionDate||r.date),type:'Advance (bank)',ref:(pk?'PI '+pk:'')+(r.refNo?(pk?' · ':'')+r.refNo:''),desc:'Paid in advance — not yet adjusted against a bill',credit:0,debit:left});});
+  }
+  ents.forEach(e=>{if(!e.date)e.noDate=true;});
   ents.sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(b.credit-a.credit));
   let opening=0;const rows=[];
   ents.forEach(e=>{
-    if(!e.date||(from&&e.date<from)){opening+=e.credit-e.debit;return;}
-    if(to&&e.date>to)return;
+    if(e.date&&from&&e.date<from){opening+=e.credit-e.debit;return;}
+    if(e.date&&to&&e.date>to)return;
     rows.push(e);
   });
   let bal=opening;rows.forEach(r=>{bal+=r.credit-r.debit;r.balance=bal;});
@@ -3475,33 +3488,49 @@ function VendorLedgerPanel({salon,invoices,vendors,period}){
   const h=React.createElement;
   const cal=periodToCalendar(period)||{year:new Date().getFullYear(),month:new Date().getMonth()};
   const iso=(y,m,d)=>y+'-'+String(m+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');
-  const [vid,setVid]=useState(()=>(vendors[0]||{}).id||'');
-  const [from,setFrom]=useState(iso(cal.year,cal.month,1));
-  const [to,setTo]=useState(iso(cal.year,cal.month,new Date(cal.year,cal.month+1,0).getDate()));
+  const salonId=salon&&salon.id;
+  const sortedV=[...vendors].sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+  const [vid,setVid]=useState(()=>(sortedV[0]||{}).id||'');
+  /* A deleted vendor (or none chosen yet): fall back to the first one in the list. */
+  useEffect(()=>{if(!vendors.some(x=>x.id===vid))setVid((sortedV[0]||{}).id||'');},[vendors.map(x=>x.id).join('|')]);
+  const monthFrom=iso(cal.year,cal.month,1),monthTo=iso(cal.year,cal.month,new Date(cal.year,cal.month+1,0).getDate());
+  const [from,setFrom]=useState(monthFrom);
+  const [to,setTo]=useState(monthTo);
+  /* The period picker at the top moves the ledger to that month, as on the other tabs. */
+  const firstPeriod=useRef(true);
+  useEffect(()=>{if(firstPeriod.current){firstPeriod.current=false;return;}setFrom(monthFrom);setTo(monthTo);},[monthFrom]);
   const v=vendors.find(x=>x.id===vid);
-  const L=vid?vendorLedgerFor(invoices,vid,from,to):null;
+  const L=vid?vendorLedgerFor(invoices,vid,from,to,{sid:salonId,vendor:v}):null;
+  const dupName=x=>vendors.filter(y=>String(y.name).trim().toLowerCase()===String(x.name).trim().toLowerCase()).length>1;
   const f=n=>(n<0?'−':'')+'₹'+Math.abs(Math.round(n)).toLocaleString('en-IN');
   const dmy=s=>s?s.slice(8,10)+'/'+s.slice(5,7)+'/'+s.slice(0,4):'—';
   const balTxt=n=>f(Math.abs(n))+(n>0.5?' Cr (payable)':n<-0.5?' Dr (advance)':'');
   const setRange=(a,b)=>{setFrom(a);setTo(b);};
-  const now=new Date(),fyStart=now.getMonth()>=3?now.getFullYear():now.getFullYear()-1;
+  const now=new Date(),fyStart=cal.month>=3?cal.year:cal.year-1;
+  /* All time runs to the latest entry for the vendor when that is after today (future-dated bills / payments). */
+  const allTo=()=>{let m=iso(now.getFullYear(),now.getMonth(),now.getDate());const A=vendorLedgerFor(invoices,vid,null,null,{sid:salonId,vendor:v});A.rows.forEach(r=>{if(r.date&&r.date>m)m=r.date;});return m;};
   const title=()=>'Vendor Ledger — '+(v?v.name:'')+' — '+dmy(from)+' to '+dmy(to);
-  const exportXlsx=()=>{
+  const r2=n=>Math.round((Number(n)||0)*100)/100;const crdr=n=>n>0.5?'Cr':n<-0.5?'Dr':'';
+  const exportXlsx=async()=>{
     if(!L)return;
-    const aoa=[[title()],[],['Date','Type','Reference','Details','Debit (Paid)','Credit (Invoice)','Balance'],
-      ['','Opening balance','','','','',L.opening],
-      ...L.rows.map(r=>[dmy(r.date),r.type,r.ref,r.desc,r.debit||'',r.credit||'',r.balance]),
-      ['','Total for period','','',L.debit,L.credit,''],['','Closing balance','','','','',L.closing]];
-    const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),'Ledger');
-    XLSX.writeFile(wb,'Vendor_Ledger_'+String(v?v.name:'').replace(/[^A-Za-z0-9]+/g,'_')+'_'+from+'_to_'+to+'.xlsx');
+    try{
+      if(typeof XLSX==='undefined'&&typeof fdEnsureXLSX==='function')await fdEnsureXLSX();
+      if(typeof XLSX==='undefined')throw new Error('The Excel library has not loaded — check the internet connection and try again.');
+      const aoa=[[title()],[String(salon&&salon.name||'')],['Balance: Cr = payable to the vendor, Dr = advance with the vendor'],[],['Date','Type','Reference','Details','Debit (Paid / adjusted)','Credit (Invoice)','Balance','Cr / Dr'],
+        ['','Opening balance','','','','',r2(Math.abs(L.opening)),crdr(L.opening)],
+        ...L.rows.map(r=>[r.date?dmy(r.date):'No date',r.type,r.ref,r.desc,r.debit?r2(r.debit):'',r.credit?r2(r.credit):'',r2(Math.abs(r.balance)),crdr(r.balance)]),
+        ['','Total for period','','',r2(L.debit),r2(L.credit),'',''],['','Closing balance','','','','',r2(Math.abs(L.closing)),crdr(L.closing)]];
+      const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),'Ledger');
+      XLSX.writeFile(wb,'Vendor_Ledger_'+String(v?v.name:'').replace(/[^A-Za-z0-9]+/g,'_')+'_'+from+'_to_'+to+'.xlsx');
+    }catch(e){window.alert('Could not create the Excel file: '+(e&&e.message||e));}
   };
   const exportPdf=()=>{
     if(!L)return;
     const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
     const tr=c=>'<tr>'+c.map((x,i)=>'<td'+(i>=4?' class="num"':'')+'>'+esc(x)+'</td>').join('')+'</tr>';
-    const body='<table><thead><tr><th>Date</th><th>Type</th><th>Reference</th><th>Details</th><th class="num">Debit (Paid)</th><th class="num">Credit (Invoice)</th><th class="num">Balance</th></tr></thead><tbody>'
+    const body='<table><thead><tr><th>Date</th><th>Type</th><th>Reference</th><th>Details</th><th class="num">Debit (Paid / adjusted)</th><th class="num">Credit (Invoice)</th><th class="num">Balance</th></tr></thead><tbody>'
       +tr(['','Opening balance','','','','',balTxt(L.opening)])
-      +L.rows.map(r=>tr([dmy(r.date),r.type,r.ref,r.desc,r.debit?f(r.debit):'',r.credit?f(r.credit):'',balTxt(r.balance)])).join('')
+      +L.rows.map(r=>tr([r.date?dmy(r.date):'No date',r.type,r.ref,r.desc,r.debit?f(r.debit):'',r.credit?f(r.credit):'',balTxt(r.balance)])).join('')
       +tr(['','Total for period','','',f(L.debit),f(L.credit),''])+tr(['','Closing balance','','','','',balTxt(L.closing)])+'</tbody></table>';
     exportReportPdf(title(),(salon&&salon.name)||'',body,{landscape:true});
   };
@@ -3510,26 +3539,28 @@ function VendorLedgerPanel({salon,invoices,vendors,period}){
     h('div',{style:{display:'flex',gap:10,flexWrap:'wrap',alignItems:'flex-end',marginBottom:12}},
       h('div',{className:'form-group',style:{marginBottom:0,minWidth:220}},h('label',null,'Vendor'),
         h('select',{className:'form-control',value:vid,onChange:e=>setVid(e.target.value)},
-          [...vendors].sort((a,b)=>String(a.name).localeCompare(String(b.name))).map(x=>h('option',{key:x.id,value:x.id},x.name)))),
+          sortedV.map(x=>h('option',{key:x.id,value:x.id},x.name+(dupName(x)?' ('+x.id+')':'')+(x.status==='Inactive'?' — inactive':''))))),
       h('div',{className:'form-group',style:{marginBottom:0}},h('label',null,'From'),h('input',{type:'date',className:'form-control',value:from,onChange:e=>setFrom(e.target.value)})),
       h('div',{className:'form-group',style:{marginBottom:0}},h('label',null,'To'),h('input',{type:'date',className:'form-control',value:to,onChange:e=>setTo(e.target.value)})),
       h('div',{style:{display:'flex',gap:6,flexWrap:'wrap'}},
-        h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setRange(iso(cal.year,cal.month,1),iso(cal.year,cal.month,new Date(cal.year,cal.month+1,0).getDate()))},'Selected month'),
+        h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setRange(monthFrom,monthTo)},'Selected month'),
         h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setRange(iso(fyStart,3,1),iso(fyStart+1,2,31))},'This FY'),
-        h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setRange('2000-01-01',iso(now.getFullYear(),now.getMonth(),now.getDate()))},'All time')),
+        h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setRange('2000-01-01',allTo())},'All time')),
       h('div',{style:{flex:1}}),
       L&&h('button',{className:'btn btn-ghost btn-sm',onClick:exportXlsx},'⬇ Excel'),
       L&&h('button',{className:'btn btn-ghost btn-sm',onClick:exportPdf},'🖨 PDF'),
       L&&v&&h('button',{className:'btn btn-ghost btn-sm',title:'Statement of account with a balance-confirmation request — shares on WhatsApp / email',onClick:async()=>{try{const r=await shareVendorConfirmation(salon,v,L,from,to);if(r==='downloaded')window.alert('Saved the PDF — this vendor has no phone or email in Vendors, so send it yourself.');}catch(e){window.alert('Could not create the confirmation: '+(e.message||e));}}},'📨 Balance confirmation')),
     !vid?h('div',{className:'help-note'},'Add a vendor first.'):from&&to&&from>to?h('div',{className:'help-note'},'"From" is after "To".'):h(React.Fragment,null,
       h('div',{className:'grid4',style:{marginBottom:12}},
-        box('Opening Balance',balTxt(L.opening),'blue'),box('Invoices in period',f(L.credit),'amber'),box('Paid in period',f(L.debit),'green'),box('Closing Balance',balTxt(L.closing),'red')),
+        box('Opening Balance',balTxt(L.opening),'blue'),box('Invoices in period',f(L.credit),'amber'),box('Paid / adjusted in period',f(L.debit),'green'),h('div',{'data-vl-closing':L.closing,style:{display:'contents'}},box('Closing Balance',balTxt(L.closing),'red'))),
+      L.rows.some(r=>r.noDate)&&h('div',{className:'help-note','data-vl-nodate':L.rows.filter(r=>r.noDate).length,style:{marginBottom:10}},'⚠ '+L.rows.filter(r=>r.noDate).length+' entr'+(L.rows.filter(r=>r.noDate).length===1?'y has':'ies have')+' no readable date — shown at the top with "No date". Correct the date in Invoices & Payments.'),
+      L.rows.some(r=>r.needsApproval)&&h('div',{className:'help-note',style:{marginBottom:10}},'⚠ Bills marked "needs approval" are included in the balance but not approved yet (Invoices & Payments).'),
       h('div',{className:'card'},h('div',{className:'table-wrap'},h('table',null,
-        h('thead',null,h('tr',null,['Date','Type','Reference','Details','Debit (Paid)','Credit (Invoice)','Balance'].map((c,i)=>h('th',{key:c,style:i>=4?{textAlign:'right'}:null},c)))),
+        h('thead',null,h('tr',null,['Date','Type','Reference','Details','Debit (Paid / adjusted)','Credit (Invoice)','Balance'].map((c,i)=>h('th',{key:c,style:i>=4?{textAlign:'right'}:null},c)))),
         h('tbody',null,
           h('tr',{style:{fontWeight:700,background:'var(--bg3)'}},h('td',null,dmy(from)),h('td',{colSpan:5},'Opening balance'),h('td',{style:{textAlign:'right'}},balTxt(L.opening))),
           L.rows.length===0&&h('tr',null,h('td',{colSpan:7,style:{textAlign:'center',padding:20,color:'var(--text3)'}},'No invoices or payments for this vendor in this period.')),
-          L.rows.map((r,i)=>h('tr',{key:i},h('td',null,dmy(r.date)),h('td',null,r.type),h('td',{style:{fontFamily:'monospace',fontSize:11}},r.ref),h('td',{style:{fontSize:12,color:'var(--text2)'}},r.desc),
+          L.rows.map((r,i)=>h('tr',{key:i,'data-vl-row':r.type+'|'+r2(r.debit)+'|'+r2(r.credit)},h('td',{style:r.noDate?{color:'var(--red)'}:null},r.date?dmy(r.date):'No date'),h('td',{style:r.needsApproval?{color:'var(--orange)'}:null},r.type),h('td',{style:{fontFamily:'monospace',fontSize:11}},r.ref),h('td',{style:{fontSize:12,color:'var(--text2)'}},r.desc),
             h('td',{style:{textAlign:'right',color:'var(--green)'}},r.debit?f(r.debit):''),h('td',{style:{textAlign:'right',color:'var(--orange)'}},r.credit?f(r.credit):''),h('td',{style:{textAlign:'right',fontWeight:600}},balTxt(r.balance)))),
           h('tr',{style:{fontWeight:700}},h('td',null,''),h('td',{colSpan:3},'Total for period'),h('td',{style:{textAlign:'right'}},f(L.debit)),h('td',{style:{textAlign:'right'}},f(L.credit)),h('td',null,'')),
           h('tr',{style:{fontWeight:700,background:'var(--bg3)'}},h('td',null,dmy(to)),h('td',{colSpan:5},'Closing balance'),h('td',{style:{textAlign:'right'}},balTxt(L.closing)))))))));

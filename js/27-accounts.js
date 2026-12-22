@@ -170,8 +170,8 @@ async function buildAnnualSalaryStatementsPdf(sid,salon,fy){
 async function buildVendorConfirmationPdf(salon,vendor,L,from,to){
   const dmy=s=>s?s.slice(8,10)+'/'+s.slice(5,7)+'/'+s.slice(0,4):'—';const R=n=>Math.round(Number(n)||0);
   const bal=n=>'₹'+Math.abs(R(n)).toLocaleString('en-IN')+(n>0.5?' payable to you (Cr)':n<-0.5?' advance with you (Dr)':' — nil');
-  const rows=[['Date','Type','Reference','Paid ₹ (Dr)','Invoice ₹ (Cr)','Balance ₹'],['','Opening balance','','','',R(L.opening)],
-    ...L.rows.map(r=>[dmy(r.date),r.type,r.ref,r.debit?R(r.debit):'',r.credit?R(r.credit):'',R(r.balance)]),
+  const rows=[['Date','Type','Reference','Paid / adjusted ₹ (Dr)','Invoice ₹ (Cr)','Balance ₹'],['','Opening balance','','','',R(L.opening)],
+    ...L.rows.map(r=>[r.date?dmy(r.date):'No date',r.type,r.ref,r.debit?R(r.debit):'',r.credit?R(r.credit):'',R(r.balance)]),
     ['','Total for the period','',R(L.debit),R(L.credit),''],['','Closing balance as on '+dmy(to),'','','',R(L.closing)],[],
     ['Balance confirmation'],['As per our books the balance in your account as on '+dmy(to)+' is '+bal(L.closing)+'.'],
     ['Please confirm, or send your statement of account showing any difference, within 15 days. If we do not hear from you we will take the balance as correct.'],
@@ -183,7 +183,7 @@ async function shareVendorConfirmation(salon,vendor,L,from,to){
   const name='Balance_Confirmation_'+String(vendor.name||'Vendor').replace(/[^A-Za-z0-9]+/g,'_')+'_'+to+'.pdf';
   const file=new File([blob],name,{type:'application/pdf'});
   const dmy=to.slice(8,10)+'/'+to.slice(5,7)+'/'+to.slice(0,4);
-  const msg='Dear '+(vendor.name||'Sir/Madam')+', please find our statement of account. As per our books the balance as on '+dmy+' is ₹'+Math.abs(Math.round(L.closing)).toLocaleString('en-IN')+(L.closing>0.5?' payable to you':L.closing<-0.5?' advance with you':'')+'. Kindly confirm or share your statement — '+String(salon&&salon.name||'').split('—')[0].trim();
+  const msg='Dear '+(vendor.contact||vendor.name||'Sir/Madam')+', please find our statement of account. As per our books the balance as on '+dmy+' is ₹'+Math.abs(Math.round(L.closing)).toLocaleString('en-IN')+(L.closing>0.5?' payable to you':L.closing<-0.5?' advance with you':'')+'. Kindly confirm or share your statement — '+String(salon&&salon.name||'').split('—')[0].trim();
   if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],text:msg,title:'Balance confirmation'});return'shared';}catch(e){if(e&&e.name==='AbortError')return'cancelled';}}
   const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),4000);
   const phone=String(vendor.phone||vendor.mobile||'').replace(/[^0-9]/g,'');
@@ -222,7 +222,7 @@ function parseTallyTrialBalanceRows(rows){
 // Rows to compare, as on toIso: every vendor (payable) and the bank. [{kind,label,ledger,ours}]
 function salonOsBalancesFor(sid,toIso,vendorLedgerNameFor,bankLedger){
   const inv=loadVendorInvoices(sid)||[];const vendors=(loadVendors(sid)||[]).filter(v=>v&&v.status!=='Inactive');
-  const rows=vendors.map(v=>{const L=vendorLedgerFor(inv,v.id,null,toIso);return{kind:'Vendor',label:v.name,ledger:vendorLedgerNameFor(v.id),ours:L.closing};}).filter(r=>Math.abs(r.ours)>0.5||inv.some(i=>String(i.vendorId)===String((vendors.find(v=>v.name===r.label)||{}).id)));
+  const rows=vendors.map(v=>{const L=vendorLedgerFor(inv,v.id,null,toIso,{sid,vendor:v});return{kind:'Vendor',label:v.name,ledger:vendorLedgerNameFor(v.id),ours:L.closing};}).filter(r=>Math.abs(r.ours)>0.5||inv.some(i=>String(i.vendorId)===String((vendors.find(v=>v.name===r.label)||{}).id)));
   if(bankLedger){let bal=null;try{const br=(typeof mbRowsOf==='function'?mbRowsOf(sid,loadBankStatementRows(sid)||[],mbPrimaryId(sid)):(loadBankStatementRows(sid)||[])).filter(r=>r&&vlIso(r.transactionDate)&&vlIso(r.transactionDate)<=toIso&&Number(r.closingBalance));
       if(br.length){br.sort((a,b)=>vlIso(a.transactionDate).localeCompare(vlIso(b.transactionDate)));bal=Number(br[br.length-1].closingBalance);}}catch(e){}
     if(bal!=null&&isFinite(bal))rows.push({kind:'Bank',label:'Bank (statement balance)',ledger:bankLedger,ours:-bal});}
