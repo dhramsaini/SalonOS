@@ -27,7 +27,7 @@ function fdFifoRun(item,mine){
     else{let cost=0,need=q;while(need>1e-9&&L.length){const l=L[0];const u=Math.min(l.q,need);cost+=u*l.r;l.q-=u;need-=u;if(l.q<=1e-9)L.shift();}if(need>1e-9){neg+=need;cost+=need*last;}
       moves.push({x,dq:-q,dv:-FD_R2(cost)});}});
   const qty=FD_R2(L.reduce((t,l)=>t+l.q,0)-neg);const value=FD_R2(L.reduce((t,l)=>t+l.q*l.r,0)-neg*last);
-  return{openQty,openVal,moves,qty,value,unit:qty>0?FD_R2(value/qty):last,last};}
+  return{openQty,openVal,openDate:op&&op.date?String(op.date):'',moves,qty,value,unit:qty>0?FD_R2(value/qty):last,last};}
 let _fdFifoMemo={k1:null,k2:null,v:null};
 // FIFO for every item of the outlet (memo until the log or the items change).
 function fdFifoAll(sid){const k1=cachedLocalGet(outletKey('salonos_inventory_log',sid))||'';const k2=cachedLocalGet(outletKey('salonos_inventory_items',sid))||'';
@@ -40,6 +40,9 @@ function fdFifoAll(sid){const k1=cachedLocalGet(outletKey('salonos_inventory_log
 // Value of an item now at FIFO cost (its own quantity, valued at the cost of the layers still on hand).
 function fdItemValue(sid,i){const f=fdFifoAll(sid)[i.id];const q=Number(i.qty)||0;if(!f)return FD_R2(q*(Number(i.rate)||0));return f.qty===q?f.value:FD_R2(q*(f.unit||Number(i.rate)||0));}
 function fdItemUnitCost(sid,i){const f=fdFifoAll(sid)[i.id];return f&&f.unit>0?f.unit:Number(i.rate)||0;}
+// Stock value at FIFO cost at the end of a day; null when the stock log starts after that day (not known).
+function fdStockValueAsOf(sid,iso){const log=typeof loadInvLog==='function'?loadInvLog(sid):[];const first=log.map(x=>x&&String(x.date||'')).filter(Boolean).sort()[0];if(!first||first>iso)return null;
+  const F=fdFifoAll(sid);let t=0;Object.values(F).forEach(f=>{if(f.openDate&&f.openDate>iso)return;t+=f.openVal;f.moves.forEach(({x,dv})=>{if(String(x.date||'')<=iso)t+=dv;});});return FD_R2(t);}
 function fdStockValueNow(sid){return FD_R2(fdStock(sid).reduce((t,i)=>t+fdItemValue(sid,i),0));}
 // Stock statement for a month at FIFO cost (inactive items with stock or movement included).
 fdStockStatement=function(sid,ym){

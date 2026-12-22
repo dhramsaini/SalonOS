@@ -1362,6 +1362,27 @@
           [600,1000,1200,1600,600,'1:2','b4','',360,2,1,'240,-240',20,0,'',240]);
       }catch(err){results.push({name:'Inventory review: FIFO value and statement, reversals netted, batches capped, transfer journal, on order, write-off',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Financial Statements review fixes.
+        const A=99981,Z=99983;[A,99982,Z].forEach(id=>{if(!SALONS.some(x=>x.id===id))SALONS.push({id,name:'FsT'+id+' — X',status:'Active',billingSoftware:id===A?'SalonOS':''});});
+        saveTallyLedgerMap({bankLedger:'HDFC',cashLedger:'Cash HO'},A);
+        lbSaveOpenings(A,{asOf:'2026-04-01',rows:[{ledger:'Capital',group:'Capital Account',amt:-100000},{ledger:'Profit & Loss A/c',group:'Primary',amt:-20000},{ledger:'HDFC',group:'Bank Accounts',amt:100000}]});
+        fdSaveStock(A,[{id:'S1',name:'Gel',unit:'t',rate:100,qty:198}]);safeLocalSet(outletKey('salonos_inventory_log',A),JSON.stringify([{id:'l1',itemId:'S1',type:'opening',qty:200,rate:100,date:'2026-03-15',at:'2026-03-15T10:00:00Z'},{id:'l2',itemId:'S1',type:'transfer-out',qty:2,rate:100,date:'2026-05-10',at:'2026-05-10T10:00:00Z',toSid:99982,name:'Gel'}]));
+        safeLocalSet(outletKey('salonos_cradlee_collection_rows',A),JSON.stringify([{invoiceDate:'05/05/2026',cash:0,card:1050,upi:0},{invoiceDate:'25/05/2026',cash:0,card:0,upi:525},{invoiceDate:'03/06/2026',cash:1050,card:0,upi:0}]));
+        saveBankStatementRows([{id:1,transactionDate:'06/05/2026',description:'CARD SETL',debit:0,credit:1050,nature:'Card Settlement'},{id:2,transactionDate:'07/05/2026',description:'GST ON CHG',debit:18,credit:0,nature:'Bank Charges GST'},{id:3,transactionDate:'08/06/2026',description:'CASH DEP',debit:0,credit:1000,nature:'Cash Deposit'}],A);
+        safeLocalSet(outletKey('salonos_billing_invoices',A),JSON.stringify([{id:'B1',customer:'Ravi',phone:'9810000001',date:'2026-05-20',noGst:true,items:[{name:'Cut',type:'Service',qty:1,rate:1050}],paymentMode:'Unpaid',status:'Paid',receipts:[{date:'2026-06-03',amount:1050,mode:'Cash'}]},{id:'B2',customer:'Asha',phone:'9810000002',date:'2026-06-10',noGst:true,items:[{name:'Cut',type:'Service',qty:1,rate:525}],paymentMode:'Advance',advancePaid:525,status:'Paid'}]));
+        safeLocalSet(outletKey('salonos_booking_advances',A),JSON.stringify([{id:'AD1',date:'2026-05-25',amount:525,mode:'UPI',phone:'9810000002',usedBill:'B2'}]));
+        const B=lbBooks(A,'2026-04-01','2026-05-31');const g=(X,n)=>{const x=X.ledgers.find(l=>l.name.toLowerCase()===n.toLowerCase());return x?x.closingAll:null;};const S=lbBalanceSheet(B,'sch3');const C=lbCashFlow(B);
+        const B2=lbBooks(A,'2026-04-01','2026-06-30');const cut=lbBooks(A,'2026-01-01','2026-05-31').cut;
+        lbSaveOpenings(Z,{asOf:'',rows:[]});const span=lbBooks(Z,'2025-10-01','2026-05-31').start;
+        lbSaveOpenings(Z,{asOf:'2025-04-01',rows:[{ledger:'Capital',group:'Capital Account',amt:-1000},{ledger:'Cash',group:'Cash-in-Hand',amt:1000}]});safeLocalSet(outletKey('salonos_cradlee_collection_rows',Z),JSON.stringify([{invoiceDate:'01/06/2025',cash:1050,card:0,upi:0}]));
+        const BZ=lbBooks(Z,'2026-05-01','2026-05-31');lbSaveSettings(Z,{noGst:true});const ng=-g(lbBooks(Z,'2025-06-01','2025-06-30'),'Sales - Services');
+        [A,Z].forEach(x=>{['salonos_ledger_openings','salonos_ledger_settings','salonos_inventory_items','salonos_inventory_log','salonos_cradlee_collection_rows','salonos_billing_invoices','salonos_booking_advances','salonos_tally_ledger_map'].forEach(k=>safeLocalSet(outletKey(k,x),k==='salonos_ledger_openings'||k==='salonos_ledger_settings'||k==='salonos_tally_ledger_map'?'{}':'[]'));saveBankStatementRows([],x);});
+        eq('Financial Statements review: opening stock, profit b/f, cash flow, cash ledger, client dues and advances, bank GST, periods, GST choice',
+          [B.stockOpen,B.stockOpenAuto,B.closeStock,(B.ledgers.find(l=>l.name==='Profit & Loss A/c')||{}).primary,S.diff,g(B,'Sundry Debtors - Clients'),g(B,'Advance from Clients'),g(B,'GST Input - Bank Charges'),C.inflow.map(x=>x.group+':'+x.amt).join(','),C.outflow.map(x=>x.group+':'+x.amt).join(','),C.net,B.unsettled,
+           g(B2,'Sundry Debtors - Clients'),g(B2,'Advance from Clients'),g(B2,'Cash HO'),g(B2,'Cash'),lbBalanceSheet(B2,'sch3').diff,-g(B2,'Sales - Services'),cut,span,BZ.tbCarry,(BZ.ledgers.find(l=>l.name==='Sales - Services')||{}).opening,ng,lbCashUnify({cashLedger:'Till'}).natures['Cash Deposit']],
+          [20000,true,19800,'Reserves & Surplus',0,1050,-500,0,'Current Assets:1050','Duties & Taxes:18',1032,525,0,0,50,null,0,2500,'2026-04-01','2025-04-01',-1000,0,1050,'Till']);
+      }catch(err){results.push({name:'Financial Statements review: opening stock, profit b/f, cash flow, cash ledger, client dues and advances, bank GST, periods, GST choice',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);
