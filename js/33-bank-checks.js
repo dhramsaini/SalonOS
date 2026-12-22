@@ -247,6 +247,26 @@ function bankCashWithdrawals(sid,year,month,rows){
 }
 
 // ── Who may only look (Reviewer / Owner / no Bank Statement edit access) ──
+// One check for every place that changes a mapped bank line (Reconcile, Checks, Setup): view-only,
+// month Final, Changes after Tally, salary-line roles and the reason for vague natures.
+// bankRowGuard asks (null = stop, else extra fields to save); bankRowBlocker only says why not ('' = go ahead).
+function bankRowGuard(sid,r,nature,what){
+  if(bankMapReadOnly(sid)){window.alert('You can view the bank lines of this outlet but not change them.');return null;}
+  if(!r)return{};if(!bankLockOk(sid,r,what||'change it'))return null;
+  return bankEditGuard(sid,r,'nature',nature==null?r.nature:nature);
+}
+function bankRowBlocker(sid,r,nature){
+  if(bankMapReadOnly(sid))return'view only';if(!r)return'';
+  if(bankLineLocked(sid,r))return'month Final';
+  return bankEditBlocker(sid,r,nature==null?r.nature:nature);
+}
+// Other outlets this person may see (transfers, all-outlet lists) — never the whole list.
+function bankOtherOutlets(sid){const L=(typeof salonsForCurrentUser==='function'?salonsForCurrentUser(SALONS):(typeof SALONS!=='undefined'?SALONS:[]))||[];
+  return L.filter(s=>s&&String(s.id)!==String(sid)&&s.status!=='Inactive');}
+function bankSeeOutlets(){const L=(typeof salonsForCurrentUser==='function'?salonsForCurrentUser(SALONS):(typeof SALONS!=='undefined'?SALONS:[]))||[];return L.filter(s=>s&&s.status!=='Inactive');}
+// The other outlet's line of a transfer pair may be changed too ('' = yes, else why not).
+function bankOtherLineBlocker(osid,orow){const u=currentSessionUser();if(!userCanSeeOutlet(u,osid))return'no access to that outlet';
+  if(!orow)return'the other outlet’s line is gone';return bankRowBlocker(osid,orow,'Transfer');}
 function bankMapReadOnly(sid){const u=currentSessionUser();if(!u||u.role==='Super Admin')return false;if(['Reviewer','Owner','Auditor'].includes(u.role))return true;
   return typeof userCanEditSheet==='function'&&!userCanEditSheet(u,sid,'bank-statement');}
 

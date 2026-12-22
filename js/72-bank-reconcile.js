@@ -157,7 +157,7 @@ function rcBuild(sid,ym){
   const allEmps=(loadEmployees(sid)||[]).filter(e=>e&&e.status!=='Inactive');
   const M=n=>rupee0(n);
   let dueOpen=[];try{dueOpen=(allDueItemsFor(sid)||[]).filter(d=>RC_DUE_KW[d.type]&&!d.paid&&Number(d.amount)>0);}catch(e){}
-  const others=(typeof SALONS!=='undefined'?SALONS:[]).filter(s=>s&&String(s.id)!==String(sid)).map(s=>({sid:s.id,name:String(s.name||'').split('—')[0].trim(),rows:bankRowsFor(s.id)}));
+  const others=(typeof bankOtherOutlets==='function'?bankOtherOutlets(sid):[]).map(s=>({sid:s.id,name:String(s.name||'').split('—')[0].trim(),rows:bankRowsFor(s.id)}));
   // day sales from Cradlee (card / UPI) and the sale days already claimed by mapped settlements
   const ctxCr={totals:typeof cradleeDayTotals==='function'?cradleeDayTotals(sid):{},claimed:{}};
   rows.forEach(r=>{if(r&&r.cradleeDate&&(r.nature==='Card Settlement'||r.nature==='UPI Settlement'))ctxCr.claimed[(r.nature==='UPI Settlement'?'upi':'card')+'|'+r.cradleeDate]=1;});
@@ -378,8 +378,14 @@ function rcSignedOff(sid,ym){return rcLoadSignoffs(sid)[ym]||null;}
 function rcSetSignoff(sid,ym,rec){const S=rcLoadSignoffs(sid);if(rec)S[ym]=rec;else delete S[ym];safeLocalSet(outletKey('salonos_bank_reco_signoff',sid),JSON.stringify(S));
   try{logAuditEvent(sid,{entity:'Bank Reconcile',entityId:ym,action:rec?'Month signed off':'Month reopened',summary:ym+(rec?' signed off by '+rec.by:' reopened')});}catch(e){}}
 function rcLocked(sid,ym){return !!(rcSignedOff(sid,ym)&&(typeof controlOn!=='function'||controlOn('rcSignOff',sid)));}
-function rcApply(sid,it,s){
+function rcApply(sid,it,s,opts){
   if(rcLocked(sid,rcMonthKey(it.x.date)))return'This month is signed off in Reconcile — a Super Admin can reopen it.';
+  /* The same checks as All lines: view-only, month Final, Changes after Tally, salary roles, reason for vague natures.
+     Bulk (Apply all Sure) never asks — a line that would need a question is left for one at a time. */
+  let gx={};{const row0=bankRowsFor(sid).find(r=>r.id===it.x.id)||it.row;const nat=typeof suggestionNature==='function'?(suggestionNature(s)||''):'';
+    if(opts&&opts.bulk){const b=typeof bankRowBlocker==='function'?bankRowBlocker(sid,row0,nat||undefined):'';if(b)return'not changed — '+b;}
+    else if(typeof bankRowGuard==='function'){gx=bankRowGuard(sid,row0,nat||undefined,'reconcile it');if(gx===null)return'Not changed.';}
+    if(s.apply&&s.apply.type==='transfer'&&typeof bankOtherLineBlocker==='function'){const o=s.apply.other;const b=bankOtherLineBlocker(o.sid,bankRowsFor(o.sid).find(r=>r.id===o.id));if(b)return'The other outlet’s line can’t be changed — '+b+'.';}}
   // #24 · a second person above the limit (Controls → rcApproveAbove)
   const amt0=it.x.debit||it.x.credit;
   if(typeof controlOn==='function'&&controlOn('rcApproveAbove',sid)&&amt0>(Number(controlLimit('rcApproveAbove',sid))||100000)
@@ -403,6 +409,7 @@ function rcApply(sid,it,s){
     if(!err&&s.apply.type==='pay'&&s.apply.plan.lines&&s.apply.plan.lines.length===1)rcSaveAlias(sid,row.description,'emp',s.apply.plan.lines[0].employeeId);
     if(!err&&s.apply.type==='link'&&s.apply.plan.vendor)rcSaveAlias(sid,row.description,'vendor',s.apply.plan.vendor.id);
   }catch(e){err=(e&&e.message)||String(e);}
+  if(!err&&gx&&gx.mapNote)saveBankLineMapping(sid,row.id,{mapNote:gx.mapNote});
   if(!err){if(s.payout)rcMarkPayout(sid,s.payout,row.id);try{noteBankFeedback(sid,it.x,typeof suggestionNature==='function'?(suggestionNature(s)||s.label):s.label,true);}catch(e){}}
   return err;
 }
@@ -547,7 +554,8 @@ function BankReconcileSheet({salon,period,onNavTab}){
   const rv=view==='review'&&!phone&&typeof RcReviewTable==='function';
   const pickView=v=>{setView(v);setOpen(null);try{localStorage.setItem('sos_rc_view',v);}catch(e){}};
   const user=typeof currentSessionUser==='function'?currentSessionUser():null;const isSA=typeof isSuperAdminUser==='function'&&isSuperAdminUser(user);
-  const so=rcSignedOff(sid,ym);const locked=rcLocked(sid,ym);
+  const so=rcSignedOff(sid,ym);const locked=rcLocked(sid,ym);const RO=typeof bankMapReadOnly==='function'&&bankMapReadOnly(sid);
+  const roStop=()=>{if(!RO)return false;toastErr('View only — you can’t change the bank lines of this outlet.');return true;};
   // what a line is about, for the summary strip and its filter
   const typeOf=it=>{const t=it.s&&it.s.apply&&it.s.apply.type;const n=it.x.nature;
     if(it.task==='pay'||t==='pay'||t==='advance'||/^(Salary|Incentive|Advance Salary)$/.test(n))return'salary';
@@ -563,30 +571,34 @@ function BankReconcileSheet({salon,period,onNavTab}){
   const cur=shown[Math.min(sel,shown.length-1)];
   const bal=rcBalanceCheck(data.all);const acc=rcAccuracy(sid);
   const refresh=()=>setTick(t=>t+1);
-  const ok=(it,s)=>{if(!s)return;const e=rcApply(sid,it,s);if(e){toastErr(e);return false;}
+  const ok=(it,s)=>{if(!s||roStop())return;const e=rcApply(sid,it,s);if(e){toastErr(e);return false;}
     if(s.apply&&s.apply.type==='patch'){const row=bankRowsFor(sid).find(r=>r.id===it.x.id);const ask=rcAskInvoiceFor(sid,row,(s.apply.patch||{}).vendorOverride);if(ask&&!(row&&row.linkedInvoice))setInvQ([ask]);}const r=rcRuleFor(sid,it,s);if(r)setRule(r);toast('Reconciled · '+s.label,'success');setOpen(null);refresh();return true;};
-  const applyMany=(L,what)=>{if(!L.length)return;if(locked){toastErr('This month is signed off — reopen it first.');return;}if(!window.confirm('Apply '+L.length+' '+what+'?'))return;setBusy(true);
-    let n=0;const errs=[];L.forEach(it=>{const e=rcApply(sid,it,it.s);if(e)errs.push((it.x.date||'')+' '+M(it.x.debit||it.x.credit)+': '+e);else n++;});setBusy(false);setChecked(new Set());refresh();
+  const applyMany=(L,what)=>{if(!L.length||roStop())return;if(locked){toastErr('This month is signed off — reopen it first.');return;}if(!window.confirm('Apply '+L.length+' '+what+'?'))return;setBusy(true);
+    let n=0;const errs=[];L.forEach(it=>{const e=rcApply(sid,it,it.s,{bulk:true});if(e)errs.push((it.x.date||'')+' '+M(it.x.debit||it.x.credit)+': '+e);else n++;});setBusy(false);setChecked(new Set());refresh();
     toast(n+' line'+(n===1?'':'s')+' reconciled'+(errs.length?' · '+errs.length+' skipped':''),errs.length?'warning':'success');if(errs.length)window.alert('Not applied:\n\n'+errs.slice(0,12).join('\n'));};
   const okAll=()=>applyMany(data.items.filter(i=>i.bucket==='sure'&&i.s&&!i.dup),'“Sure” matches');
-  const mapAs=(it,nature,extra)=>{if(locked){toastErr('This month is signed off — reopen it first.');return;}const row=bankRowsFor(sid).find(r=>r.id===it.x.id);if(!row)return;journalBankMapping(sid,row,'Reconcile: '+nature);saveBankLineMapping(sid,row.id,{nature,aiTagged:false,...(extra||{})});
+  const mapAs=(it,nature,extra)=>{if(roStop())return;if(locked){toastErr('This month is signed off — reopen it first.');return;}const row=bankRowsFor(sid).find(r=>r.id===it.x.id);if(!row)return;
+    const gx=typeof bankRowGuard==='function'?bankRowGuard(sid,row,nature,'map it'):{};if(gx===null)return;
+    journalBankMapping(sid,row,'Reconcile: '+nature);saveBankLineMapping(sid,row.id,{nature,aiTagged:false,...(extra||{}),...(gx||{})});
     {const ask=rcAskInvoiceFor(sid,row,extra&&extra.vendorOverride);if(ask)setInvQ([ask]);}
     if(it.s)try{noteBankFeedback(sid,it.x,typeof suggestionNature==='function'?(suggestionNature(it.s)||it.s.label):it.s.label,false);}catch(e){}toast('Mapped as '+nature,'success');setOpen(null);refresh();};
-  const mapMany=(nature,extra,label,before)=>{const L=data.items.filter(i=>checked.has(i.x.id));if(!L.length||locked)return;const what=label||('as '+nature);if(!window.confirm('Map '+L.length+' ticked line'+(L.length===1?'':'s')+' '+what+'?'))return;
+  const mapMany=(nature,extra,label,before)=>{if(roStop())return;const L=data.items.filter(i=>checked.has(i.x.id));if(!L.length||locked)return;const what=label||('as '+nature);if(!window.confirm('Map '+L.length+' ticked line'+(L.length===1?'':'s')+' '+what+'?'))return;
     if(before)before();
-    const asks=[];L.forEach(it=>{const row=bankRowsFor(sid).find(r=>r.id===it.x.id);if(!row)return;journalBankMapping(sid,row,'Reconcile: '+nature);saveBankLineMapping(sid,row.id,{nature,aiTagged:false,...(/Settlement$/.test(nature)?{cradleeDate:bmapPrevDay(row.transactionDate)}:{}),...(extra||{})});
+    const skip=[];const asks=[];L.forEach(it=>{const row=bankRowsFor(sid).find(r=>r.id===it.x.id);if(!row)return;
+      {const b=typeof bankRowBlocker==='function'?bankRowBlocker(sid,row,nature):'';if(b){skip.push((it.x.date||'')+' '+M(it.x.debit||it.x.credit)+': '+b);return;}}journalBankMapping(sid,row,'Reconcile: '+nature);saveBankLineMapping(sid,row.id,{nature,aiTagged:false,...(/Settlement$/.test(nature)?{cradleeDate:bmapPrevDay(row.transactionDate)}:{}),...(extra||{})});
       const ask=!row.linkedInvoice&&rcAskInvoiceFor(sid,row,extra&&extra.vendorOverride);if(ask)asks.push(ask);});
     if(asks.length)setInvQ(asks);
-    toast(L.length+' line'+(L.length===1?'':'s')+' mapped '+what,'success');setChecked(new Set());refresh();};
+    toast((L.length-skip.length)+' line'+(L.length-skip.length===1?'':'s')+' mapped '+what+(skip.length?' · '+skip.length+' skipped':''),skip.length?'warning':'success');setChecked(new Set());refresh();
+    if(skip.length)window.alert('Not changed (map these one at a time, or ask a Super Admin):\n\n'+skip.slice(0,12).join('\n'));};
   const mapManyTally=l=>{const r=typeof tnsResolveTallyPick==='function'?tnsResolveTallyPick(sid,l):{error:'Not available here.'};if(r.error){toastErr(r.error);return;}
     mapMany(r.nature,r.extra,r.how,r.own?()=>{if(typeof blOwnFind==='function'&&!blOwnFind(loadTallyLedgerMap(sid),r.own.name))blOwnAdd(sid,r.own.name,r.own.group);}:null);};
-  const newVendor=it=>{const name=window.prompt('New vendor name',it.newPayee||rcPayeeName(it.x.description)||'');if(!name||!name.trim())return;const v=addVendorFromNarration(sid,name.trim(),it.x.description);
+  const newVendor=it=>{if(roStop())return;const name=window.prompt('New vendor name',it.newPayee||rcPayeeName(it.x.description)||'');if(!name||!name.trim())return;const v=addVendorFromNarration(sid,name.trim(),it.x.description);
     mapAs(it,'Vendor Payment',{vendorOverride:v.name});toast('Vendor '+v.name+' added'+(v.ifsc?' with IFSC '+v.ifsc:'')+' — future payments to them match by themselves','success');};
   const toggleCheck=id=>setChecked(p=>{const n=new Set(p);n.has(id)?n.delete(id):n.add(id);return n;});
   const sendOwner=()=>{const t=rcExceptionsText(sid,ym,data,salon);const ph=(outletSettings(sid)||{}).ownerPhone;window.open(typeof waPhoneOk==='function'&&waPhoneOk(ph)?waLink(ph,t):'https://wa.me/?text='+encodeURIComponent(t),'_blank');};
   const openTally=()=>{const p=rcYmParts(ym);if(typeof showUnmappedLinesPopup!=='function'){toastErr('The mapping pop-up isn’t available here.');return;}
     showUnmappedLinesPopup(sid,()=>unmappedBankLinesFor(sid,p.year,p.month),'Map bank lines — '+rcYmLabel(ym),'Use “Pull from Tally” here to copy the ledgers already entered in Tally for this month.',onNavTab,{year:p.year,month:p.month});};
-  const signOff=()=>{if(data.items.length&&!window.confirm(data.items.length+' line'+(data.items.length===1?' is':'s are')+' not reconciled yet. Sign off '+rcYmLabel(ym)+' anyway?'))return;
+  const signOff=()=>{if(roStop())return;if(data.items.length&&!window.confirm(data.items.length+' line'+(data.items.length===1?' is':'s are')+' not reconciled yet. Sign off '+rcYmLabel(ym)+' anyway?'))return;
     rcSetSignoff(sid,ym,{by:(user&&(user.name||user.email))||'',at:new Date().toISOString(),open:data.items.length});toast(rcYmLabel(ym)+' signed off','success');refresh();};
   const reopen=()=>{if(!isSA){toastErr('Only a Super Admin can reopen a signed-off month.');return;}if(!window.confirm('Reopen '+rcYmLabel(ym)+' for changes?'))return;rcSetSignoff(sid,ym,null);refresh();};
   const onKey=e=>{if(e.target&&['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)){if(e.key==='Escape'){e.target.blur();}return;}

@@ -1028,6 +1028,30 @@
           [L.opening,L.credit,L.debit,L.closing,L.rows.map(r=>r.type+(r.noDate?'?':'')+':'+(r.debit||-r.credit))],
           [0,1300,1200,100,['Bill?:-300','Advance (bank):500','Bill:-1000','Payment:400','TDS deducted:100','Credit Note:200']]);
       }catch(err){results.push({name:'Vendor Ledger review',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      {const u0=sessionStorage.getItem('salonos_user');
+      try{
+        // Bank Statement review: view-only stops Reconcile, other outlets only when the user can see them, cheques by number first, cash deposits exact first.
+        SALONS.push({id:912,name:'BS One',status:'Active'},{id:913,name:'BS Two',status:'Active'},{id:914,name:'BS Hidden',status:'Active'});
+        safeLocalSet('salonos_bank_statement_rows_outlet_912',JSON.stringify([{id:1,transactionDate:'01/09/2026',debit:100,credit:0,description:'RENT'}]));
+        sessionStorage.setItem('salonos_user',JSON.stringify({name:'R',role:'Reviewer',outletIds:[912,913]}));
+        const roB=bankRowBlocker(912,{id:1,debit:100});const roA=rcApply(912,{x:{id:1,date:'01/09/2026',debit:100}},{label:'Rent',apply:{type:'patch',patch:{nature:'Rent'}}},{bulk:true});
+        const roN=(bankRowsFor(912)[0]||{}).nature||'';
+        sessionStorage.setItem('salonos_user',JSON.stringify({name:'A',role:'Accountant',outletAccess:{912:'View and Edit',913:'View and Edit',914:'No Access'}}));
+        const oth=bankOtherOutlets(912).map(s=>s.id).filter(i=>i>=912&&i<=914);const hid=bankOtherLineBlocker(914,{id:9});
+        const cq=mcChequeStatus(912,[{id:'a',no:'111111',date:'2026-09-01',payee:'P',amount:500,status:'issued'},{id:'b',no:'222222',date:'2026-09-02',payee:'Q',amount:500,status:'issued'}]);
+        safeLocalSet('salonos_bank_statement_rows_outlet_913',JSON.stringify([{id:1,transactionDate:'03/09/2026',debit:500,credit:0,description:'CLG CHQ 222222'},{id:2,transactionDate:'04/09/2026',debit:500,credit:0,description:'CLG CHQ 111111'}]));
+        const cq2=mcChequeStatus(913,[{id:'a',no:'111111',date:'2026-09-01',payee:'P',amount:500,status:'issued'},{id:'b',no:'222222',date:'2026-09-02',payee:'Q',amount:500,status:'issued'}]).map(c=>c.on);
+        const t=localTodayIso();const d=k=>{const x=new Date(t+'T00:00:00');x.setDate(x.getDate()-k);return localIsoOf(x);};const dmy=i=>i.slice(8,10)+'/'+i.slice(5,7)+'/'+i.slice(0,4);
+        safeLocalSet('salonos_daily_sales_collection_data_outlet_912',JSON.stringify({[d(6)]:{11:5000},[d(5)]:{11:3000}}));
+        safeLocalSet('salonos_bank_statement_rows_outlet_912',JSON.stringify([{id:1,transactionDate:dmy(d(5)),credit:3000,debit:0,nature:'Cash Deposit'},{id:2,transactionDate:dmy(d(4)),credit:4800,debit:0,nature:'Cash Deposit'}]));
+        const cd=mcCashDeposits(912,30).list.map(x=>x.st+':'+(x.b?x.b.amt:0));
+        eq('Bank Statement review: view-only blocked in Reconcile; hidden outlet left out; cheques by number; cash deposit exact match first',
+          [roB,/view only/.test(roA),roN,oth,/no access/.test(hid),cq.map(c=>c.st),cq2,cd],
+          ['view only',true,'',[913],true,['stale','stale'],['2026-09-04','2026-09-03'],['differs:4800','ok:3000']]);
+      }catch(err){results.push({name:'Bank Statement review',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      finally{u0==null?sessionStorage.removeItem('salonos_user'):sessionStorage.setItem('salonos_user',u0);
+        [912,913,914].forEach(i=>{const k=SALONS.findIndex(s=>s.id===i);if(k>=0)SALONS.splice(k,1);});
+        ['salonos_bank_statement_rows_outlet_912','salonos_bank_statement_rows_outlet_913','salonos_daily_sales_collection_data_outlet_912'].forEach(k=>safeLocalSet(k,'[]'));}}
       try{
         const e={id:'PL1',name:'Leave Test',doj:'01/07/2026',weeklyOff:'None',gross:30000};
         const days=Array(30).fill('present');days[2]='absent';days[3]='absent';days[4]='absent';

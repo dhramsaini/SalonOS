@@ -79,7 +79,7 @@ function rcAutoApplySure(sid,ids){
   if(typeof controlOn!=='function'||!controlOn('rcAutoApply',sid))return{done:0};
   const set=ids?new Set([...ids].map(String)):null;const months=new Set();
   bankRowsFor(sid).forEach(r=>{if(r&&(!set||set.has(String(r.id))))months.add(rcMonthKey(r.transactionDate));});
-  let done=0;months.forEach(ym=>{if(!ym||rcLocked(sid,ym))return;rcBuild(sid,ym).items.forEach(it=>{if(it.bucket!=='sure'||!it.s||it.dup||(set&&!set.has(String(it.x.id))))return;if(!rcApply(sid,it,it.s))done++;});});
+  let done=0;months.forEach(ym=>{if(!ym||rcLocked(sid,ym))return;rcBuild(sid,ym).items.forEach(it=>{if(it.bucket!=='sure'||!it.s||it.dup||(set&&!set.has(String(it.x.id))))return;if(!rcApply(sid,it,it.s,{bulk:true}))done++;});});
   return{done};
 }
 // #10 · where the running balance breaks, and by how much
@@ -117,7 +117,7 @@ function RcAllOutlets({ym,onDone}){
   const list=(typeof salonsForCurrentUser==='function'?salonsForCurrentUser(SALONS):SALONS)||[];
   const rows=useMemo(()=>list.filter(s=>s&&s.status!=='Inactive').map(s=>{const d=rcBuild(s.id,ym);return{s,d,pct:d.all.length?Math.round(d.done.length/d.all.length*100):100,sure:d.items.filter(i=>i.bucket==='sure').length};}),[ym,tick,storeVersion()]);
   const okAll=r=>{if(rcLocked(r.s.id,ym)){toast('Signed off — reopen it first','warning');return;}const L=r.d.items.filter(i=>i.bucket==='sure'&&i.s&&!i.dup);if(!L.length||!window.confirm('Apply '+L.length+' Sure match'+(L.length===1?'':'es')+' at '+r.s.name+'?'))return;
-    let n=0;L.forEach(it=>{if(!rcApply(r.s.id,it,it.s))n++;});toast(n+' reconciled at '+String(r.s.name).split('—')[0].trim(),'success');setTick(t=>t+1);onDone&&onDone();};
+    let n=0;L.forEach(it=>{if(!rcApply(r.s.id,it,it.s,{bulk:true}))n++;});toast(n+' reconciled at '+String(r.s.name).split('—')[0].trim(),'success');setTick(t=>t+1);onDone&&onDone();};
   return rcTable(['Outlet','Lines','Reconciled','To review','Sure',''],rows.map(r=>[String(r.s.name).split('—')[0].trim(),r.d.all.length,
     h('span',{style:{color:r.pct>=95?'var(--green)':r.pct>=70?'#b26a00':'var(--red)',fontWeight:600}},r.pct+'%'),r.d.items.length,r.sure,
     r.sure?h('button',{className:'btn btn-primary btn-sm',onClick:()=>okAll(r)},'OK all Sure'):(rcSignedOff(r.s.id,ym)?'✔ signed off':'')]),[1,2,3,4]);
@@ -151,8 +151,9 @@ function RcMissingSales({data,onNavTab}){const h=React.createElement;const L=dat
     onNavTab&&h('button',{className:'btn btn-primary btn-sm',onClick:()=>onNavTab('collection')},'Import Collection Data →'));}
 // #23 · cash deposits: Daily Sales & Exp Bank Deposit vs bank cash credits
 function RcDeposits({sid,ym,lines}){const h=React.createElement;const dep=rcDseDeposits(sid);const days=Object.keys(dep).filter(d=>d.slice(0,7)===ym).sort();
-  const bank=(lines||[]).filter(r=>Number(r.credit)>0&&(r.nature==='Cash Deposit'||/cash dep|by cash|csh dep|\bcdm\b/i.test(r.description||'')));
-  const used=new Set();const rows=days.map(d=>{const t=new Date(d+'T00:00:00').getTime();const b=bank.find(r=>!used.has(r.id)&&Math.abs((Number(r.credit)||0)-dep[d])<=1&&(()=>{const i=toISO(r.transactionDate);const u=i?new Date(i+'T00:00:00').getTime():0;return u>=t&&u-t<=4*864e5;})());
+  /* Same test and 5-day window as Checks → Cash deposits (js/82), so both give one answer. */
+  const bank=(lines||[]).filter(r=>typeof mcIsCashDep==='function'?mcIsCashDep(r):Number(r.credit)>0&&(r.nature==='Cash Deposit'||/cash dep|by cash|csh dep|\bcdm\b/i.test(r.description||'')));
+  const used=new Set();const rows=days.map(d=>{const t=new Date(d+'T00:00:00').getTime();const b=bank.find(r=>!used.has(r.id)&&Math.abs((Number(r.credit)||0)-dep[d])<=1&&(()=>{const i=toISO(r.transactionDate);const u=i?new Date(i+'T00:00:00').getTime():0;return u>=t&&u-t<=5*864e5;})());
     if(b)used.add(b.id);return[d.split('-').reverse().join('/'),RC_M(dep[d]),b?b.transactionDate:'—',b?RC_M(b.credit):'—',h('span',{style:{color:b?'var(--green)':'var(--red)'}},b?'✓':'not in bank yet')];});
   bank.filter(r=>!used.has(r.id)).forEach(r=>rows.push(['—','—',r.transactionDate,RC_M(r.credit),h('span',{style:{color:'#b26a00'}},'not in Daily Sales')]));
   return rows.length?rcTable(['Deposited (Daily Sales)','Amount','In bank','Amount',''],rows,[1,3]):h('div',{style:{fontSize:12.5,color:'var(--text3)'}},'No cash deposits this month.');}
@@ -164,12 +165,15 @@ function RcLoans({sid,onNavTab}){const h=React.createElement;const L=typeof load
 function RcPayeeSetup({sid,onDone}){
   const h=React.createElement;const {toast}=useToast();const [pick,setPick]=useState({});
   const vendors=loadVendors(sid)||[];const emps=loadEmployees(sid)||[];const g={};
-  bankRowsFor(sid).forEach(r=>{if(!r||!(Number(r.debit)>0))return;const P=rcParse(r.description);if(!P.name||P.name.length<3)return;
+  bankRowsFor(sid).forEach(r=>{if(!r||!(Number(r.debit)>0))return;
+    /* Only lines that are a payment to someone: unmapped, or Vendor Payment with no vendor — not transfers, loans, charges, rent … */
+    {const n=String(r.nature||'').trim();if(n&&n!=='Vendor Payment')return;if(n==='Vendor Payment'&&r.vendorOverride&&r.vendorOverride!=='__none__')return;}
+    const P=rcParse(r.description);if(!P.name||P.name.length<3)return;
     if(rcBestPayee(vendors,r.description,false)||rcBestPayee(emps,r.description,true)||rcAliasHit(sid,r.description,'vendor',vendors)||rcAliasHit(sid,r.description,'emp',emps))return;
     const k=P.name.toLowerCase();const e=g[k]||(g[k]={name:P.name,ifsc:P.ifsc,n:0,total:0,desc:r.description});e.n++;e.total+=Number(r.debit)||0;});
   const L=Object.values(g).filter(e=>e.n>=2).sort((a,b)=>b.total-a.total);
   if(!L.length)return h('div',{style:{fontSize:12.5,color:'var(--text3)'}},'Every regular payee is already a vendor or an employee.');
-  const add=()=>{const ch=L.filter(e=>pick[e.name]);if(!ch.length)return;ch.forEach(e=>addVendorFromNarration(sid,e.name,e.desc));toast(ch.length+' vendor'+(ch.length===1?'':'s')+' added with their IFSC — their payments now match','success');setPick({});onDone&&onDone();};
+  const add=()=>{if(typeof mcRO==='function'&&mcRO(sid))return;const ch=L.filter(e=>pick[e.name]);if(!ch.length)return;ch.forEach(e=>addVendorFromNarration(sid,e.name,e.desc));toast(ch.length+' vendor'+(ch.length===1?'':'s')+' added with their IFSC — their payments now match','success');setPick({});onDone&&onDone();};
   return h('div',null,rcTable(['','Payee','IFSC','Payments','Total'],L.slice(0,40).map(e=>[h('input',{type:'checkbox',checked:!!pick[e.name],onChange:ev=>setPick(p=>({...p,[e.name]:ev.target.checked}))}),e.name,e.ifsc||'—',e.n,RC_M(e.total)]),[3,4]),
     h('div',{style:{display:'flex',gap:8,marginTop:6,alignItems:'center'}},h('button',{className:'btn btn-primary btn-sm',onClick:add},'＋ Add ticked as vendors'),
       h('span',{style:{fontSize:11.5,color:'var(--text3)'}},'Staff? Add them in Master Salary with their bank details instead.')));
@@ -177,9 +181,11 @@ function RcPayeeSetup({sid,onDone}){
 // #6 · recent changes made in Reconcile, with Undo
 function RcRecent({sid,onDone}){
   const h=React.createElement;const {toast,error}=useToast();const [,bump]=useState(0);
-  const J=bankMapJournal(sid).filter(e=>!e.undone&&(e.labels||[]).some(l=>/^Reconcile/.test(l))).sort((a,b)=>(b.lastAt||b.at)-(a.lastAt||a.at)).slice(0,25);
-  if(!J.length)return h('div',{style:{fontSize:12.5,color:'var(--text3)'}},'Nothing changed in Reconcile yet.');
+  /* Every mapping change kept in the journal: Reconcile, ✓ in All lines, the mapping pop-up, transfers. */
+  const J=bankMapJournal(sid).filter(e=>!e.undone&&(e.labels||[]).length).sort((a,b)=>(b.lastAt||b.at)-(a.lastAt||a.at)).slice(0,25);
+  if(!J.length)return h('div',{style:{fontSize:12.5,color:'var(--text3)'}},'No mapping changes yet.');
   const undo=e=>{const cur=bankRowsFor(sid).find(r=>r.id===e.rowId);if(!cur){error('That bank line is gone.');return;}if(rcLocked(sid,rcMonthKey(cur.transactionDate))){error('Signed off — reopen the month first.');return;}
+    if(typeof bankRowGuard==='function'&&bankRowGuard(sid,cur,(e.before||{}).nature||'','undo it')===null)return;
     if(!window.confirm('Undo: '+(e.labels||[]).join(', ')+'?'))return;try{undoBankMapping(sid,e,cur);toast('Undone','success');bump(x=>x+1);onDone&&onDone();}catch(x){error((x&&x.message)||'Could not undo');}};
   return rcTable(['When','Line','Change','By',''],J.map(e=>[new Date(e.lastAt||e.at).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}),(e.date||'')+' '+RC_M(e.amount),(e.labels||[]).join(', ').replace(/Reconcile: /g,''),e.lastBy||e.by||'',
     h('button',{className:'btn btn-ghost btn-sm',onClick:()=>undo(e)},'↶ Undo')]));

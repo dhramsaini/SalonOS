@@ -42,6 +42,7 @@ function bmaSuggestedRules(sid){
   return Object.entries(g).filter(([k,e])=>e.months.size>=2&&!dismissed.has(k)&&!matchBankRule(sid,e.sample,rules)).map(([k,e])=>({key:k,...e,months:e.months.size})).sort((a,b)=>b.n-a.n);
 }
 function bmaApproveRule(sid,s){addBankRule(sid,{side:s.side,contains:s.payee,nature:s.nature,...(s.vendorOverride?{vendorOverride:s.vendorOverride}:{}),auto:true});}
+function bmaRestoreRule(sid,key){bmaSave(sid,'salonos_bank_rule_dismissed',bmaStore(sid,'salonos_bank_rule_dismissed',[]).filter(k=>k!==key));}
 function bmaDismissRule(sid,s){const d=bmaStore(sid,'salonos_bank_rule_dismissed',[]);d.push(s.key);bmaSave(sid,'salonos_bank_rule_dismissed',d.slice(-300));}
 // ── 5 ──
 function bmaExpected(sid){const t=new Date();let rec=[];try{rec=typeof bankRecurringExpected==='function'?bankRecurringExpected(sid,t.getFullYear(),t.getMonth()):[];}catch(e){}
@@ -69,7 +70,7 @@ function bmaMappedBy(r,jIdx){
   if(r.vendorAdvance&&!r.linkedInvoice)how='Advance';
   const when=e?new Date(e.lastAt||e.at).toLocaleDateString('en-GB'):'';return{how,by:e?(e.lastBy||e.by||''):'',when,text:how+(e?' · '+(e.lastBy||e.by||'')+' · '+when:'')};}
 // ── 8 ──
-function bmaAccuracyAll(){return(typeof SALONS!=='undefined'?SALONS:[]).filter(s=>s&&s.status!=='Inactive').map(s=>({s,a:typeof rcAccuracy==='function'?rcAccuracy(s.id):null}));}
+function bmaAccuracyAll(){return(typeof bankSeeOutlets==='function'?bankSeeOutlets():[]).map(s=>({s,a:typeof rcAccuracy==='function'?rcAccuracy(s.id):null}));}
 // ── 9 ──
 function bmaBankMonthIssues(sid,y,m){
   const rows=(bankRowsFor(sid)||[]).filter(r=>r&&(Number(r.debit)>0||Number(r.credit)>0));if(!rows.length)return[]; // outlet doesn't use bank statements
@@ -106,10 +107,11 @@ function BankAutomationPanel({sid,onNavTab}){
   const miss=bmaMissingDetails(sid);const po=bmaPayouts(sid);const sugg=bmaSuggestedRules(sid);const ex=bmaExpected(sid);const tpls=bmaTemplates(sid);
   const rows=bankRowsFor(sid)||[];const splitRows=rows.filter(r=>r&&r.nature==='Split'&&typeof bankRowSplits==='function'&&bankRowSplits(r)).slice(-30).reverse();
   const acc=typeof rcAccuracy==='function'?rcAccuracy(sid):null;const sureAt=typeof rcSureAt==='function'?Math.round(rcSureAt(sid)*100):90;
-  const outlets=(typeof SALONS!=='undefined'?SALONS:[]).filter(s=>s&&s.status!=='Inactive'&&(bankRowsFor(s.id)||[]).length);
+  const outlets=(typeof bankSeeOutlets==='function'?bankSeeOutlets():[]).filter(s=>(bankRowsFor(s.id)||[]).length);
   const exAll=outlets.map(s=>({s,e:bmaExceptions(s.id)})).filter(x=>x.e.old||x.e.big||x.e.dups||x.e.late||x.e.dues);
   const exText=bmaExceptionsText(exAll);
   const on=id=>typeof controlOn==='function'&&controlOn(id,sid);
+  const ro=()=>typeof mcRO==='function'&&mcRO(sid);const dismissed=bmaStore(sid,'salonos_bank_rule_dismissed',[]);
   return h('div',{key:k},
     BmaCard({title:'⚙ Automation switches for this outlet',sub:'Change them in Master Settings → 🎛 Controls → Bank mapping (per outlet or for all).',children:
       h('div',{style:{display:'flex',flexWrap:'wrap',gap:6}},BMA_SWITCHES.map(([id,l])=>h('span',{key:id,className:'bsm-badge '+(on(id)?'bsm-sure':'bsm-done'),style:{fontSize:11.5,padding:'4px 9px'}},(on(id)?'● On · ':'○ Off · ')+l)))}),
@@ -126,15 +128,18 @@ function BankAutomationPanel({sid,onNavTab}){
     BmaCard({title:'🧾 Payment files waiting for their bank debit',sub:'Payments in files made in Bank Payment Template link by themselves when the debit appears (Reconcile, Sure).',children:
       h('div',null,h('div',{style:{fontSize:13,marginBottom:6}},po.all?po.matched+' of '+po.all+' payments matched to the statement'+(po.late.length?' · ':''):'No payment files made yet.',po.late.length?h('b',{style:{color:'#b45309'}},po.late.length+' not seen after 3 days'):null),
         po.pending.length?bmaTable(['Made on','Payee','For','Amount'],po.pending.slice(-30).reverse().map(p=>[new Date(p.at).toLocaleDateString('en-GB'),p.name||p.payee||'—',p.what||p.kind||'',BMA_M(p.amount)]),[3]):null)}),
-    BmaCard({title:'📏 Suggested rules ('+sugg.length+')',sub:'The same payee mapped the same way in 2 or more months. Approve to make a rule — new lines are then mapped on upload (Controls → Apply your rules).',children:
+    BmaCard({title:'📏 Suggested rules ('+sugg.length+')',sub:'The same payee mapped the same way in 2 or more months. Approve to make a rule — new lines are then mapped on upload (Controls → Apply your rules).',children:h('div',null,
       sugg.length?bmaTable(['Side','Payee (narration has)','Map as','Months','Lines',''],sugg.slice(0,40).map(s=>[s.side,s.payee,s.nature+(s.vendorOverride?' · '+s.vendorOverride:''),s.months,s.n,
-        h('span',{style:{display:'flex',gap:4}},h('button',{className:'btn btn-primary btn-sm',onClick:()=>{bmaApproveRule(sid,s);toast('Rule made: '+s.payee+' → '+s.nature,'success');re();}},'✓ Make rule'),
-          h('button',{className:'btn btn-ghost btn-sm',onClick:()=>{bmaDismissRule(sid,s);re();}},'Not a rule'))]),[3,4]):h('div',{style:{fontSize:12.5,color:'var(--text3)'}},'No new rules to suggest.')}),
+        h('span',{style:{display:'flex',gap:4}},h('button',{className:'btn btn-primary btn-sm',onClick:()=>{if(ro())return;bmaApproveRule(sid,s);toast('Rule made: '+s.payee+' → '+s.nature,'success');re();}},'✓ Make rule'),
+          h('button',{className:'btn btn-ghost btn-sm',onClick:()=>{if(ro())return;bmaDismissRule(sid,s);re();}},'Not a rule'))]),[3,4]):h('div',{style:{fontSize:12.5,color:'var(--text3)'}},'No new rules to suggest.'),
+      /* Dismissed by mistake? Bring it back. */
+      dismissed.length?h('details',{style:{marginTop:8}},h('summary',{style:{cursor:'pointer',fontSize:12}},'Marked “Not a rule” ('+dismissed.length+')'),
+        bmaTable(['Side','Payee','Map as',''],dismissed.slice().reverse().slice(0,60).map(k=>{const [sd,py,nt,vn]=String(k).split('|');return[sd,py,nt+(vn?' · '+vn:''),h('button',{className:'btn btn-ghost btn-sm','data-rule-restore':k,onClick:()=>{if(ro())return;bmaRestoreRule(sid,k);re();}},'↶ Suggest again')];}))):null)}),
     BmaCard({title:'📅 Expected payments this month',sub:'Paid in 3 of the last 4 months at a steady amount, plus statutory dues past their date.',children:
       h('div',null,ex.recurring.length?bmaTable(['Nature','Payee','Usual','Day','Status'],ex.recurring.map(r=>[r.nature,String(r.who).slice(0,40),BMA_M(r.amount),r.day,h('span',{style:{color:r.late?'var(--red)':'var(--text2)'}},r.status)]),[2,3]):h('div',{style:{fontSize:12.5,color:'var(--text3)'}},'Nothing recurring expected yet (needs 3 months of mapped lines).'),
         ex.dues.length?h('div',{style:{marginTop:8}},bmaTable(['Due','Type','Amount'],ex.dues.slice(0,20).map(d=>[String(d.dueDate||d.due||''),d.type||d.label||'',BMA_M(d.amount)]),[2])):null)}),
     BmaCard({title:'✂ Split templates ('+tpls.length+')',sub:'Save how a payment is split once; the same payee’s next line is offered the same split in Suggested match.',children:
-      h('div',null,tpls.length?bmaTable(['Payee','Split',''],tpls.map(t=>[t.name,t.parts.map(p=>p.nature+' '+(Math.round(p.pct*100)/100)+'%').join(' + '),h('button',{className:'btn btn-ghost btn-sm',onClick:()=>{bmaSave(sid,BMA_TPL,tpls.filter(x=>x.id!==t.id));re();}},'Remove')])):null,
+      h('div',null,tpls.length?bmaTable(['Payee','Split',''],tpls.map(t=>[t.name,t.parts.map(p=>p.nature+' '+(Math.round(p.pct*100)/100)+'%').join(' + '),h('button',{className:'btn btn-ghost btn-sm',onClick:()=>{if(ro())return;bmaSave(sid,BMA_TPL,tpls.filter(x=>x.id!==t.id));re();}},'Remove')])):null,
         splitRows.length?h('div',{style:{marginTop:8}},h('div',{style:{fontSize:11.5,fontWeight:700,color:'var(--text3)',margin:'4px 0'}},'SAVE FROM A SPLIT LINE'),bmaTable(['Date','Narration','Split',''],splitRows.map(r=>[r.transactionDate,String(r.description||'').slice(0,40),(r.splits||[]).map(s=>s.nature).join(' + '),
-          h('button',{className:'btn btn-ghost btn-sm',onClick:()=>{const e=bmaTemplateFromRow(sid,r);if(e)toast(e,'warning');else{toast('Template saved','success');re();}}},'＋ Save as template')]))):h('div',{style:{fontSize:12,color:'var(--text3)',marginTop:6}},'Split a line in All lines first (Nature → Split); it then shows here to save.'))}));
+          h('button',{className:'btn btn-ghost btn-sm',onClick:()=>{if(ro())return;const e=bmaTemplateFromRow(sid,r);if(e)toast(e,'warning');else{toast('Template saved','success');re();}}},'＋ Save as template')]))):h('div',{style:{fontSize:12,color:'var(--text3)',marginTop:6}},'Split a line in All lines first (Nature → Split); it then shows here to save.'))}));
 }

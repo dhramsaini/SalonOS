@@ -68,7 +68,10 @@ function msmeSaveOk(form){
 }
 
 // ════════════ Vendors ════════════
-function mcTermDays(v){const t=String((v&&v.terms)||'30 days');if(/advance/i.test(t))return 0;const n=parseInt(t,10);return isNaN(n)?30:n;}
+function mcTermDays(v){if(typeof vendorTermDays==='function')return vendorTermDays(v);const t=String((v&&v.terms)||'30 days');if(/advance|immediate/i.test(t))return 0;const n=parseInt(t,10);return isNaN(n)?30:n;}
+/* View-only on this outlet's bank (js/33): alert and stop. */
+function mcRO(sid){if(typeof bankMapReadOnly==='function'&&bankMapReadOnly(sid)){window.alert('View only — you can’t change this outlet’s bank records.');return true;}return false;}
+function mcEsc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);}
 function mcPaid(inv){return(inv.payments||[]).reduce((s,p)=>s+(Number(p.paidAmount)||0),0);}
 // Unpaid bills with dates: [{inv, vendor, bal, billIso, dueIso, age, overdue, msme:{limit,dueIso,left}|null}]
 function mcOpenBills(sid){
@@ -220,10 +223,11 @@ function mcCashDeposits(sid,days){
   const today=mcToday();const from=mcAdd(today,-(days||60));const S=mcSales(sid);
   const dse=Object.keys(S).filter(d=>d>=from&&d<=today&&Number((S[d]||{})[11])>0).sort().map(d=>({d,amt:Number(S[d][11])}));
   const bank=(bankRowsFor(sid)||[]).filter(mcIsCashDep).map(r=>({r,d:mcIso(r.transactionDate),amt:Number(r.credit)})).filter(x=>x.d&&x.d>=mcAdd(from,-3));
-  const used=new Set();const out=[];
-  dse.forEach(x=>{let b=bank.find(b=>!used.has(b)&&Math.abs(b.amt-x.amt)<=1&&mcDiff(x.d,b.d)>=0&&mcDiff(x.d,b.d)<=5);let st='ok';
-    if(!b){b=bank.find(b=>!used.has(b)&&mcDiff(x.d,b.d)>=0&&mcDiff(x.d,b.d)<=3);if(b)st='differs';}
-    if(b)used.add(b);const age=mcDiff(x.d,today);out.push({...x,b,st:b?st:age<=2?'wait':'missing',age});});
+  const used=new Set();const hit=new Map();
+  /* Exact amounts first for every day, so a near-amount guess never takes another day's own deposit. */
+  dse.forEach(x=>{const b=bank.find(b=>!used.has(b)&&Math.abs(b.amt-x.amt)<=1&&mcDiff(x.d,b.d)>=0&&mcDiff(x.d,b.d)<=5);if(b){used.add(b);hit.set(x,[b,'ok']);}});
+  dse.forEach(x=>{if(hit.has(x))return;const b=bank.find(b=>!used.has(b)&&mcDiff(x.d,b.d)>=0&&mcDiff(x.d,b.d)<=3);if(b){used.add(b);hit.set(x,[b,'differs']);}});
+  const out=dse.map(x=>{const hb=hit.get(x);const b=hb?hb[0]:null;const age=mcDiff(x.d,today);return{...x,b,st:b?hb[1]:age<=2?'wait':'missing',age};});
   const extra=bank.filter(b=>!used.has(b)&&b.d>=from);
   return{list:out,extra};
 }
@@ -240,18 +244,23 @@ function CashDepositCheck({sid}){
 // ── Cheque register ──
 function mcCheques(sid){const v=mcGet(sid,'salonos_cheque_register',[]);return Array.isArray(v)?v:[];}
 function mcChequeStatus(sid,list){
-  const rows=(bankRowsFor(sid)||[]).filter(r=>Number(r.debit)>0);const used=new Set();const today=mcToday();
-  return list.map(c=>{if(c.status==='cancelled')return{...c,st:'cancelled'};const no=String(c.no||'').replace(/\D/g,'');
-    const r=rows.find(r=>!used.has(r.id)&&Math.abs(Number(r.debit)-Number(c.amount))<=1&&mcIso(r.transactionDate)>=c.date&&no.length>=4&&(String(r.refNo||'').replace(/\D/g,'').endsWith(no)||String(r.description||'').includes(no)))
-      ||rows.find(r=>!used.has(r.id)&&Math.abs(Number(r.debit)-Number(c.amount))<=1&&mcIso(r.transactionDate)>=c.date&&/chq|cheque|clg|clearing/i.test(String(r.description||'')));
-    if(r){used.add(r.id);return{...c,st:'cleared',on:mcIso(r.transactionDate)};}const age=mcDiff(c.date,today);return{...c,st:age>90?'stale':'issued',age};});
+  const rows=(bankRowsFor(sid)||[]).filter(r=>Number(r.debit)>0).slice().sort((a,b)=>String(mcIso(a.transactionDate)).localeCompare(String(mcIso(b.transactionDate))));const used=new Set();const today=mcToday();const got=new Map();
+  const amtOk=(r,c)=>Math.abs(Number(r.debit)-Number(c.amount))<=1&&mcIso(r.transactionDate)>=c.date;
+  const live=list.filter(c=>c.status!=='cancelled');
+  /* Cheque number first for every cheque, then (oldest cheque first) amount + a cheque / clearing narration. */
+  live.forEach(c=>{const no=String(c.no||'').replace(/\D/g,'');if(no.length<4)return;const r=rows.find(r=>!used.has(r.id)&&amtOk(r,c)&&(String(r.refNo||'').replace(/\D/g,'').endsWith(no)||String(r.description||'').includes(no)));if(r){used.add(r.id);got.set(c,r);}});
+  live.slice().sort((a,b)=>String(a.date).localeCompare(String(b.date))).forEach(c=>{if(got.has(c))return;const r=rows.find(r=>!used.has(r.id)&&amtOk(r,c)&&/chq|cheque|clg|clearing/i.test(String(r.description||'')));if(r){used.add(r.id);got.set(c,r);}});
+  return list.map(c=>{if(c.status==='cancelled')return{...c,st:'cancelled'};const r=got.get(c);
+    if(r)return{...c,st:'cleared',on:mcIso(r.transactionDate)};const age=mcDiff(c.date,today);return{...c,st:age>90?'stale':'issued',age};});
 }
 function ChequeRegister({sid}){
   const h=React.createElement;const [k,setK]=useState(0);const list=mcChequeStatus(sid,mcCheques(sid));const [f,setF]=useState({no:'',date:mcToday(),payee:'',amount:''});
   const save=L=>{mcSet(sid,'salonos_cheque_register',L);setK(x=>x+1);};
-  const add=()=>{if(!String(f.no).trim()||!(Number(f.amount)>0)||!f.payee.trim()){window.alert('Enter cheque no., payee and amount.');return;}
+  const add=()=>{if(mcRO(sid))return;if(!String(f.no).trim()||!(Number(f.amount)>0)||!f.payee.trim()){window.alert('Enter cheque no., payee and amount.');return;}
     save([...mcCheques(sid),{id:'CQ'+Date.now().toString(36),no:String(f.no).trim(),date:f.date,payee:f.payee.trim(),amount:Number(f.amount),status:'issued',by:(currentSessionUser()||{}).name||'',at:new Date().toISOString()}]);mcAudit(sid,'Cheque issued','Cheque '+f.no+' to '+f.payee+' '+MC_M(f.amount));setF({no:'',date:mcToday(),payee:'',amount:''});};
-  const cancel=c=>{if(!window.confirm('Mark cheque '+c.no+' ('+c.payee+', '+MC_M(c.amount)+') as cancelled?'))return;save(mcCheques(sid).map(x=>x.id===c.id?{...x,status:'cancelled',cancelledOn:mcToday()}:x));mcAudit(sid,'Cheque cancelled','Cheque '+c.no);};
+  const cancel=c=>{if(mcRO(sid))return;if(!window.confirm('Mark cheque '+c.no+' ('+c.payee+', '+MC_M(c.amount)+') as cancelled?'))return;save(mcCheques(sid).map(x=>x.id===c.id?{...x,status:'cancelled',cancelledOn:mcToday()}:x));mcAudit(sid,'Cheque cancelled','Cheque '+c.no);};
+  /* A cheque entered by mistake (wrong number / amount) — remove it; it can be added again correctly. */
+  const del=c=>{if(mcRO(sid))return;if(!window.confirm('Delete cheque '+c.no+' ('+c.payee+', '+MC_M(c.amount)+') entered by mistake? Use Cancel instead for a cheque that was really issued.'))return;save(mcCheques(sid).filter(x=>x.id!==c.id));mcAudit(sid,'Cheque deleted','Cheque '+c.no+' '+c.payee+' '+MC_M(c.amount));};
   const pend=list.filter(c=>c.st==='issued'||c.st==='stale');const stale=list.filter(c=>c.st==='stale');
   const inp=(key,ph,ext)=>h('input',{className:'form-control',style:{width:ext&&ext.w||120},placeholder:ph,type:ext&&ext.type||'text',value:f[key],onChange:e=>setF(x=>({...x,[key]:e.target.value}))});
   return McCard({title:'🧾 Cheque register',sub:'Note each cheque you issue. It clears by itself when the bank debit appears (cheque no. or amount). Older than 90 days and not cleared = stale: cancel or reissue it.',children:h('div',{key:k},
@@ -259,17 +268,26 @@ function ChequeRegister({sid}){
     mcStats([mcStat('Not cleared',pend.length+' · '+MC_M(pend.reduce((t,c)=>t+Number(c.amount),0)),pend.length?'#b45309':undefined),mcStat('Stale (90+ days)',stale.length,stale.length?'var(--red)':undefined),mcStat('Cleared',list.filter(c=>c.st==='cleared').length,'var(--green)')]),
     list.length?mcTable(['Cheque','Issued','Payee','Amount','Status',''],list.slice().reverse().map(c=>[c.no,mcDmy(c.date),c.payee,MC_M(c.amount),
       c.st==='cleared'?mcTag('✓ cleared '+mcDmy(c.on),'green'):c.st==='cancelled'?mcTag('cancelled','grey'):c.st==='stale'?mcTag('stale · '+c.age+' days','red'):mcTag('not cleared · '+c.age+' days','amber'),
-      c.st==='issued'||c.st==='stale'?h('button',{className:'btn btn-ghost btn-sm',onClick:()=>cancel(c)},'Cancel'):'']),{right:[3]}):mcEmpty('No cheques noted yet.'))});
+      c.st==='issued'||c.st==='stale'?h('span',{style:{display:'flex',gap:4}},h('button',{className:'btn btn-ghost btn-sm',onClick:()=>cancel(c)},'Cancel'),h('button',{className:'btn btn-ghost btn-sm','data-cq-del':c.id,title:'Entered by mistake',onClick:()=>del(c)},'Delete')):'']),{right:[3]}):mcEmpty('No cheques noted yet.'))});
 }
 // ── 30-day cash forecast ──
 function mcBankBalance(sid){const rows=bankRowsFor(sid)||[];try{if(typeof mbLatestBalance==='function'){const b=mbLatestBalance(sid,rows);if(b)return b;}}catch(e){}
   const L=rows.map(r=>({iso:mcIso(r.transactionDate),b:r.closingBalance})).filter(x=>x.iso&&x.b!==''&&x.b!=null&&!isNaN(mcNum(x.b))).sort((a,b)=>a.iso.localeCompare(b.iso));return L.length?{b:mcNum(L[L.length-1].b),iso:L[L.length-1].iso}:null;}
 function mcForecast(sid){
   const today=mcToday();const end=mcAdd(today,30);const out=[];
-  const overdue=[];mcOpenBills(sid).forEach(b=>{const x={d:b.dueIso<today?today:b.dueIso,what:'Vendor invoice '+(b.inv.invoiceNo||'')+' — '+(b.vendor?b.vendor.name:''),amt:b.bal,kind:'Vendor'};if(b.dueIso<today)overdue.push({...x,kind:'Vendor (overdue)'});else if(b.dueIso<=end)out.push(x);});
+  const overdue=[];const advLeft={...(typeof vendorAdvancesFor==='function'?vendorAdvancesFor(sid):{})};const bills=mcOpenBills(sid).sort((a,b)=>a.dueIso.localeCompare(b.dueIso));
+  const billVendors=new Set();const billCats=new Set();
+  bills.forEach(b=>{/* an advance already paid to the vendor is set off against its bills, oldest due first */
+    const vid=b.vendor?b.vendor.id:b.inv.vendorId;const a=Math.min(advLeft[vid]||0,b.bal);if(a>0){advLeft[vid]-=a;b={...b,bal:Math.round((b.bal-a)*100)/100};}if(b.bal<=0.5)return;
+    if(b.vendor)billVendors.add(String(b.vendor.name).toLowerCase());if(b.inv.category)billCats.add(String(b.inv.category).toLowerCase());
+    const na=typeof invoiceNeedsApproval==='function'&&invoiceNeedsApproval(b.inv,sid);
+    const x={d:b.dueIso<today?today:b.dueIso,what:'Vendor invoice '+(b.inv.invoiceNo||'')+' — '+(b.vendor?b.vendor.name:'')+(a>0?' (after advance '+MC_M(a)+')':'')+(na?' · awaiting approval':''),amt:b.bal,kind:'Vendor'};if(b.dueIso<today)overdue.push({...x,kind:'Vendor (overdue)'});else if(b.dueIso<=end)out.push(x);});
   try{(allDueItemsFor(sid)||[]).forEach(d=>{if(!d||d.paid||d.status==='done'||!(Number(d.amount)>0))return;const due=mcIso(d.dueDate||d.due);if(!due||due>end)return;if(/vendor/i.test(String(d.type||d.category||''))||/^vendor|^vinv/i.test(String(d.id||'')))return;
     out.push({d:due<today?today:due,what:String(d.label||d.title||d.type||'Due')+(d.period?' '+d.period:''),amt:Number(d.amount),kind:'Statutory / salary'});});}catch(e){}
-  try{const t=new Date();(bankRecurringExpected(sid,t.getFullYear(),t.getMonth())||[]).forEach(r=>{if(r.pendingId||/vendor/i.test(r.nature))return;const d=mcAdd(today.slice(0,8)+'01',r.day-1);out.push({d:d<today?today:d,what:'Usual '+r.nature+' — '+String(r.who).slice(0,30),amt:r.amount,kind:'Recurring'});});}catch(e){}
+  try{const t=new Date();(bankRecurringExpected(sid,t.getFullYear(),t.getMonth())||[]).forEach(r=>{if(r.pendingId||/vendor/i.test(r.nature))return;
+    /* Salary and statutory payments come from the dues above, and a payee with an open bill from the bills — not twice. */
+    if(/^(Salary|Incentive|Daily Incentive|Advance Salary)$/.test(r.nature)||/\b(PF|EPF|ESI|ESIC|TDS|GST|Professional Tax|PT)\b/i.test(r.nature))return;
+    const who=String(r.who||'').toLowerCase();if(billCats.has(String(r.nature).toLowerCase())||[...billVendors].some(v=>v&&(who.includes(v)||v.includes(who))))return;const d=mcAdd(today.slice(0,8)+'01',r.day-1);out.push({d:d<today?today:d,what:'Usual '+r.nature+' — '+String(r.who).slice(0,30),amt:r.amount,kind:'Recurring'});});}catch(e){}
   const rows=bankRowsFor(sid)||[];const from=mcAdd(today,-30);const inc=rows.filter(r=>{const i=mcIso(r.transactionDate);return i>=from&&i<=today&&Number(r.credit)>0&&/Settlement|Cash Deposit|Collection/.test(String(r.nature||''));}).reduce((t,r)=>t+Number(r.credit),0);
   return{out:out.sort((a,b)=>a.d.localeCompare(b.d)),overdue,inPerDay:inc/30,bal:mcBankBalance(sid)};
 }
@@ -293,41 +311,52 @@ function BankBrs({sid,salon}){
   const rows=bankRowsFor(sid)||[];const bal=(()=>{try{if(typeof mbLatestBalance==='function')return mbLatestBalance(sid,rows,end);}catch(e){}return null;})();
   const un=typeof unmappedBankLinesFor==='function'?unmappedBankLinesFor(sid,y,m-1,rows):[];
   const chq=mcChequeStatus(sid,mcCheques(sid)).filter(c=>c.date<=end&&c.st!=='cancelled'&&!(c.st==='cleared'&&c.on<=end));
-  const dep=mcCashDeposits(sid,400).list.filter(x=>x.d<=end&&x.d>=ym+'-01'&&!(x.b&&x.b.d<=end));
+  /* cash in transit: any deposit up to month end not credited by then (an earlier month's too) */
+  const dep=mcCashDeposits(sid,400).list.filter(x=>x.d<=end&&!(x.b&&x.b.d<=end));
   const depT=dep.reduce((s,x)=>s+x.amt,0),chqT=chq.reduce((s,c)=>s+Number(c.amount),0);const books=bal?bal.b+depT-chqT:null;
   const so=(mcGet(sid,'salonos_brs_signoff',{})||{})[ym];
-  const sign=()=>{if(un.length&&!window.confirm(un.length+' line(s) of this month are still unmapped. Sign off anyway?'))return;const all=mcGet(sid,'salonos_brs_signoff',{})||{};const u=currentSessionUser()||{};all[ym]={by:u.name||u.email||'',at:new Date().toISOString(),bank:bal?bal.b:null,books};mcSet(sid,'salonos_brs_signoff',all);mcAudit(sid,'BRS signed off',ym+' bank '+MC_M(bal?bal.b:0));setK(x=>x+1);};
+  const isSA=typeof isSuperAdminUser==='function'&&isSuperAdminUser(currentSessionUser());
+
+  /* Signed off, but the bank balance or the unmapped lines have changed since. */
+  const changed=so&&((so.bank!=null&&bal&&Math.abs(so.bank-bal.b)>0.5)||(so.unmapped!=null&&so.unmapped!==un.length));
+  const reopen=()=>{if(!isSA){window.alert('Only a Super Admin can reopen a signed-off BRS.');return;}if(!window.confirm('Reopen the BRS of '+ym+' for a fresh sign-off?'))return;const all=mcGet(sid,'salonos_brs_signoff',{})||{};delete all[ym];mcSet(sid,'salonos_brs_signoff',all);mcAudit(sid,'BRS reopened',ym);setK(x=>x+1);};
+  const sign=()=>{if(mcRO(sid))return;if(un.length&&!window.confirm(un.length+' line(s) of this month are still unmapped. Sign off anyway?'))return;const all=mcGet(sid,'salonos_brs_signoff',{})||{};const u=currentSessionUser()||{};all[ym]={by:u.name||u.email||'',at:new Date().toISOString(),bank:bal?bal.b:null,books,unmapped:un.length};mcSet(sid,'salonos_brs_signoff',all);mcAudit(sid,'BRS signed off',ym+' bank '+MC_M(bal?bal.b:0));setK(x=>x+1);};
   const print=()=>{const tr=(a,b,c)=>'<tr><td>'+a+'</td><td>'+(b||'')+'</td><td style="text-align:right">'+(c||'')+'</td></tr>';const w=window.open('','_blank');if(!w)return;
-    w.document.write('<html><head><title>BRS '+ym+'</title><style>body{font-family:Arial;padding:24px;font-size:13px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:5px 8px}h2{margin:0}</style></head><body><h2>Bank Reconciliation Statement</h2><p>'+mcName(salon)+' — as on '+mcDmy(end)+'</p><table>'
-      +tr('<b>Balance as per bank statement</b>','',bal?MC_M(bal.b):'—')+tr('Add: cash deposited, not yet credited by the bank',dep.map(x=>mcDmy(x.d)+' '+MC_M(x.amt)).join(', '),MC_M(depT))+tr('Less: cheques issued, not yet presented',chq.map(c=>c.no+' '+c.payee+' '+MC_M(c.amount)).join(', '),MC_M(chqT))
-      +tr('<b>Balance as per books</b>','',books!=null?MC_M(books):'—')+tr('Unmapped bank lines this month',String(un.length),MC_M(un.reduce((s,x)=>s+x.credit-x.debit,0)))+'</table><br><p>Prepared by: ________________ &nbsp;&nbsp; Checked by: '+(so?so.by+' on '+new Date(so.at).toLocaleDateString('en-GB'):'________________')+'</p></body></html>');w.document.close();w.print();};
+    w.document.write('<html><head><title>BRS '+ym+'</title><style>body{font-family:Arial;padding:24px;font-size:13px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:5px 8px}h2{margin:0}</style></head><body><h2>Bank Reconciliation Statement</h2><p>'+mcEsc(mcName(salon))+' — as on '+mcDmy(end)+'</p><table>'
+      +tr('<b>Balance as per bank statement</b>','',bal?MC_M(bal.b):'—')+tr('Add: cash deposited, not yet credited by the bank',dep.map(x=>mcDmy(x.d)+' '+MC_M(x.amt)).join(', '),MC_M(depT))+tr('Less: cheques issued, not yet presented',mcEsc(chq.map(c=>c.no+' '+c.payee+' '+MC_M(c.amount)).join(', ')),MC_M(chqT))
+      +tr('<b>Balance as per books</b>','',books!=null?MC_M(books):'—')+tr('Unmapped bank lines this month',String(un.length),MC_M(un.reduce((s,x)=>s+x.credit-x.debit,0)))+'</table><br><p>Prepared by: ________________ &nbsp;&nbsp; Checked by: '+(so?mcEsc(so.by)+' on '+new Date(so.at).toLocaleDateString('en-GB'):'________________')+'</p></body></html>');w.document.close();w.print();};
   return McCard({title:'⚖ Bank reconciliation statement (BRS)',sub:'Bank balance at month end, adjusted for cash in transit and cheques not yet presented, with the month’s unmapped lines. Print it and sign it off each month.',
     right:[h('input',{key:'m',type:'month',className:'form-control',style:{width:160},value:ym,onChange:e=>e.target.value&&setYm(e.target.value)}),h('button',{key:'p',className:'btn btn-ghost btn-sm',onClick:print},'🖨 Print'),
-      so?h('span',{key:'s'},mcTag('✓ signed off by '+so.by,'green')):h('button',{key:'s',className:'btn btn-primary btn-sm',onClick:sign},'✓ Sign off')],
-    children:h('div',{key:k},mcTable(['','Details','Amount'],[['Balance as per bank statement',bal?'last balance on or before '+mcDmy(end):'no balance in the statement',bal?MC_M(bal.b):'—'],
+      so?h('span',{key:'s',style:{display:'flex',gap:6,alignItems:'center'}},mcTag(changed?'⚠ changed since sign-off by '+so.by:'✓ signed off by '+so.by,changed?'amber':'green'),isSA?h('button',{className:'btn btn-ghost btn-sm','data-brs-reopen':'1',onClick:reopen},'Reopen'):null):h('button',{key:'s',className:'btn btn-primary btn-sm',onClick:sign},'✓ Sign off')],
+    children:h('div',{key:k},changed?h('div',{'data-brs-changed':'1',style:{fontSize:12.5,color:'#b45309',marginBottom:8}},'⚠ Since the sign-off'+(so.bank!=null&&bal&&Math.abs(so.bank-bal.b)>0.5?' the bank balance moved from '+MC_M(so.bank)+' to '+MC_M(bal.b):'')+(so.unmapped!=null&&so.unmapped!==un.length?(so.bank!=null&&bal&&Math.abs(so.bank-bal.b)>0.5?' and':'')+' unmapped lines went from '+so.unmapped+' to '+un.length:'')+' — check and sign off again (a Super Admin can reopen it).'):null,mcTable(['','Details','Amount'],[['Balance as per bank statement',bal?'last balance on or before '+mcDmy(end):'no balance in the statement',bal?MC_M(bal.b):'—'],
       ['Add: cash deposited, not yet in the bank',dep.length?dep.map(x=>mcDmy(x.d)+' '+MC_M(x.amt)).join(', '):'none',MC_M(depT)],['Less: cheques not yet presented',chq.length?chq.map(c=>c.no+' '+c.payee).join(', '):'none',MC_M(chqT)],
       {cells:[h('b',null,'Balance as per books'),'',h('b',null,books!=null?MC_M(books):'—')]},{cells:['Unmapped lines this month',un.length?un.length+' line(s) — map them in All lines':'✓ none',un.length?MC_M(un.reduce((s,x)=>s+x.credit-x.debit,0)):'—'],__bg:un.length?'rgba(217,119,6,.07)':undefined}],{right:[2]}))});
 }
 // ── Transfers between outlets ──
 function mcTransferPairs(sid){
   const today=mcToday();const from=mcAdd(today,-120);const open=r=>r&&(!r.nature||r.nature==='Transfer')&&!r.transferPair;const mine=(bankRowsFor(sid)||[]).filter(r=>open(r)&&mcIso(r.transactionDate)>=from);
-  const others=(typeof SALONS!=='undefined'?SALONS:[]).filter(s=>s&&s.id!==sid&&s.status!=='Inactive').map(s=>({s,rows:(bankRowsFor(s.id)||[]).filter(r=>open(r)&&mcIso(r.transactionDate)>=mcAdd(from,-3))}));
+  const others=(typeof bankOtherOutlets==='function'?bankOtherOutlets(sid):[]).map(s=>({s,rows:(bankRowsFor(s.id)||[]).filter(r=>open(r)&&mcIso(r.transactionDate)>=mcAdd(from,-3))}));
   const used=new Set();const out=[];
   mine.forEach(r=>{const out1=Number(r.debit)>0;const amt=out1?Number(r.debit):Number(r.credit);if(!(amt>0))return;const d=mcIso(r.transactionDate);
-    for(const o of others){const x=o.rows.find(x=>!used.has(o.s.id+'|'+x.id)&&Math.abs((out1?Number(x.credit):Number(x.debit))-amt)<=0.5&&Math.abs(mcDiff(d,mcIso(x.transactionDate)))<=2);
-      if(x){used.add(o.s.id+'|'+x.id);out.push({r,x,o:o.s,out:out1,amt});break;}}});
+    /* Same amount on the other side within 2 days; the closest date wins, and a narration naming a transfer / the other outlet is marked. */
+    let best=null;for(const o of others){o.rows.forEach(x=>{if(used.has(o.s.id+'|'+x.id)||Math.abs((out1?Number(x.credit):Number(x.debit))-amt)>0.5)return;const gap=Math.abs(mcDiff(d,mcIso(x.transactionDate)));if(gap>2)return;
+      if(!best||gap<best.gap)best={x,o:o.s,gap};});}
+    if(best){used.add(best.o.id+'|'+best.x.id);const nm=mcName(best.o).toLowerCase().split(/\s+/).filter(w=>w.length>3);const txt=(String(r.description||'')+' '+String(best.x.description||'')).toLowerCase();
+      out.push({r,x:best.x,o:best.o,out:out1,amt,hint:/self|own a\/?c|transfer|trf|inter/i.test(txt)||nm.some(w=>txt.includes(w))});}});
   return out;
 }
 function TransferPairs({sid}){
   const h=React.createElement;const [k,setK]=useState(0);const L=mcTransferPairs(sid);
   const mark=p=>{const ym1=mcIso(p.r.transactionDate).slice(0,7),ym2=mcIso(p.x.transactionDate).slice(0,7);
     if(typeof rcLocked==='function'&&(rcLocked(sid,ym1)||rcLocked(p.o.id,ym2))){window.alert('One of these months is signed off — reopen it first.');return;}
+    {const ob=typeof bankOtherLineBlocker==='function'?bankOtherLineBlocker(p.o.id,(bankRowsFor(p.o.id)||[]).find(x=>x.id===p.x.id)):'';if(ob){window.alert('The line of '+mcName(p.o)+' can’t be changed — '+ob+'.');return;}}
+    const gx=typeof bankRowGuard==='function'?bankRowGuard(sid,(bankRowsFor(sid)||[]).find(x=>x.id===p.r.id)||p.r,'Transfer','mark it as a transfer'):{};if(gx===null)return;
     if(!window.confirm('Mark both lines as Transfer?\n\n'+mcDmy(mcIso(p.r.transactionDate))+' '+(p.out?'paid out ':'received ')+MC_M(p.amt)+' here\n'+mcDmy(mcIso(p.x.transactionDate))+' '+(p.out?'received in ':'paid out of ')+mcName(p.o)))return;
     try{journalBankMapping(sid,p.r,'Transfer pair');journalBankMapping(p.o.id,p.x,'Transfer pair');}catch(e){}
-    saveBankLineMapping(sid,p.r.id,{nature:'Transfer',transferPair:p.o.id+'|'+p.x.id});saveBankLineMapping(p.o.id,p.x.id,{nature:'Transfer',transferPair:sid+'|'+p.r.id});
+    saveBankLineMapping(sid,p.r.id,{nature:'Transfer',transferPair:p.o.id+'|'+p.x.id,...(gx||{})});saveBankLineMapping(p.o.id,p.x.id,{nature:'Transfer',transferPair:sid+'|'+p.r.id});
     mcAudit(sid,'Transfer paired',MC_M(p.amt)+' with '+mcName(p.o));setK(x=>x+1);};
-  return McCard({title:'🔁 Transfers between outlets',sub:'A payment out of this outlet’s account and the same amount received by another outlet within 2 days (lines with no Nature or Transfer). Mark the pair so neither stays unmapped.',children:h('div',{key:k},
-    L.length?mcTable(['Date','Here','Amount','Other outlet','Their date','Narration',''],L.map(p=>[mcDmy(mcIso(p.r.transactionDate)),p.out?'Paid out':'Received',MC_M(p.amt),mcName(p.o),mcDmy(mcIso(p.x.transactionDate)),String(p.r.description||'').slice(0,40),
+  return McCard({title:'🔁 Transfers between outlets',sub:'A payment out of this outlet’s account and the same amount received by another outlet you can see, within 2 days (lines with no Nature or Transfer). “Amount only” pairs share just the amount and date — compare both narrations before marking.',children:h('div',{key:k},
+    L.length?mcTable(['Date','Here','Amount','Other outlet','Their date','Narration here','Their narration',''],L.map(p=>[mcDmy(mcIso(p.r.transactionDate)),p.out?'Paid out':'Received',MC_M(p.amt),h('span',null,mcName(p.o),p.hint?' ':'',p.hint?mcTag('likely','green'):mcTag('amount only','amber')),mcDmy(mcIso(p.x.transactionDate)),String(p.r.description||'').slice(0,40),String(p.x.description||'').slice(0,40),
       h('button',{className:'btn btn-primary btn-sm',onClick:()=>mark(p)},'✓ Mark as transfer')]),{right:[2]}):mcEmpty('No matching transfers found in the last 120 days.'))});
 }
 function BankChecksPanel({sid,salon}){const h=React.createElement;return h('div',null,h(CashDepositCheck,{sid}),h(CashForecast,{sid}),h(BankBrs,{sid,salon}),h(ChequeRegister,{sid}),h(TransferPairs,{sid}));}

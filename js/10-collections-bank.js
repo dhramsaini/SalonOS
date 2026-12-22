@@ -4058,7 +4058,7 @@ function BankStatement({salon,onNavTab,view}={}){ // view: 'upload' | 'lines' (B
   const confirmAllSure=()=>{const L=sureList;if(!L.length||rcBusy||roBlock())return;
     const byKind={};L.forEach(it=>{const k=String(it.s.label||'').split(/[ ·→]/)[0]||'Other';byKind[k]=(byKind[k]||0)+1;});
     if(!window.confirm('Confirm '+L.length+' “Sure” match'+(L.length===1?'':'es')+'?\n\n'+Object.entries(byKind).map(([k,n])=>'• '+k+': '+n).join('\n')+'\n\nPossible duplicates and signed-off months are left out. Each one can be undone in To map / reconcile → ↶ Recent changes.'))return;
-    setRcBusy('all');let n=0;const errs=[];L.forEach(it=>{let e='';try{e=rcApply(salonId,it,it.s);}catch(x){e=(x&&x.message)||String(x);}if(e)errs.push((it.x.date||'')+' '+money(it.x.debit||it.x.credit)+': '+e);else n++;});setRcBusy(null);
+    setRcBusy('all');let n=0;const errs=[];L.forEach(it=>{let e='';try{e=rcApply(salonId,it,it.s,{bulk:true});}catch(x){e=(x&&x.message)||String(x);}if(e)errs.push((it.x.date||'')+' '+money(it.x.debit||it.x.credit)+': '+e);else n++;});setRcBusy(null);
     setRows(bankRowsFor(salonId));setVendorInvoices(loadVendorInvoices(salonId));setRcTick(k=>k+1);
     if(_addToast)_addToast(n+' line'+(n===1?'':'s')+' confirmed'+(errs.length?' · '+errs.length+' skipped':''),errs.length?'warning':'success',4000);if(errs.length)window.alert('Not applied:\n\n'+errs.slice(0,12).join('\n'));};
   // Month status strip: lines, % mapped, balance breaks, signed off / locked — click to show that month.
