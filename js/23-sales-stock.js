@@ -96,7 +96,10 @@ function consumptionFor(sid,y,m){
   let bills=[];try{bills=JSON.parse(cachedLocalGet(outletKey('salonos_billing_invoices',sid))||'[]')||[];}catch(e){}
   const done={};bills.filter(b=>b&&b.status!=='Cancelled'&&String(b.date).startsWith(pre)).forEach(b=>(b.items||[]).forEach(it=>{if(!s5IsProduct(it))done[it.name]=(done[it.name]||0)+(Number(it.qty)||1);}));
   const expected={};Object.entries(usage).forEach(([svc,list])=>(list||[]).forEach(u=>{expected[u.itemId]=(expected[u.itemId]||0)+(done[svc]||0)*(Number(u.qty)||0);}));
-  const actual={};loadInvLog(sid).filter(x=>x.type==='issue'&&String(x.date).startsWith(pre)).forEach(x=>{actual[x.itemId]=(actual[x.itemId]||0)+x.qty;});
+  // used = issues (net of cancelled / edited bills) + what stock counts found missing that month; with auto-issue on, issues
+  // alone always equal the standard, so the count shortage is what shows real over-use
+  const actual={};const LG=loadInvLog(sid);(typeof fdUseEntries==='function'?fdUseEntries(LG):LG).filter(x=>x.type==='issue'&&String(x.date).startsWith(pre)).forEach(x=>{actual[x.itemId]=(actual[x.itemId]||0)+(Number(x.qty)||0);});
+  LG.filter(x=>x&&x.type==='count'&&Number(x.qty)<0&&String(x.date).startsWith(pre)).forEach(x=>{actual[x.itemId]=(actual[x.itemId]||0)-Number(x.qty);});Object.keys(actual).forEach(k=>{actual[k]=Math.round(actual[k]*100)/100;});
   return loadInvItems(sid).map(i=>({i,expected:expected[i.id]||0,actual:actual[i.id]||0})).filter(x=>x.expected||x.actual).map(x=>({...x,varPct:x.expected?(x.actual/x.expected-1)*100:null}));
 }
 function InventoryTools({sid,items}){
@@ -109,7 +112,7 @@ function InventoryTools({sid,items}){
     setPoText('Purchase order — '+String(outletSettings(sid).name||'').split('—')[0].trim()+' ('+localIsoOf(new Date()).split('-').reverse().join('/')+')\n'+lines.join('\n')+'\nPlease confirm rates and delivery date.');};
   const log=loadInvLog(sid);const cutoff=localIsoOf(new Date(Date.now()-90*864e5));
   const lastMove=id=>log.filter(x=>x.itemId===id).reduce((a,x)=>x.date>a?x.date:a,'');
-  const dead=items.filter(i=>Number(i.qty)>0&&(lastMove(i.id)||'')<cutoff).map(i=>({i,last:lastMove(i.id),value:(Number(i.qty)||0)*(Number(i.rate)||0)}));
+  const dead=items.filter(i=>Number(i.qty)>0&&(lastMove(i.id)||'')<cutoff).map(i=>({i,last:lastMove(i.id),value:typeof fdItemValue==='function'?fdItemValue(sid,i):(Number(i.qty)||0)*(Number(i.rate)||0)}));
   const usage=loadStdUsage(sid);const [draft,setDraft]=useState(()=>JSON.parse(JSON.stringify(usage)));
   const svcNames=[...new Set([...(typeof fdMenu==='function'?fdMenu(sid).filter(m=>m.type==='Service').map(m=>m.name):BILL_SERVICES.map(s=>s.name)),...Object.keys(draft)])];
   const setU=(svc,idx,k,v)=>setDraft(d=>{const l=[...(d[svc]||[])];l[idx]={...l[idx],[k]:v};return{...d,[svc]:l};});
@@ -137,7 +140,7 @@ function InventoryTools({sid,items}){
             h('select',{className:'form-control',style:{width:220,padding:'2px 6px'},value:u.itemId||'',onChange:e=>setU(svc,idx,'itemId',e.target.value)},h('option',{value:''},'— product —'),items.map(i=>h('option',{key:i.id,value:i.id},i.name+' ('+i.unit+')'))),
             h('input',{type:'number',step:'0.01',className:'form-control',style:{width:90,padding:'2px 6px'},placeholder:'qty',value:u.qty??'',onChange:e=>setU(svc,idx,'qty',e.target.value)})))));})))),
       h('button',{className:'btn btn-primary btn-sm',style:{marginTop:8},onClick:saveU},'Save standard usage')),
-    tab==='cons'&&h('div',null,h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:6}},h('div',{style:{fontSize:12,color:'var(--text3)'}},'Expected = services billed × standard usage; actual = units issued to the back bar (logged). Over 15% more than expected is flagged.'),afMonthPicker(cal,setCal)),
+    tab==='cons'&&h('div',null,h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:6}},h('div',{style:{fontSize:12,color:'var(--text3)'}},'Expected = services billed × standard usage; actual = units issued plus any shortage found at stock counts, net of cancelled bills — issued to the back bar (logged). Over 15% more than expected is flagged.'),afMonthPicker(cal,setCal)),
       cons.length?tbl(['Product','Expected','Issued','Difference'],cons.map(x=>h('tr',{key:x.i.id},h('td',null,x.i.name),h('td',null,(Math.round(x.expected*100)/100)+' '+x.i.unit),h('td',null,x.actual+' '+x.i.unit),
         h('td',{style:{fontWeight:600,color:x.varPct!=null&&x.varPct>15?'var(--red)':''}},x.varPct==null?'no standard usage':((x.varPct>=0?'+':'')+Math.round(x.varPct)+'%')))))
         :h('div',{style:{fontSize:12.5,color:'var(--text3)'}},'Set standard usage and issue stock to the back bar to see this.')));

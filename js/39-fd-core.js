@@ -130,10 +130,10 @@ function fdAfterBillSaved(sid,bill,isNew){
   const stock=fdStock(sid);let changed=false;
   const noStock=FD_REDO&&!bill.fx;
   if(!noStock&&controlOn('billReducesStock',sid))(bill.items||[]).filter(it=>it.type==='Product').forEach(it=>{const m=fdMenuItem(sid,it.name)||{};
-    const s=stock.find(z=>(m.stockItemId&&z.id===m.stockItemId)||String(z.name).toLowerCase()===String(it.name).toLowerCase());if(!s)return;const q=Number(it.qty)||1;s.qty=Math.round(((Number(s.qty)||0)-q)*100)/100;changed=true;
+    const s=stock.find(z=>(m.stockItemId&&z.id===m.stockItemId)||String(z.name).toLowerCase()===String(it.name).toLowerCase());if(!s)return;const q=Number(it.qty)||1;s.qty=Math.round(((Number(s.qty)||0)-q)*100)/100;if(typeof fdTakeBatches==='function')fdTakeBatches(s,q);changed=true;
     if(typeof logInvMove==='function')logInvMove(sid,s,'sale',q,Number(it.rate)||0,{bill:bill.id,date:bill.date});});
   if(!noStock&&controlOn('autoIssueStdUsage',sid)&&typeof loadStdUsage==='function'){const U=loadStdUsage(sid);(bill.items||[]).filter(it=>it.type==='Service').forEach(it=>{(U[it.name]||[]).forEach(u=>{const s=stock.find(z=>z.id===u.itemId);if(!s)return;const q=(Number(u.qty)||0)*(Number(it.qty)||1);if(!(q>0))return;
-    s.qty=Math.round(((Number(s.qty)||0)-q)*100)/100;changed=true;if(typeof logInvMove==='function')logInvMove(sid,s,'issue',q,null,{staff:it.staffName||bill.staff||'',bill:bill.id,date:bill.date});});});}
+    s.qty=Math.round(((Number(s.qty)||0)-q)*100)/100;if(typeof fdTakeBatches==='function')fdTakeBatches(s,q);changed=true;if(typeof logInvMove==='function')logInvMove(sid,s,'issue',q,null,{staff:it.staffName||bill.staff||'',bill:bill.id,date:bill.date});});});}
   if(changed){fdSaveStock(sid,stock);if(typeof fdRecalcStock==='function')fdRecalcStock(sid);}
   if(!FD_REDO)try{logAuditEvent(sid,{entity:'Bill',entityId:bill.id,action:'Created',summary:(bill.customer||'')+' — '+FD_M(t.total)+(out.length?' · '+out.join(' · '):'')});}catch(e){}
   return out;

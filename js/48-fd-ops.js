@@ -211,22 +211,35 @@ function fdScorecard(sid,ym){
 }
 
 // ── D17 · receive against a purchase order (Controls → poReceiving) ──
-function fdReceivePO(sid,poId,qtys){
-  const P=typeof loadPOs==='function'?loadPOs(sid):[];const po=P.find(p=>p.id===poId);if(!po)return'PO not found';const S=fdStock(sid);let n=0;
-  po.lines.forEach((l,i)=>{const q=Number(qtys[i])||0;if(!(q>0))return;const it=S.find(s=>(l.itemId&&s.id===l.itemId)||String(s.name).toLowerCase()===String(l.name).replace(/\s*\[.*\]$/,'').toLowerCase());if(!it)return;
-    it.qty=Math.round(((Number(it.qty)||0)+q)*100)/100;if(Number(l.rate)>0)it.rate=Number(l.rate);l.received=Math.round(((Number(l.received)||0)+q)*100)/100;n++;if(typeof logInvMove==='function')logInvMove(sid,it,'receive',q,Number(l.rate)||Number(it.rate)||0,{poNo:po.no,vendorId:po.vendorId});});
-  if(!n)return'Enter what arrived';fdSaveStock(sid,S);const done=po.lines.every(l=>(Number(l.received)||0)>=Number(l.qty));po.status=done?'Received':'Partly received';po.receipts=[...(po.receipts||[]),{at:new Date().toISOString(),by:(currentSessionUser()||{}).name||'',qtys}];
+// opt: {date, billNo, rates:{i:rate}, batch:{i:..}, expiry:{i:..}} — the bill rate wins over the PO rate.
+function fdReceivePO(sid,poId,qtys,opt){
+  const P=typeof loadPOs==='function'?loadPOs(sid):[];const po=P.find(p=>p.id===poId);if(!po)return'PO not found';const S=fdStock(sid);let n=0;const o=opt||{};const dt=o.date||fdTodayIso();
+  {const de=typeof fdStockDateErr==='function'?fdStockDateErr(sid,dt):'';if(de)return de;}
+  const find=l=>S.find(s=>(l.itemId&&s.id===l.itemId)||String(s.name).toLowerCase()===String(l.name).replace(/\s*\[.*\]$/,'').toLowerCase());
+  const miss=po.lines.filter((l,i)=>Number(qtys[i])>0&&!find(l)).map(l=>l.name);if(miss.length)return'Not in the stock list: '+miss.join(', ')+' — add the item(s) in Inventory first; nothing was received.';
+  for(let i=0;i<po.lines.length;i++){const l=po.lines[i];const q=Number(qtys[i])||0;if(!(q>0))continue;const it=find(l);const r=Number((o.rates||{})[i])||Number(l.rate)||Number(it.rate)||0;
+    const pr=typeof fdPriceRise==='function'?fdPriceRise(sid,it,r,po.vendorId):null;if(pr&&!window.confirm('⚠ Price rise — '+pr.msg+'\n\nReceive '+it.name+' at '+FD_M(r)+' anyway?'))return'Cancelled — nothing was received.';}
+  po.lines.forEach((l,i)=>{const q=Number(qtys[i])||0;if(!(q>0))return;const it=find(l);const r=Number((o.rates||{})[i])||Number(l.rate)||Number(it.rate)||0;
+    it.qty=Math.round(((Number(it.qty)||0)+q)*100)/100;if(r>0)it.rate=r;const bt=String((o.batch||{})[i]||'').trim(),ex=(o.expiry||{})[i]||'';if(bt||ex)it.batches=[...(typeof fdLiveBatches==='function'?fdLiveBatches(it):(it.batches||[])),{batch:bt,expiry:ex,qty:q,received:dt}];
+    l.received=Math.round(((Number(l.received)||0)+q)*100)/100;n++;if(typeof logInvMove==='function')logInvMove(sid,it,'receive',q,r,{date:dt,poNo:po.no,vendorId:po.vendorId,...(o.billNo?{billNo:String(o.billNo).trim()}:{})});});
+  if(!n)return'Enter what arrived';fdSaveStock(sid,S);const done=po.lines.every(l=>(Number(l.received)||0)>=Number(l.qty));po.status=done?'Received':'Partly received';po.receipts=[...(po.receipts||[]),{at:new Date().toISOString(),by:(currentSessionUser()||{}).name||'',qtys,date:dt,billNo:o.billNo||''}];
   savePOs(sid,P);try{logAuditEvent(sid,{entity:'Purchase order',entityId:po.no,action:po.status,summary:n+' line(s)'});}catch(e){}if(typeof fdRecalcStock==='function')fdRecalcStock(sid);return'';
 }
 function FdPOModal({sid,onClose,onChanged}){
-  const h=React.createElement;const {toast}=useToast();const [,setT]=useState(0);const [q,setQ]=useState({});const P=(typeof loadPOs==='function'?loadPOs(sid):[]).filter(p=>!['Received','Cancelled','Closed'].includes(p.status)).reverse();const V=typeof loadVendors==='function'?loadVendors(sid)||[]:[];
+  const h=React.createElement;const {toast}=useToast();const [,setT]=useState(0);const [q,setQ]=useState({});const [ex,setEx]=useState({});const P=(typeof loadPOs==='function'?loadPOs(sid):[]).filter(p=>!['Received','Cancelled','Closed'].includes(p.status)).reverse();const V=typeof loadVendors==='function'?loadVendors(sid)||[]:[];
   return h('div',{className:'modal-overlay',onClick:onClose},h('div',{className:'modal',style:{width:720,maxWidth:'97vw',maxHeight:'90vh',overflowY:'auto'},onClick:e=>e.stopPropagation()},
     h('div',{className:'modal-title'},'📦 Purchase orders to receive'),
     !P.length?h('div',{style:{color:'var(--text3)',fontSize:12.5}},'No open purchase orders. Make them from 🛒 Reorder by supplier.'):P.map(po=>{const qq=q[po.id]||{};const v=V.find(x=>String(x.id)===String(po.vendorId));
+      const xe=ex[po.id]||{date:fdTodayIso(),billNo:'',rates:{},batch:{},expiry:{}};const setX=p=>setEx({...ex,[po.id]:{...xe,...p}});
       return h('div',{key:po.id,className:'card',style:{marginBottom:8}},h('div',{style:{display:'flex',justifyContent:'space-between',flexWrap:'wrap',gap:6}},h('b',null,po.no+' · '+(v?v.name:'Supplier')+' · '+fdDmy(po.date)),h('span',{style:{fontSize:12,color:'var(--text3)'}},po.status)),
+        h('div',{style:{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',fontSize:12,marginTop:6}},'Received on',h('input',{type:'date',className:'form-control',style:{width:145,padding:'3px 5px'},max:fdTodayIso(),value:xe.date,onChange:e=>setX({date:e.target.value})}),
+          'Supplier bill no.',h('input',{className:'form-control',style:{width:140,padding:'3px 5px'},value:xe.billNo,onChange:e=>setX({billNo:e.target.value})})),
         h('table',{style:{width:'100%',marginTop:6}},h('tbody',null,po.lines.map((l,i)=>{const left=Math.max(0,Number(l.qty)-(Number(l.received)||0));return h('tr',{key:i},h('td',null,l.name),h('td',{style:{fontSize:12,color:'var(--text3)'}},'ordered '+l.qty+' · got '+(Number(l.received)||0)),
-          h('td',{style:{width:110}},h('input',{type:'number',min:0,className:'form-control',style:{padding:'3px 5px'},placeholder:left?String(left):'✓',disabled:!left,value:qq[i]||'',onChange:e=>setQ({...q,[po.id]:{...qq,[i]:e.target.value}})})));}))),
-        h('div',{style:{display:'flex',gap:6,marginTop:6}},h('button',{className:'btn btn-primary btn-sm',onClick:()=>{if(typeof ecPoReceiveOk==='function'&&!ecPoReceiveOk(sid,po,qq))return;const e=fdReceivePO(sid,po.id,qq);if(e)return toast(e,'error');toast('Received into stock','success');setQ({...q,[po.id]:{}});setT(x=>x+1);onChanged&&onChanged();}},'Receive'),
+          h('td',{style:{width:90}},h('input',{type:'number',min:0,className:'form-control',style:{padding:'3px 5px'},placeholder:left?String(left):'✓',disabled:!left,value:qq[i]||'',onChange:e=>setQ({...q,[po.id]:{...qq,[i]:e.target.value}})})),
+          h('td',{style:{width:90}},h('input',{type:'number',className:'form-control',style:{padding:'3px 5px'},title:'Rate on the supplier bill (PO rate if blank)',placeholder:'₹ '+(Number(l.rate)||''),disabled:!left,value:xe.rates[i]||'',onChange:e=>setX({rates:{...xe.rates,[i]:e.target.value}})})),
+          h('td',{style:{width:90}},h('input',{className:'form-control',style:{padding:'3px 5px'},placeholder:'batch',disabled:!left,value:xe.batch[i]||'',onChange:e=>setX({batch:{...xe.batch,[i]:e.target.value}})})),
+          h('td',{style:{width:130}},h('input',{type:'date',className:'form-control',style:{padding:'3px 5px'},title:'Expiry',disabled:!left,value:xe.expiry[i]||'',onChange:e=>setX({expiry:{...xe.expiry,[i]:e.target.value}})})));}))),
+        h('div',{style:{display:'flex',gap:6,marginTop:6}},h('button',{className:'btn btn-primary btn-sm',onClick:()=>{if(typeof ecPoReceiveOk==='function'&&!ecPoReceiveOk(sid,po,qq))return;const e=fdReceivePO(sid,po.id,qq,xe);if(e)return toast(e,'error');toast('Received into stock','success');setQ({...q,[po.id]:{}});setEx({...ex,[po.id]:undefined});setT(x=>x+1);onChanged&&onChanged();}},'Receive'),
           h('button',{className:'btn btn-ghost btn-sm',onClick:()=>{const all={};po.lines.forEach((l,i)=>{const left=Math.max(0,Number(l.qty)-(Number(l.received)||0));if(left)all[i]=left;});setQ({...q,[po.id]:all});}},'Fill all'),
           h('button',{className:'btn btn-ghost btn-sm',style:{color:'var(--red)'},onClick:()=>{if(!window.confirm('Close '+po.no+'? What has not come is not expected any more.'))return;const L=loadPOs(sid);const x=L.find(p=>p.id===po.id);if(x){x.status='Closed';x.closedAt=new Date().toISOString();savePOs(sid,L);}setT(z=>z+1);}},'Close PO')));}),
     h('div',{className:'modal-actions'},h('button',{className:'btn btn-primary',onClick:onClose},'Close'))));
@@ -277,8 +290,8 @@ function fdStockStatement(sid,ym){
 }
 // ── D22 · slow stock to clear (Controls → slowStock) ──
 function fdSlowStock(sid){if(!controlOn('slowStock',sid))return[];const days=controlLimit('slowStock',sid)||90;const log=typeof loadInvLog==='function'?loadInvLog(sid):[];const cut=fdAddD(fdTodayIso(),-days);const soon=fdAddD(fdTodayIso(),60);
-  return fdStock(sid).filter(i=>i.active!==false&&Number(i.qty)>0).map(i=>{const last=log.filter(x=>x.itemId===i.id&&['issue','sale'].includes(x.type)).reduce((a,x)=>String(x.date)>a?String(x.date):a,'');const exp=(i.batches||[]).filter(b=>Number(b.qty)>0&&b.expiry&&b.expiry<=soon).map(b=>b.expiry).sort()[0]||'';
-    const slow=!last||last<cut;if(!slow&&!exp)return null;const value=Math.round((Number(i.qty)||0)*(Number(i.rate)||0));const sell=Number(i.sell)||0;const offer=sell?Math.max(Math.round(Number(i.rate)||0),Math.round(sell*0.8/10)*10):0;
+  return fdStock(sid).filter(i=>i.active!==false&&Number(i.qty)>0).map(i=>{const last=log.filter(x=>x.itemId===i.id&&['issue','sale'].includes(x.type)).reduce((a,x)=>String(x.date)>a?String(x.date):a,'');const exp=(typeof fdLiveBatches==='function'?fdLiveBatches(i):(i.batches||[])).filter(b=>Number(b.qty)>0&&b.expiry&&b.expiry<=soon).map(b=>b.expiry).sort()[0]||'';
+    const slow=!last||last<cut;if(!slow&&!exp)return null;const value=Math.round(typeof fdItemValue==='function'?fdItemValue(sid,i):(Number(i.qty)||0)*(Number(i.rate)||0));const sell=Number(i.sell)||0;const offer=sell?Math.max(Math.round(Number(i.rate)||0),Math.round(sell*0.8/10)*10):0;
     return{i,last,exp,value,offer,why:[slow?(last?'no use since '+fdDmy(last):'never used'):'',exp?'expires '+fdDmy(exp):''].filter(Boolean).join(' · ')};}).filter(Boolean).sort((a,b)=>b.value-a.value);}
 
 // scheduled prices switch on the first time the menu is read that day

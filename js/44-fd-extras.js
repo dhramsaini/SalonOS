@@ -232,7 +232,7 @@ function fdPriceHistory(sid,itemId){const vendors=loadVendors(sid)||[];return(ty
   .map(x=>({date:x.date,rate:Number(x.rate),qty:x.qty,vendor:x.vendorId?((vendors.find(v=>String(v.id)===String(x.vendorId))||{}).name||x.vendorId):''})).sort((a,b)=>String(b.date).localeCompare(String(a.date)));}
 function fdBackbarByStylist(sid,year,month){
   const pre=year+'-'+String(month+1).padStart(2,'0');const items=fdStock(sid);const out={};
-  (typeof loadInvLog==='function'?loadInvLog(sid):[]).filter(x=>x.type==='issue'&&x.staff&&String(x.date).startsWith(pre)).forEach(x=>{const it=items.find(i=>i.id===x.itemId);const o=out[x.staff]=out[x.staff]||{issued:0,services:0};o.issued+=(Number(x.qty)||0)*(Number(it&&it.rate)||0);});
+  {const LG=typeof loadInvLog==='function'?loadInvLog(sid):[];(typeof fdUseEntries==='function'?fdUseEntries(LG):LG).filter(x=>x.type==='issue'&&x.staff&&String(x.date).startsWith(pre)).forEach(x=>{const it=items.find(i=>i.id===x.itemId);const o=out[x.staff]=out[x.staff]||{issued:0,services:0};o.issued+=(Number(x.qty)||0)*(it?(typeof fdItemUnitCost==='function'?fdItemUnitCost(sid,it):Number(it.rate)||0):0);});}
   fdBills(sid).filter(b=>b.status!=='Cancelled'&&String(b.date).startsWith(pre)).forEach(b=>(b.items||[]).forEach(it=>{if(it.type!=='Service')return;const s=it.staffName||b.staff;if(!s)return;const o=out[s]=out[s]||{issued:0,services:0};o.services+=(Number(it.qty)||0)*(Number(it.rate)||0);}));
   return Object.entries(out).map(([name,o])=>({name,issued:Math.round(o.issued),services:Math.round(o.services),pct:o.services?Math.round(o.issued/o.services*1000)/10:null})).sort((a,b)=>(b.pct||0)-(a.pct||0));
 }

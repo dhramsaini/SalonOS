@@ -112,7 +112,7 @@ function FdReorderModal({sid,onClose}){
     h('div',{className:'modal-title'},'🛒 Reorder by supplier'),
     !keys.length?h('div',{style:{color:'var(--green)'}},'✓ Nothing to reorder.'):keys.map(k=>{const v=vendors.find(z=>String(z.id)===k);return h('div',{key:k||'none',className:'card',style:{marginBottom:8}},
       h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center'}},h('b',null,v?v.name:'No supplier set (add one in the item’s catalogue)'),v&&h('button',{className:'btn btn-primary btn-sm',onClick:()=>send(k)},'Create PO & send on WhatsApp')),
-      g[k].map(x=>h('div',{key:x.i.id,style:{fontSize:12.5,padding:'2px 0'}},x.i.name+' — order '+x.order+' '+x.i.unit+' (have '+x.i.qty+', min '+x.i.min+')'+(x.sp&&x.sp.rate?' · '+FD_M(x.sp.rate):''))));}),
+      g[k].map(x=>h('div',{key:x.i.id,style:{fontSize:12.5,padding:'2px 0'}},x.i.name+' — order '+x.order+' '+x.i.unit+' (have '+x.i.qty+(x.onOrder?', '+x.onOrder+' on order':'')+', min '+x.i.min+')'+(x.sp&&x.sp.rate?' · '+FD_M(x.sp.rate):''))));}),
     h('div',{className:'modal-actions'},h('button',{className:'btn btn-primary',onClick:onClose},'Close'))));
 }
 

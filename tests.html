@@ -1343,6 +1343,25 @@
           [8,true,1,7,true,10,0,700,300,true,'9876500002','VIP,Lapsed,Regular','true,false,true']);
       }catch(err){results.push({name:'Front desk review: cancel / edit undo and redo, collection advances, segments, staff by id, mobile change',ok:false,got:String(err&&err.stack||err),want:'no error'});}
       try{
+        // Inventory: FIFO cost, stock statement, bill reversals netted, batches capped, transfer journal, stock on order.
+        const A=window.alert,Cf=window.confirm;window.alert=()=>{};window.confirm=()=>true;const S1=99971,S2=99972;const ym=fdTodayIso().slice(0,7);
+        if(!SALONS.some(x=>x.id===S1))SALONS.push({id:S1,name:'Fifo One — X',status:'Active'});if(!SALONS.some(x=>x.id===S2))SALONS.push({id:S2,name:'Fifo Two — Y',status:'Active'});
+        const it={id:'X1',name:'Shampoo Y',unit:'btl',rate:100,qty:10,min:10,batches:[]};fdSaveStock(S1,[it]);safeLocalSet(outletKey('salonos_inventory_log',S1),'[]');
+        logInvMove(S1,it,'opening',10,100);logInvMove(S1,it,'receive',10,120);logInvMove(S1,it,'issue',15,null);fdSaveStock(S1,[{...it,qty:5,rate:120}]);
+        const v1=fdItemValue(S1,fdStock(S1)[0]);const st=fdStockStatement(S1,ym)[0]||{};
+        const ue=fdUseEntries([{type:'sale',bill:'B1',itemId:'X',qty:3},{type:'return',reversal:true,bill:'B1',itemId:'X',qty:3},{type:'issue',itemId:'X',qty:2}]);
+        const lb=fdLiveBatches({qty:4,batches:[{batch:'a',expiry:'2027-01-01',qty:5},{batch:'b',expiry:'2027-06-01',qty:5}]});
+        const e=fdTransferStock(S1,S2,'X1',2);const v2=fdItemValue(S1,fdStock(S1)[0]);const d2=fdStock(S2)[0]||{};
+        const J=lbPostings(S1,ym+'-01',fdTodayIso()).entries.filter(x=>x.src==='Stock transfer');const jl=J[0]?J[0].lines.map(l=>l[1]).join(','):'';
+        savePOs(S1,[{id:'P1',no:'PO1',status:'Approved',lines:[{itemId:'X1',name:'Shampoo Y',qty:20,received:0}]}]);const oo=fdOnOrder(S1)['X1'];const re=smartReorderList(S1,fdStock(S1)).length;
+        const wo=fdWriteOffQty(S1,'X1',1,'Damaged');const v3=fdItemValue(S1,fdStock(S1)[0]);
+        [S1,S2].forEach(x=>{safeLocalSet(outletKey('salonos_inventory_items',x),'[]');safeLocalSet(outletKey('salonos_inventory_log',x),'[]');safeLocalSet(outletKey('salonos_stock_writeoffs',x),'[]');savePOs(x,[]);});
+        window.alert=A;window.confirm=Cf;
+        eq('Inventory review: FIFO value and statement, reversals netted, batches capped, transfer journal, on order, write-off',
+          [v1,st.openV,st.inV,st.usedV,st.closeV,ue.length+':'+(ue[0]&&ue[0].qty),lb.map(b=>b.batch+b.qty).join(','),e,v2,d2.qty,J.length,jl,oo,re,wo,v3],
+          [600,1000,1200,1600,600,'1:2','b4','',360,2,1,'240,-240',20,0,'',240]);
+      }catch(err){results.push({name:'Inventory review: FIFO value and statement, reversals netted, batches capped, transfer journal, on order, write-off',ok:false,got:String(err&&err.stack||err),want:'no error'});}
+      try{
         // Pop-ups: a click on the dark background does not close them; buttons inside still work; the quick search may opt out.
         let closed=0,saved=0,qs=0;const h=React.createElement;
         const host=document.createElement('div');document.body.appendChild(host);const root=ReactDOM.createRoot(host);
@@ -1851,7 +1870,7 @@
         fdUpsertClient(S,{name:'Asha K',phone:'9810055555'});fdSaveClients(S,[...fdClients(S),{id:'CLX',name:'Asha dup',phone:'+91 98100-55555',notes:'likes tea'}]);const merged=fdMergeDuplicates(S);
         const imp=fdImportClientRows(S,[{Name:'Bina',Mobile:'9810066666',Birthday:'3 Mar'},{Name:'Asha',Mobile:'9810055555',Email:'a@x.in'}]);
         const day=fdDaySummary(S,'2026-10-05');
-        const item={qty:10,batches:[{batch:'A',expiry:'2026-12-01',qty:4},{batch:'B',expiry:'2026-11-01',qty:6}]};fdTakeBatches(item,7);
+        const item={qty:3,batches:[{batch:'A',expiry:'2026-12-01',qty:4},{batch:'B',expiry:'2026-11-01',qty:6}]};fdTakeBatches(item,7); // called after the quantity came down (10 → 3), as the app does
         fdSaveStock(S+1,[]);const terr=fdTransferStock(S,S+1,'K1',2);const after=[fdStock(S)[0].qty,fdStock(S+1).map(x=>x.name+':'+x.qty).join()];
         saveControls({});
         eq('Front desk: bill totals (per-item GST, incl. GST, no GST, points), membership & package to the register, package / points use, stock off on sale, client stats, merge, import, day-end, batches, transfer',

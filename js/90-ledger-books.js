@@ -15,10 +15,11 @@ const LB_DEFAULTS={
   lbDep:{exp:['Depreciation','Indirect Expenses','Depreciation for the month'],acc:['Accumulated Depreciation','Fixed Assets','Depreciation credited to assets']},
   lbMdr:{exp:['Card & UPI Charges (MDR)','Indirect Expenses','Card / UPI settlement charges (MDR)']},
   lbGst:{pay:['GST Payable','Duties & Taxes','GST payable after input set-off']},
+  lbXfer:{stock:['Stock Transfer (Inter-outlet)','Purchase Accounts','Stock moved between outlets (at FIFO cost)']},
   lbAgg:{charges:['Aggregator Commission & Charges','Indirect Expenses','Swiggy / Zomato commission and charges'],tds:['TDS Receivable','Loans & Advances (Asset)','TDS deducted by aggregators'],bar:['Bar Sales','Sales Accounts','Bar sales'],svc:['Service Charge Collected','Direct Incomes','Service charge collected']},
 };
 // Sources that only the books post (not in the purchase / bank / payment / payroll vouchers) — also sent to Tally.
-const LB_EXTRA_SRC=new Set(['Sales','Daily Sales & Exp','Depreciation','MDR','GST set-off','Aggregator','Bar & service charge']);
+const LB_EXTRA_SRC=new Set(['Sales','Daily Sales & Exp','Depreciation','MDR','GST set-off','Aggregator','Bar & service charge','Stock transfer']);
 const LB_R2=n=>Math.round((Number(n)||0)*100)/100;
 function lbIsoAdd(iso,days){const d=new Date(iso+'T00:00:00');d.setDate(d.getDate()+days);return localIsoOf(d);}
 function lbFyStartIso(iso){const d=new Date((iso||localTodayIso())+'T00:00:00');const y=d.getMonth()>=3?d.getFullYear():d.getFullYear()-1;return y+'-04-01';}
@@ -95,7 +96,7 @@ function lbSetSlot(sid,slot,val){
   else m[slot.kind]={...(m[slot.kind]||{}),[slot.key]:v};
   saveTallyLedgerMap(m,sid);
 }
-const LB_KIND_LABEL={vendors:'Supplier',categories:'Expense / purchase head',natures:'Bank transaction type',payroll:'Salary & incentive',lbSales:'Sales',lbDse:'Daily Sales & Exp row',lbDep:'Depreciation',lbMdr:'Card / UPI charges',lbGst:'GST set-off',lbAgg:'Restaurant income',top:'Cash / TDS / bank',bankAcct:'Bank account'};
+const LB_KIND_LABEL={vendors:'Supplier',categories:'Expense / purchase head',natures:'Bank transaction type',payroll:'Salary & incentive',lbSales:'Sales',lbDse:'Daily Sales & Exp row',lbDep:'Depreciation',lbMdr:'Card / UPI charges',lbGst:'GST set-off',lbAgg:'Restaurant income',lbXfer:'Stock moved between outlets',top:'Cash / TDS / bank',bankAcct:'Bank account'};
 function lbPostings(sid,startIso,toIso){
   const map=loadTallyLedgerMap(sid)||{};const vendors=loadVendors(sid)||[];
   const invoices=(loadVendorInvoices(sid)||[]).filter(i=>i&&i.docNature!=='Performa Invoice');
@@ -212,6 +213,12 @@ function lbPostings(sid,startIso,toIso){
       const bal=LB_R2(L.reduce((t,x)=>t+x[1],0));if(bal)L.push([slot('lbGst','pay',LB_DEFAULTS.lbGst.pay[2],tallyNatureLedgerName(map,'GST')||LB_DEFAULTS.lbGst.pay[0],LB_DEFAULTS.lbGst.pay[1]),-bal]);
       ['CGST Input','SGST Input','IGST Input'].forEach(n=>{hint[n]=hint[n]||'Duties & Taxes';});
       out.push({iso:me,src:'GST set-off',key:'gst|'+ym,type:'Journal',ref:'',narr:'GST set-off for '+ym+': output less input',lines:L});});}}catch(e){}
+  // Stock moved to / from another outlet (Inventory → Transfer), at the sending outlet's FIFO cost: the sender's purchases
+  // come down and the receiver's go up, through each other's inter-outlet account.
+  try{(typeof loadInvLog==='function'?loadInvLog(sid):[]).forEach(x=>{if(!x||(x.type!=='transfer-out'&&x.type!=='transfer-in')||!inRange(x.date))return;const v=LB_R2((Number(x.qty)||0)*(Number(x.rate)||0));if(!v)return;
+    const other=x.type==='transfer-out'?x.toSid:x.fromSid;const os=other!=null&&typeof getSalonRecordById==='function'?getSalonRecordById(other):null;const oName=os?String(os.name||'').split('—')[0].trim():'Other outlet';
+    const br=slot('lbXfer','branch_'+(other!=null?other:'x'),'Account with '+oName,'Inter-outlet — '+oName,'Branch / Divisions');const st=slot('lbXfer','stock',LB_DEFAULTS.lbXfer.stock[2],LB_DEFAULTS.lbXfer.stock[0],LB_DEFAULTS.lbXfer.stock[1]);
+    const out1=x.type==='transfer-out';out.push({iso:x.date,src:'Stock transfer',key:'xfer|'+(x.id||x.at),type:'Journal',ref:'',narr:(out1?'Stock sent to ':'Stock received from ')+oName+': '+x.qty+' × '+(x.name||'item'),lines:out1?[[br,v],[st,-v]]:[[st,v],[br,-v]]});});}catch(e){}
   out.sort((a,b)=>(a.iso||'').localeCompare(b.iso||''));
   return{entries:out,slots:[...slots.values()],hint,suspenseLines};
 }
@@ -229,8 +236,9 @@ function lbAutoStock(sid,iso){
     if(typeof isRestaurantOutlet==='function'&&isRestaurantOutlet(sid)){if(!me||typeof stockConsumptionFor!=='function')return null;
       const f=stockConsumptionFor(sid,y,m,'food'),b=(outletSettings(sid)||{}).servesLiquor?stockConsumptionFor(sid,y,m,'bar'):null;
       if(!f.hasClosing&&!(b&&b.hasClosing))return null;return LB_R2((f.hasClosing?f.closing:0)+(b&&b.hasClosing?b.closing:0));}
-    const items=(typeof fdStock==='function'?fdStock(sid):[]).filter(i=>i&&i.active!==false);if(!items.length)return null;
-    if(iso>=localTodayIso())return LB_R2(items.reduce((t,i)=>t+(Number(i.qty)||0)*(Number(i.rate)||0),0));
+    // at FIFO cost; inactive items that still hold stock count too
+    const items=(typeof fdStock==='function'?fdStock(sid):[]).filter(Boolean);if(!items.length)return null;
+    if(iso>=localTodayIso())return LB_R2(typeof fdStockValueNow==='function'?fdStockValueNow(sid):items.reduce((t,i)=>t+(Number(i.qty)||0)*(Number(i.rate)||0),0));
     if(me&&typeof fdStockStatement==='function')return LB_R2(fdStockStatement(sid,iso.slice(0,7)).reduce((t,x)=>t+(Number(x.closeV)||0),0));
     return null;}catch(e){return null;}
 }
