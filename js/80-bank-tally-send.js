@@ -193,6 +193,12 @@ function tnsNoInvoice(sid,rows,vendors){
 }
 function TallyBankSendModal({sid,onClose}){
   const h=React.createElement;const {toast}=useToast();
+  /* ⛶ Full screen (remembered on this device), and the scroll buttons of an opened list of lines. */
+  const [tnsFull,setTnsFull]=useState(()=>{try{return localStorage.getItem('salonos_tns_full')==='1';}catch(e){return false;}});
+  const toggleFull=()=>setTnsFull(f=>{const n=!f;try{localStorage.setItem('salonos_tns_full',n?'1':'0');}catch(e){}return n;});
+  const linesBoxRef=useRef(null);
+  const linesScroll=(dx,dy)=>{const el=linesBoxRef.current;if(!el)return;el.scrollBy({left:dx*Math.max(120,el.clientWidth*0.8),top:dy*Math.max(80,el.clientHeight*0.85),behavior:'smooth'});};
+  const linesJump=end=>{const el=linesBoxRef.current;if(!el)return;el.scrollTo({top:end?el.scrollHeight:0,behavior:'smooth'});};
   const prevYm=(()=>{const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');})();
   const [ym,setYm]=useState(prevYm);
   const [conn,setConn]=useState({state:'checking',msg:'Looking for the SalonOS Tally Connector…'});
@@ -273,11 +279,18 @@ function TallyBankSendModal({sid,onClose}){
                 n.kind!=='bank'&&n.kind!=='bankAcct'?h('div',{style:{display:'flex',gap:8,alignItems:'center',margin:'2px 0 6px'}},
                   h('button',{type:'button',className:'btn btn-ghost btn-sm','data-tns-remap':n.key,disabled:!!busy,title:'Change the type or vendor of these lines in the software (Bank mapping window)',onClick:()=>tnsOpenRemap(sid,n.rows.map(r=>r.id),n.name||'',()=>setTick(x=>x+1))},'✏ Re-map these '+n.rows.length+' line'+(n.rows.length===1?'':'s')+' in the software'),
                   h('span',{style:{fontSize:11,color:'var(--text3)'}},'or ✏ one line below')):null,
-                h('div',{style:{maxHeight:300,overflowY:'auto',border:'1px solid var(--border)',borderRadius:8}},h('table',{'data-no-mcards':'','data-tns-lines':n.key,style:{width:'100%',fontSize:11.5,borderCollapse:'collapse'}},
+                (()=>{const sb=(lab,title,fn,k)=>h('button',{type:'button',key:k,className:'btn btn-ghost btn-sm','data-tns-scroll':k,title,style:{padding:'2px 9px',fontSize:12,minWidth:34},onClick:fn},lab);
+                  return h('div',{style:{display:'flex',gap:4,alignItems:'center',flexWrap:'wrap',margin:'2px 0 6px'}},
+                    h('span',{style:{fontSize:11,color:'var(--text3)',marginRight:2}},'Scroll'),
+                    sb('◀','Left to right: move left',()=>linesScroll(-1,0),'l'),sb('▶','Right to left: move right',()=>linesScroll(1,0),'r'),
+                    sb('▲','Up',()=>linesScroll(0,-1),'u'),sb('▼','Down',()=>linesScroll(0,1),'d'),
+                    sb('⤒','To the first line',()=>linesJump(false),'t'),sb('⤓','To the last line',()=>linesJump(true),'b'),
+                    h('button',{type:'button',className:'btn btn-ghost btn-sm','data-tns-full':'1',style:{padding:'2px 9px',fontSize:12,marginLeft:6},title:tnsFull?'Back to the normal window':'Open this window full screen',onClick:toggleFull},tnsFull?'🗗 Exit full screen':'⛶ Full screen'));})(),
+                h('div',{ref:linesBoxRef,'data-tns-linesbox':n.key,style:{maxHeight:tnsFull?'calc(100vh - 260px)':300,minHeight:tnsFull?240:undefined,overflow:'auto',border:'1px solid var(--border)',borderRadius:8}},h('table',{'data-no-mcards':'','data-tns-lines':n.key,style:{width:'100%',minWidth:680,fontSize:11.5,borderCollapse:'collapse'}},
                   h('thead',null,h('tr',null,['Date','Description','Type','Debit','Credit',''].map((x,i)=>h('th',{key:i,style:{textAlign:i>2&&i<5?'right':'left',padding:'4px 8px',fontSize:11,position:'sticky',top:0,background:'var(--bg2)'}},x)))),
                   h('tbody',null,n.rows.slice().sort((a,b)=>String(tallyIsoOf(a.transactionDate)).localeCompare(String(tallyIsoOf(b.transactionDate)))).map((r,i)=>h('tr',{key:r.id||i,style:{borderTop:'1px solid var(--border)'}},
                     h('td',{style:{padding:'3px 8px',whiteSpace:'nowrap'}},r.transactionDate||''),
-                    h('td',{style:{padding:'3px 8px'}},r.description||''),
+                    h('td',{style:{padding:'3px 8px',minWidth:200,overflowWrap:'anywhere',wordBreak:'break-word'}},r.description||''),
                     h('td',{style:{padding:'3px 8px',color:'var(--text3)'}},r.nature||''),
                     h('td',{style:{padding:'3px 8px',textAlign:'right'}},Number(r.debit)>0?money(Number(r.debit)):''),
                     h('td',{style:{padding:'3px 8px',textAlign:'right'}},Number(r.credit)>0?money(Number(r.credit)):''),
@@ -285,9 +298,11 @@ function TallyBankSendModal({sid,onClose}){
                   h('tfoot',null,h('tr',{style:{borderTop:'1px solid var(--border)',fontWeight:700}},h('td',{colSpan:3,style:{padding:'4px 8px'}},n.rows.length+' line'+(n.rows.length===1?'':'s')),
                     h('td',{style:{padding:'4px 8px',textAlign:'right'}},money(n.rows.reduce((t,r)=>t+(Number(r.debit)||0),0))),h('td',{style:{padding:'4px 8px',textAlign:'right'}},money(n.rows.reduce((t,r)=>t+(Number(r.credit)||0),0))),h('td',null))))))):null;
   const Stat=(n,l,c,title)=>h('div',{title,style:{padding:'6px 12px',border:'1px solid var(--border)',borderRadius:8,minWidth:110}},h('div',{style:{fontSize:18,fontWeight:700,color:c||'var(--text)'}},n),h('div',{style:{fontSize:11.5,color:'var(--text3)'}},l));
-  return h('div',{className:'modal-overlay',onClick:e=>{if(e.target===e.currentTarget&&!busy)onClose();}},
-    h('div',{className:'modal',style:{maxWidth:980,width:'96vw',maxHeight:'92vh',overflowY:'auto'}},
-      h('div',{className:'modal-header'},h('div',{className:'modal-title'},'📤 Send bank lines to Tally'),h('button',{className:'btn btn-ghost btn-sm',disabled:!!busy,onClick:onClose},'✕')),
+  return h('div',{className:'modal-overlay',style:tnsFull?{padding:0,alignItems:'stretch',justifyContent:'stretch'}:undefined,onClick:e=>{if(e.target===e.currentTarget&&!busy)onClose();}},
+    h('div',{className:'modal','data-tns-modal':tnsFull?'full':'1',style:{maxWidth:980,width:'96vw',maxHeight:'92vh',overflowY:'auto',...(tnsFull?{width:'100vw',maxWidth:'100vw',height:'100vh',maxHeight:'100vh',borderRadius:0,margin:0,transform:'none',animation:'none'}:{})}},
+      h('div',{className:'modal-header'},h('div',{className:'modal-title'},'📤 Send bank lines to Tally'),h('div',{style:{display:'flex',gap:6,alignItems:'center'}},
+        h('button',{type:'button',className:'btn btn-ghost btn-sm',title:tnsFull?'Back to the normal window':'Open this window full screen',onClick:toggleFull},tnsFull?'🗗 Exit full screen':'⛶ Full screen'),
+        h('button',{className:'btn btn-ghost btn-sm',disabled:!!busy,onClick:onClose},'✕'))),
       h('div',{style:{padding:'4px 2px'}},
         h('div',{style:{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',padding:'8px 12px',borderRadius:8,marginBottom:12,background:live?'rgba(22,163,74,.08)':conn.state==='checking'?'var(--bg3)':'rgba(220,38,38,.07)',fontSize:12.5}},
           h('span',null,live?'🟢':conn.state==='checking'?'⏳':'🔴'),h('span',{style:{flex:1}},conn.msg,!live&&ledgers.length&&ledgersAt?h('div',{style:{fontSize:11.5,color:'var(--text3)'}},'Names below are checked against the list read from Tally on '+new Date(ledgersAt).toLocaleString('en-GB')+' — sending needs Tally connected.'):null),
