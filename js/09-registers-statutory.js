@@ -24,10 +24,12 @@ function TallyAutoSyncCard({salonId,conn,updateConn,companies,tallyOk,onDone}){
   const last=(conn.lastSync||{})[salonId]||null;
   const [busy,setBusy]=useState(false);
   const todayIso=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
-  const pending=auto?tallyAutoSyncPending(salonId,auto.from):null;
+  const pending=useMemo(()=>{try{return auto?tallyAutoSyncPending(salonId,auto.from):null;}catch(e){return null;}},[salonId,auto&&auto.from,last&&last.at]);
+  const nJv=pending?(pending.payroll||[]).length:0;
   const setAuto=(next)=>{const all={...(conn.autoSync||{})};if(next)all[salonId]=next;else delete all[salonId];updateConn({autoSync:all});};
   const runNow=async()=>{
-    if(pending&&!window.confirm('Send to Tally now: '+pending.invs.length+' purchase invoice(s) and '+pending.rows.length+' bank transaction(s) and '+(pending.pays||[]).length+' vendor payment(s) dated from '+auto.from+'?\n\nTo see every entry first, use “Preview & move” on the Overview tab.'))return;
+    if(!auto.company){toastError('Choose this outlet’s Tally company first.');return;}
+    if(pending&&!window.confirm('Send to Tally now: '+pending.invs.length+' purchase invoice(s), '+pending.rows.length+' bank transaction(s), '+(pending.pays||[]).length+' vendor payment(s) and '+nJv+' journal(s) (salary, incentive, sales, GST …) dated from '+auto.from+'?\n\nTo see every entry first, use “Preview & move” on the Overview tab.'))return;
     setBusy(true);
     try{
       const res=await runTallyAutoSync(salonId,conn,auto);
@@ -40,20 +42,21 @@ function TallyAutoSyncCard({salonId,conn,updateConn,companies,tallyOk,onDone}){
   return h('div',{className:'card',style:{marginBottom:16}},
     h('div',{style:{fontWeight:600,fontSize:13,color:'var(--text)',marginBottom:6}},'🌙 Evening auto-sync (this computer)'),
     h('label',{style:{display:'flex',alignItems:'flex-start',gap:8,fontSize:12.5,color:'var(--text2)',cursor:'pointer',lineHeight:1.5}},
-      h('input',{type:'checkbox',checked:!!auto,style:{marginTop:3},onChange:e=>setAuto(e.target.checked?{company:conn.company||'',from:todayIso()}:null)}),
+      h('input',{type:'checkbox',checked:!!auto,style:{marginTop:3},onChange:e=>setAuto(e.target.checked?{company:conn.company||(companies&&companies.length===1?companies[0]:''),from:todayIso()}:null)}),
       h('span',null,'Every evening from ',
         h('input',{type:'time',className:'form-control',style:{width:110,display:'inline-block',padding:'2px 6px'},value:conn.syncTime||'20:00',onChange:e=>updateConn({syncTime:e.target.value||'20:00'})}),
         ', send this outlet’s new purchase invoices and bank transactions to Tally — while SalonOS is open on this computer with the connector running. Missing ledgers are created first; each voucher is sent once. ',h('b',null,'This sends without a preview'),' — leave it off to check every entry first with “Preview & move”.')),
     auto&&h('div',{style:{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',margin:'8px 0 0 22px',fontSize:12,color:'var(--text2)'}},
       'Company:',
       h('select',{className:'form-control',style:{width:'auto',minWidth:200},value:auto.company||'',onChange:e=>setAuto({...auto,company:e.target.value})},
-        h('option',{value:''},'(the one currently selected in Tally)'),
+        h('option',{value:''},'— choose the company —'),
         Array.from(new Set([...(companies||[]),auto.company].filter(Boolean))).map(c=>h('option',{key:c,value:c},c))),
       'Vouchers dated from:',
       h('input',{type:'date',className:'form-control',style:{width:'auto'},value:auto.from,onChange:e=>e.target.value&&setAuto({...auto,from:e.target.value})}),
       h('button',{className:'btn btn-ghost btn-sm'+(busy?' btn-loading':''),disabled:busy||!tallyOk,title:tallyOk?'':'Connector / Tally not reachable',onClick:runNow},'Sync now')),
     auto&&pending&&h('div',{style:{fontSize:11.5,color:'var(--text3)',margin:'8px 0 0 22px',lineHeight:1.6}},
-      'Waiting to send: '+pending.invs.length+' invoice(s), '+pending.rows.length+' bank transaction(s), '+(pending.pays||[]).length+' vendor payment(s).',
+      !auto.company?h('div',{style:{color:'var(--orange)',fontWeight:600}},'⚠ Choose this outlet’s Tally company — the auto-sync will not run until then (vouchers must never go to another outlet’s company).'):null,
+      'Waiting to send: '+pending.invs.length+' invoice(s), '+pending.rows.length+' bank transaction(s), '+(pending.pays||[]).length+' vendor payment(s), '+nJv+' journal(s).',
       pending.changed.length?h('div',{style:{color:'var(--orange)'}},'Changed after they were sent (not re-sent — correct them in Tally): '+pending.changed.slice(0,5).join(' · ')+(pending.changed.length>5?' …':'')):null),
     last&&h('div',{style:{fontSize:11.5,color:last.error||last.failed&&last.failed.length?'var(--orange)':'var(--text3)',margin:'6px 0 0 22px',lineHeight:1.6}},
       'Last run '+new Date(last.at).toLocaleString('en-GB',DMY_DT)+': '
@@ -92,12 +95,15 @@ function TallyExportSheet({salon,onNavTab}={}){
   const invoices=useMemo(()=>loadVendorInvoices(salonId).filter(inv=>inv.docNature!=='Performa Invoice'),[salonId,refreshTick]);
   const bankRows=useMemo(()=>loadBankStatementRows(salonId).filter(r=>r.debit||r.credit),[salonId,refreshTick]);
   const categories=useMemo(()=>Array.from(new Set(invoices.map(inv=>inv.category).filter(Boolean))).sort(),[invoices]);
-  const gstTypesUsed=useMemo(()=>({igst:invoices.some(inv=>Number(inv.igst)>0),cgst:invoices.some(inv=>Number(inv.cgst)>0),sgst:invoices.some(inv=>Number(inv.sgst)>0)}),[invoices]);
-  const gstInputBlocked=!gstInputAllowedAsOf(salon,localTodayIso());
+  const gstFn=tallyGstBlockedFn(salon);
+  const gstInvs=invoices.filter(inv=>!gstFn(inv));
+  // for the ledgers: blocked only when no bill can claim input
+  const gstInputBlocked=invoices.length?!gstInvs.length:!gstInputAllowedAsOf(salon,localTodayIso());
 
   const [map,setMap]=useState(()=>loadTallyLedgerMap(salonId));
   useEffect(()=>{setMap(loadTallyLedgerMap(salonId));},[salonId,refreshTick]);
   const updateMap=(next)=>{setMap(next);saveTallyLedgerMap(next,salonId);};
+  const gstTypesUsed={igst:gstInvs.some(inv=>Number(inv.igst)>0),cgst:gstInvs.some(inv=>Number(inv.cgst)>0),sgst:gstInvs.some(inv=>Number(inv.sgst)>0),map};
   const vendorLedgerNameFor=(id)=>{const v=vendors.find(x=>x.id===id);return(map.vendors&&map.vendors[id])||(v?v.name:id);};
   const categoryLedgerNameFor=(cat)=>(map.categories&&map.categories[cat])||cat;
 
@@ -118,11 +124,14 @@ function TallyExportSheet({salon,onNavTab}={}){
   const filteredInvoices=invoices.filter(inv=>inRange(inv.bookingDate||inv.invoiceDate));
   const filteredBankRows=bankRows.filter(r=>inRange(r.transactionDate));
   // Vendor payments (cash, bank not on the Bank Statement, TDS) — see vendorPaymentTallyItems.
-  const payItems=useMemo(()=>vendorPaymentTallyItems(loadVendorInvoices(salonId),loadBankStatementRows(salonId)),[salonId,refreshTick]);
+  const payItems=useMemo(()=>vendorPaymentTallyItems(loadVendorInvoices(salonId),loadBankStatementRows(salonId),loadVendors(salonId)),[salonId,refreshTick]);
   const filteredPays=payItems.filter(g=>inRange(g.date));
   // Salary / Incentive journals for the months of the period (final months only).
   // …plus the books' own entries (js/90): sales, Daily Sales & Exp cash, depreciation, card / UPI charges, GST set-off, restaurant income.
-  const payrollItems=useMemo(()=>[...tallyPayrollEntries(salonId,fromDate||'',toDate||'',map),...(typeof lbTallyJournals==='function'?lbTallyJournals(salonId,fromDate||'',toDate||''):[])],[salonId,fromDate,toDate,map,refreshTick]);
+  // the books' journals only up to yesterday — a day is sent once it is over
+  const payrollItems=useMemo(()=>tallyJournalItems(salonId,fromDate||'',toDate||'',map),[salonId,fromDate,toDate,map,refreshTick]);
+  // follow changes made elsewhere (other tabs, sync from other devices)
+  useEffect(()=>{let tm=null;const bump=()=>{clearTimeout(tm);tm=setTimeout(()=>setRefreshTick(t=>t+1),500);};['focus','storage'].forEach(n=>window.addEventListener(n,bump));return()=>{clearTimeout(tm);['focus','storage'].forEach(n=>window.removeEventListener(n,bump));};},[]);
   const periodLabel=fromDate||toDate?(fromDate?fromDate.split('-').reverse().join('/'):'start')+' – '+(toDate?toDate.split('-').reverse().join('/'):'today'):'all dates';
   const outletTag=salon?salon.name.split('—')[0].trim().replace(/\s+/g,''):'Outlet';
 
@@ -159,17 +168,25 @@ function TallyExportSheet({salon,onNavTab}={}){
     });
     return list.sort((a,b)=>(a.iso||'').localeCompare(b.iso||''));
     // eslint-disable-next-line
-  },[filteredInvoices.length,filteredBankRows.length,filteredPays.length,payrollItems.length,pushed,map,vendors,fromDate,toDate,refreshTick]);
+  },[invoices,bankRows,payItems,payrollItems,pushed,map,vendors,fromDate,toDate,refreshTick]);
   const byType=t=>vouchers.filter(v=>v.type===t);
   const sum=l=>l.reduce((s,v)=>s+v.amount,0);
   const newCount=vouchers.filter(v=>v.status==='new').length;
   const changedList=vouchers.filter(v=>v.status==='changed');
+  // sent to Tally, then deleted in SalonOS
+  const goneList=useMemo(()=>{try{return tallyAutoSyncPending(salonId,'0000').gone;}catch(e){return[];}},[salonId,pushed,refreshTick,invoices,bankRows]);
+  const fixable=changedList.filter(v=>{const rec=(pushed[v.kind]||{})[v.id];return rec&&rec.rid;});
+  const sendFix=()=>{if(!fixable.length){info('These were sent before SalonOS could correct vouchers — change them in Tally by hand.');return;}
+    if(!confirm('Correct '+fixable.length+' voucher(s) in Tally?\n\nEach one sent before is deleted in Tally and sent again as it is now in SalonOS.'))return;syncNow({fix:new Set(fixable.map(v=>v.kind+'|'+v.id))});};
+  const removeGone=()=>{const g=goneList.filter(x=>x.rec&&x.rec.rid);if(!g.length){info('Delete them in Tally by hand, then press “Done, removed in Tally”.');return;}
+    if(!confirm('Delete '+g.length+' voucher(s) from Tally? They were deleted in SalonOS after being sent.'))return;syncNow({remove:new Set(g.map(x=>x.kind+'|'+x.id))});};
+  const forgetGone=()=>{if(!confirm('Have you deleted these '+goneList.length+' voucher(s) in Tally yourself? SalonOS will stop listing them.'))return;const p=loadTallyPushed(salonId);goneList.forEach(x=>{if(p[x.kind])delete p[x.kind][x.id];});saveTallyPushed(salonId,p);setPushed(p);logIt({action:'Removed in Tally by hand',sent:goneList.length,detail:goneList.slice(0,10).map(x=>x.label)});};
   const suspenseList=vouchers.filter(v=>v.suspense);
 
   // ── Ledgers ──
   const extraLedgersFor=(invs,rows)=>tallyExtraLedgers(invs,rows,vendors,vendorLedgerNameFor,map,gstInputBlocked,
     tallyMastersPreviewRows(vendors,categories,gstTypesUsed,map.bankLedger,vendorLedgerNameFor,categoryLedgerNameFor,gstInputBlocked).map(r=>r.name),
-    vendorPaymentTallyItems(loadVendorInvoices(salonId),loadBankStatementRows(salonId)),payrollItems);
+    payItems,payrollItems);
   const allLedgerRows=()=>{const base=tallyMastersPreviewRows(vendors,categories,gstTypesUsed,map.bankLedger,vendorLedgerNameFor,categoryLedgerNameFor,gstInputBlocked);return base.concat(extraLedgersFor(invoices,bankRows));};
   const [ledgerCache,setLedgerCache]=useState(()=>loadTallyLedgerCache(salonId));
   useEffect(()=>{setLedgerCache(loadTallyLedgerCache(salonId));},[salonId,refreshTick]);
@@ -253,7 +270,7 @@ function TallyExportSheet({salon,onNavTab}={}){
     try{
       const names=new Set(miss.map(r=>r.name));
       const xml=buildTallyMastersXml(vendors.filter(v=>names.has(vendorLedgerNameFor(v.id))),categories.filter(c=>names.has(categoryLedgerNameFor(c))),
-        {igst:names.has('IGST Input'),cgst:names.has('CGST Input'),sgst:names.has('SGST Input')},names.has(map.bankLedger)?map.bankLedger:'',vendorLedgerNameFor,categoryLedgerNameFor,gstInputBlocked,
+        {igst:names.has(tallyGstLedger(map,'igst')),cgst:names.has(tallyGstLedger(map,'cgst')),sgst:names.has(tallyGstLedger(map,'sgst')),map},names.has(map.bankLedger)?map.bankLedger:'',vendorLedgerNameFor,categoryLedgerNameFor,gstInputBlocked,
         extraLedgersFor(invoices,bankRows).filter(l=>names.has(l.name)));
       const r=parseTallyImportResult(await tallySend(conn,xml));
       (r.errors||r.exceptions?tallyErr:success)('Ledgers → Tally: '+tallyResultText(r)+'.'+(r.lineErrors&&r.lineErrors.length?' Tally says: '+r.lineErrors[0]+(r.lineErrors.length>1?' (+'+(r.lineErrors.length-1)+' more — see History)':''):''));
@@ -263,14 +280,15 @@ function TallyExportSheet({salon,onNavTab}={}){
     setBusy('');
   };
   const syncNow=async(only)=>{
-    if(!map.bankLedger&&(only?only.bank.size:filteredBankRows.length)){setTab('ledgers');tallyErr('Enter the Bank ledger name first (Ledgers tab).');return;}
-    {const gap=typeof mbTallyGap==='function'?mbTallyGap(salonId,map,only?filteredBankRows.filter(r=>only.bank&&only.bank.has(r.id)):filteredBankRows):[];if(gap.length){setTab('ledgers');tallyErr('Enter the Tally ledger for '+gap.join(', ')+' first (Ledgers tab).');return;}}
+    const fx=only&&(only.fix||only.remove);
+    if(!fx&&!map.bankLedger&&(only?only.bank.size:filteredBankRows.length)){setTab('ledgers');tallyErr('Enter the Bank ledger name first (Ledgers tab).');return;}
+    if(!fx){const gap=typeof mbTallyGap==='function'?mbTallyGap(salonId,map,only?filteredBankRows.filter(r=>only.bank&&only.bank.has(r.id)):filteredBankRows):[];if(gap.length){setTab('ledgers');tallyErr('Enter the Tally ledger for '+gap.join(', ')+' first (Ledgers tab).');return;}}
     setBusy('sync');setProgress({done:0,total:0});
     try{
-      const res=await tallySyncVouchers(salonId,conn,{from:fromDate||'0000',to:toDate||'',company:conn.company,only,onProgress:(d,t)=>setProgress({done:d,total:t})});
+      const res=await tallySyncVouchers(salonId,conn,{from:only&&(only.fix||only.remove)?'0000':fromDate||'0000',to:only&&(only.fix||only.remove)?'':toDate||'',company:conn.company,only:only&&(only.fix||only.remove)?null:only,fix:only&&only.fix,remove:only&&only.remove,onProgress:(d,t)=>setProgress({done:d,total:t})});
       setLastResult(res);
-      (res.failed.length?tallyErr:success)('Tally sync: '+res.sent+' voucher'+(res.sent===1?'':'s')+' sent'+(res.ledgersCreated?', '+res.ledgersCreated+' ledger(s) created':'')+(res.failed.length?', '+res.failed.length+' rejected — see History':'')+'.');
-      logIt({action:only?'Send selected vouchers':'Sync to Tally',period:periodLabel,sent:res.sent,created:res.ledgersCreated,errors:res.failed.length,detail:res.failed.slice(0,10)});
+      (res.failed.length?tallyErr:success)('Tally sync: '+res.sent+' voucher'+(res.sent===1?'':'s')+' sent'+(res.fixed?', '+res.fixed+' corrected':'')+(res.removed?', '+res.removed+' removed':'')+(res.ledgersCreated?', '+res.ledgersCreated+' ledger(s) created':'')+(res.failed.length?', '+res.failed.length+' rejected — see History':'')+'.');
+      logIt({action:only&&only.fix?'Send corrections':only&&only.remove?'Remove from Tally':only?'Send selected vouchers':'Sync to Tally',period:periodLabel,sent:res.sent,created:res.ledgersCreated,errors:res.failed.length,detail:res.failed.slice(0,10)});
       setPushed(loadTallyPushed(salonId));
       if(res.ledgersCreated)fetchLedgersFromTally(true);
     }catch(err){tallyErr('Tally sync failed: '+err.message);logIt({action:'Sync to Tally',period:periodLabel,errors:1,detail:[err.message]});}
@@ -299,27 +317,39 @@ function TallyExportSheet({salon,onNavTab}={}){
     success('Masters XML downloaded — import it FIRST: Gateway of Tally → Import Data → Masters.');
   };
   // Never put an entry already sent in a file again (js/83). After a download, offer to mark it as sent.
-  const unsentInv=filteredInvoices.filter(inv=>inv.docNature!=='Performa Invoice'&&!pushed.inv[inv.id]);
+  const badInv=filteredInvoices.filter(inv=>!pushed.inv[inv.id]&&tallyPurchaseErr(inv,gstFn(inv),map));
+  const unsentInv=filteredInvoices.filter(inv=>inv.docNature!=='Performa Invoice'&&!pushed.inv[inv.id]&&!badInv.includes(inv));
+  const badNote=()=>badInv.length?' '+badInv.length+' bill'+(badInv.length===1?'':'s')+' left out — taxable + GST + freight + round off does not add up to the total ('+badInv.slice(0,3).map(i=>i.invoiceNo||i.id).join(', ')+'); correct on Vendors.':'';
   const unsentBank=filteredBankRows.filter(r=>!pushed.bank[r.id]);
   const unsentPays=filteredPays.filter(g=>!(pushed.pay||{})[g.key]);
   const unsentPayroll=payrollItems.filter(e=>!(pushed.payroll||{})[e.key]);
   const softName=typeof accSoftOf==='function'?accSoftOf(salonId):'Tally';
   const allSentMsg=(n,what)=>tallyErr('All '+n+' '+what+' in '+periodLabel+' are already sent to '+softName+' — nothing to send. An entry can’t be sent twice (Vouchers tab → Mark as not sent, with a reason, only if it was deleted from '+softName+').');
-  const offerMark=(kind,list,idOf,sigOf,labelOf,what)=>{
+  // the voucher's own id in Tally (the files carry it), so it can be corrected or removed later
+  const ridOf=(kind,x)=>{try{if(kind==='inv')return{rid:tallyRid(salonId,'inv',x.id),vt:tallyPurchaseVchType(x),dt:toTallyDate(x.bookingDate||x.invoiceDate),label:'Invoice '+(x.invoiceNo||x.id)};
+    if(kind==='bank'){const cp=tallyBankCounterparty(x,vendors,vendorLedgerNameFor,map);const pt=tallyBankSplitParts(x,vendors,vendorLedgerNameFor,map);return{rid:tallyRid(salonId,'bank',x.id),vt:pt?(Number(x.debit)>0?'Payment':'Receipt'):tallyBankVoucherType(x,cp),dt:toTallyDate(x.transactionDate),label:'Bank '+x.transactionDate+' '+String(x.description||'').slice(0,30)};}
+    if(kind==='pay')return{rid:tallyRid(salonId,'pay',x.key),vt:tallyPayVoucherType(x),dt:x.date.replace(/-/g,''),label:'Payment '+x.date};
+    if(kind==='payroll')return{rid:tallyRid(salonId,'jv',x.key),vt:x.type,dt:String(x.iso||'').replace(/-/g,''),iso:x.iso,label:(x.src||x.kind||'Journal')+' '+x.date};}catch(e){}return{};};
+  // one question for everything a download put in the file
+  const offerMarkAll=groups=>{groups=groups.filter(g=>g.list.length);if(!groups.length)return;const n=groups.reduce((t,g)=>t+g.list.length,0);
+    if(!confirm(n+' voucher(s) put in the file ('+groups.map(g=>g.list.length+' '+g.what).join(', ')+').\n\nMark them as SENT to '+softName+' now, so they can never go twice?\n\nOK = mark as sent now (then import the file in '+softName+').\nCancel = mark later on the Vouchers tab.'))return;
+    groups.forEach(g=>offerMark(g.kind,g.list,g.idOf,g.sigOf,g.labelOf,g.what,true));};
+  const offerMark=(kind,list,idOf,sigOf,labelOf,what,noAsk)=>{
     if(!list.length)return;
-    if(!confirm(list.length+' '+what+' put in the file.\n\nMark them as SENT to '+softName+' now, so they can never go twice?\n\nOK = mark as sent now (then import the file in '+softName+').\nCancel = mark later on the Vouchers tab.'))return;
+    if(!noAsk&&!confirm(list.length+' '+what+' put in the file.\n\nMark them as SENT to '+softName+' now, so they can never go twice?\n\nOK = mark as sent now (then import the file in '+softName+').\nCancel = mark later on the Vouchers tab.'))return;
     const p=loadTallyPushed(salonId);p[kind]=p[kind]||{};const at=new Date().toISOString();
-    list.forEach(x=>{if(!p[kind][idOf(x)])p[kind][idOf(x)]={at,sig:sigOf(x),manual:true,how:'File download',snap:kind==='inv'&&typeof tallyInvSnap==='function'?tallyInvSnap(x):kind==='bank'&&typeof tallyBankSnap==='function'?tallyBankSnap(x):undefined};});
+    list.forEach(x=>{if(!p[kind][idOf(x)])p[kind][idOf(x)]={at,sig:sigOf(x),manual:true,how:'File download',...ridOf(kind,x),snap:kind==='inv'&&typeof tallyInvSnap==='function'?tallyInvSnap(x):kind==='bank'&&typeof tallyBankSnap==='function'?tallyBankSnap(x):undefined};});
     saveTallyPushed(salonId,p);setPushed(p);
     try{logAuditEvent(salonId,{entity:'Tally',entityId:kind,action:'Marked as sent to '+softName,summary:list.length+' '+what+' (file download): '+list.slice(0,8).map(labelOf).join(', ')});}catch(e){}
     logIt({action:'Marked as sent (file download)',period:periodLabel,sent:list.length});
   };
   const downloadPurchase=()=>{
     if(!filteredInvoices.length){tallyErr('No supplier invoices in '+periodLabel+'.');return;}
-    if(!unsentInv.length){allSentMsg(filteredInvoices.length,'supplier invoices');return;}
-    downloadTextFile(buildTallyPurchaseVouchersXml(unsentInv,vendorLedgerNameFor,categoryLedgerNameFor,gstInputBlocked,tallyBillRefOpts(salonId)),'Tally_Purchase_'+outletTag+'.xml');
+    if(!unsentInv.length&&!badInv.length){allSentMsg(filteredInvoices.length,'supplier invoices');return;}
+    if(!unsentInv.length){tallyErr('Nothing to put in the file.'+badNote());return;}
+    downloadTextFile(buildTallyPurchaseVouchersXml(unsentInv,vendorLedgerNameFor,categoryLedgerNameFor,gstFn,{...tallyBillRefOpts(salonId),map}),'Tally_Purchase_'+outletTag+'.xml');
     logIt({action:'Downloaded Purchase vouchers XML',period:periodLabel,sent:unsentInv.length});
-    success(unsentInv.length+' purchase voucher(s)'+(filteredInvoices.length>unsentInv.length?' (already-sent ones left out)':'')+' — import via Gateway of Tally → Import Data → Vouchers (after Masters).');
+    success(unsentInv.length+' purchase voucher(s)'+(filteredInvoices.length>unsentInv.length+badInv.length?' (already-sent ones left out)':'')+' — import via Gateway of Tally → Import Data → Vouchers (after Masters).'+badNote());
     offerMark('inv',unsentInv,x=>x.id,tallyInvSig,x=>x.invoiceNo||x.id,'purchase voucher(s)');
   };
   const downloadBank=()=>{
@@ -343,23 +373,24 @@ function TallyExportSheet({salon,onNavTab}={}){
   };
   const downloadVouchersExcel=()=>{
     if(!unsentInv.length&&!unsentBank.length&&!unsentPays.length&&!unsentPayroll.length&&(filteredInvoices.length||filteredBankRows.length||filteredPays.length||payrollItems.length)){allSentMsg(filteredInvoices.length+filteredBankRows.length+filteredPays.length+payrollItems.length,'vouchers');return;}
-    const entries=tallyVoucherEntries({invoices:unsentInv,bankRows:unsentBank,payItems:unsentPays,payroll:unsentPayroll,vendors,vName:vendorLedgerNameFor,cName:categoryLedgerNameFor,gstBlocked:gstInputBlocked,map});
+    const entries=tallyVoucherEntries({invoices:unsentInv,bankRows:unsentBank,payItems:unsentPays,payroll:unsentPayroll,vendors,vName:vendorLedgerNameFor,cName:categoryLedgerNameFor,gstBlocked:gstFn,map});
     if(!entries.length){tallyErr('No vouchers in '+periodLabel+'.');return;}
     if(filteredBankRows.length&&!map.bankLedger){setTab('ledgers');tallyErr('Enter the Bank ledger name first (Ledgers tab).');return;}
     {const gap=typeof mbTallyGap==='function'?mbTallyGap(salonId,map,unsentBank):[];if(gap.length){setTab('ledgers');tallyErr('Enter the Tally ledger for '+gap.join(', ')+' first (Ledgers tab).');return;}}
-    XLSX.writeFile(buildTallyVouchersWorkbook(entries,outletTag.slice(0,6).toUpperCase()),'Tally_Vouchers_'+outletTag+'.xlsx');
+    {const d=new Date(),p2=n=>String(n).padStart(2,'0');const stamp=String(d.getFullYear()).slice(2)+p2(d.getMonth()+1)+p2(d.getDate())+p2(d.getHours())+p2(d.getMinutes());
+     XLSX.writeFile(buildTallyVouchersWorkbook(entries,outletTag.slice(0,6).toUpperCase()+stamp),'Tally_Vouchers_'+outletTag+'.xlsx');}
     logIt({action:'Downloaded Vouchers Excel',period:periodLabel,sent:entries.length});
-    success(entries.length+' voucher(s) in Excel, each with its narration — Gateway of Tally → Import → Vouchers (Excel). Import Masters first.');
-    offerMark('inv',unsentInv,x=>x.id,tallyInvSig,x=>x.invoiceNo||x.id,'purchase voucher(s)');offerMark('bank',unsentBank,x=>x.id,tallyBankSig,x=>x.transactionDate,'bank voucher(s)');
-    offerMark('pay',unsentPays,x=>x.key,tallyPaySig,x=>x.date,'vendor payment voucher(s)');offerMark('payroll',unsentPayroll,x=>x.key,tallyPayrollSig,x=>x.key,'salary / incentive journal(s)');
+    success(entries.length+' voucher(s) in Excel, each with its narration — Gateway of Tally → Import → Vouchers (Excel). Import Masters first.'+badNote());
+    offerMarkAll([{kind:'inv',list:unsentInv,idOf:x=>x.id,sigOf:tallyInvSig,labelOf:x=>x.invoiceNo||x.id,what:'purchase'},{kind:'bank',list:unsentBank,idOf:x=>x.id,sigOf:tallyBankSig,labelOf:x=>x.transactionDate,what:'bank'},
+      {kind:'pay',list:unsentPays,idOf:x=>x.key,sigOf:tallyPaySig,labelOf:x=>x.date,what:'vendor payment'},{kind:'payroll',list:unsentPayroll,idOf:x=>x.key,sigOf:tallyPayrollSig,labelOf:x=>x.key,what:'journal (salary, incentive, sales, GST …)'}]);
   };
   const downloadPayroll=()=>{
     if(!payrollItems.length){tallyErr('No journals in '+periodLabel+' — no final Salary / Incentive month (Salary needs Attendance Month Final; Incentive needs Incentive Working locked) and no sales, cash expenses or depreciation.');return;}
     if(!unsentPayroll.length){allSentMsg(payrollItems.length,'Salary / Incentive journals');return;}
-    downloadTextFile(buildTallyEntryVouchersXml(unsentPayroll),'Tally_Salary_Incentive_'+outletTag+'.xml');
+    downloadTextFile(buildTallyEntryVouchersXml(unsentPayroll,{sid:salonId}),'Tally_Journals_'+outletTag+'.xml');
     logIt({action:'Downloaded Salary & Incentive XML',period:periodLabel,sent:unsentPayroll.length});
-    offerMark('payroll',unsentPayroll,x=>x.key,tallyPayrollSig,x=>x.key,'salary / incentive journal(s)');
-    success(unsentPayroll.length+' Salary / Incentive journal(s) — import via Gateway of Tally → Import Data → Vouchers (after Masters).');
+    offerMark('payroll',unsentPayroll,x=>x.key,tallyPayrollSig,x=>x.key,'journal(s) — salary, incentive, sales, GST …');
+    success(unsentPayroll.length+' journal(s) — import via Gateway of Tally → Import Data → Vouchers (after Masters).');
   };
   const downloadExcelTemplate=()=>{XLSX.writeFile(buildTallyVouchersTemplateWorkbook(),'Tally_Voucher_Import_Template.xlsx');};
   const downloadVoucherCsv=()=>{
@@ -406,7 +437,7 @@ function TallyExportSheet({salon,onNavTab}={}){
     fix||null);
   const overview=h(React.Fragment,null,
     h('div',{className:'grid4',style:{marginBottom:14}},
-      [['Purchase / Debit Note',[...byType('Purchase'),...byType('Debit Note')],'blue'],['Payments',byType('Payment'),'amber'],['Receipts',byType('Receipt'),'green'],['Contra',byType('Contra'),'purple'],['Journal (TDS)',byType('Journal'),'red']].map(([label,l,color])=>
+      [['Purchase / Debit Note',[...byType('Purchase'),...byType('Debit Note')],'blue'],['Payments',byType('Payment'),'amber'],['Receipts',byType('Receipt'),'green'],['Contra',byType('Contra'),'purple'],['Journals & sales',[...byType('Journal'),...byType('Sales')],'red']].map(([label,l,color])=>
         h('div',{key:label,className:'metric-card '+color},h('div',{className:'metric-label'},label+' vouchers'),h('div',{className:'metric-value'},String(l.length)),h('div',{className:'metric-sub'},inr(sum(l))+' · '+l.filter(v=>v.status==='new').length+' not yet sent')))),
     h('div',{className:'grid2',style:{marginBottom:14,alignItems:'start'}},
       h('div',{className:'card'},
@@ -421,8 +452,10 @@ function TallyExportSheet({salon,onNavTab}={}){
           live&&(missingInTally&&missingInTally.length?h('div',{style:{display:'flex',gap:6,flexWrap:'wrap',justifyContent:'flex-end'}},h('button',{className:'btn btn-primary btn-sm',onClick:()=>{setLMissingOnly(true);setTab('ledgers');}},'🔗 Map to Tally ledgers'),h('button',{className:'btn btn-ghost btn-sm',disabled:!!busy,onClick:()=>askCreate()},'Preview & create')):!missingInTally&&h('button',{className:'btn btn-ghost btn-sm',disabled:!!busy,onClick:()=>fetchLedgersFromTally(false)},'Check'))),
         check(suspenseList.length===0,suspenseList.length?suspenseList.length+' bank line(s) will go to Suspense':'Every bank line has a ledger',suspenseList.length?'No supplier and no type on Bank Statement — set their Nature there, or reclassify in Tally.':null,
           suspenseList.length>0&&h('button',{className:'btn btn-ghost btn-sm',onClick:()=>{setVStatus('suspense');setTab('vouchers');}},'Review')),
-        check(changedList.length===0,changedList.length?changedList.length+' voucher(s) changed after sending':'Nothing changed after sending',changedList.length?'Not re-sent (that would duplicate them) — correct them in Tally.':null,
-          changedList.length>0&&h('button',{className:'btn btn-ghost btn-sm',onClick:()=>{setVStatus('changed');setTab('vouchers');}},'View'))),
+        check(changedList.length===0,changedList.length?changedList.length+' voucher(s) changed after sending':'Nothing changed after sending',changedList.length?(fixable.length?fixable.length+' can be corrected in Tally from here (deleted there and sent again)'+(changedList.length>fixable.length?'; '+(changedList.length-fixable.length)+' were sent before this was possible — correct those in Tally.':'.'):'Sent before SalonOS could correct vouchers — correct them in Tally.'):null,
+          changedList.length>0&&h('div',{style:{display:'flex',gap:6}},live&&fixable.length>0&&h('button',{className:'btn btn-primary btn-sm',disabled:!!busy,onClick:sendFix},'Send corrections'),h('button',{className:'btn btn-ghost btn-sm',onClick:()=>{setVStatus('changed');setTab('vouchers');}},'View'))),
+        check(goneList.length===0,goneList.length?goneList.length+' voucher(s) deleted in SalonOS after sending':'Nothing deleted after sending',goneList.length?goneList.slice(0,4).map(x=>x.label).join(' · ')+(goneList.length>4?' …':'')+' — still in Tally.':null,
+          goneList.length>0&&h('div',{style:{display:'flex',gap:6}},live&&goneList.some(x=>x.rec&&x.rec.rid)&&h('button',{className:'btn btn-primary btn-sm',disabled:!!busy,onClick:removeGone},'Delete in Tally'),h('button',{className:'btn btn-ghost btn-sm',onClick:forgetGone},'Done, removed in Tally')))),
       h('div',{className:'card',style:{borderColor:live?'rgba(76,175,125,0.45)':'var(--border)'}},
         h('div',{className:'card-title'},'Send to Tally'),
         h('div',{style:{fontSize:12.5,color:'var(--text2)',lineHeight:1.6,marginBottom:12}},live
@@ -439,7 +472,7 @@ function TallyExportSheet({salon,onNavTab}={}){
             h('button',{className:'btn btn-ghost btn-sm',onClick:downloadMasters},'1 · Masters XML'),
             h('button',{className:'btn btn-ghost btn-sm',onClick:downloadPurchase},'2 · Purchase XML'),
             h('button',{className:'btn btn-ghost btn-sm',onClick:downloadBank},'3 · Bank XML'),
-            h('button',{className:'btn btn-ghost btn-sm',onClick:downloadPayroll,title:'Monthly Salary and Incentive payable journals with PF, ESIC, PT, TDS, advances'},'5 · Salary & Incentive XML'),
+            h('button',{className:'btn btn-ghost btn-sm',onClick:downloadPayroll,title:'Salary and Incentive journals, plus the books’ journals: sales, cash expenses, depreciation, card / UPI charges, GST set-off, stock moved, client dues'},'5 · Journals XML'),
             h('button',{className:'btn btn-ghost btn-sm',onClick:downloadPays,title:'Cash, TDS and bank payments entered on Vendors that are not on the Bank Statement'},'4 · Vendor payments XML'),
             h('button',{className:'btn btn-ghost btn-sm',onClick:downloadVouchersExcel,title:'All vouchers of the period — one row per ledger line, with narration'},'📗 All vouchers Excel'),
             h('button',{className:'btn btn-ghost btn-sm',onClick:downloadExcelTemplate},'Excel template'),
@@ -453,11 +486,11 @@ function TallyExportSheet({salon,onNavTab}={}){
   const vShown=vouchers.filter(v=>(vType==='all'||v.type===vType)&&(vStatus==='all'||(vStatus==='suspense'?v.suspense:v.status===vStatus))
     &&(!vSearch||(v.party+' '+v.narr+' '+v.ref).toLowerCase().includes(vSearch.toLowerCase())));
   const selKeys=new Set([...sel].filter(k=>vShown.some(v=>v.key===k)));
-  const statusBadge=v=>v.status==='sent'?h('span',{className:'badge badge-green',title:'Sent '+when(v.sentAt)},'Sent'):v.status==='changed'?h('span',{className:'badge badge-amber',title:'Edited after it was sent — correct it in Tally'},'Changed'):h('span',{className:'badge badge-blue'},'New');
+  const statusBadge=v=>v.status==='sent'?h('span',{className:'badge badge-green',title:'Sent '+when(v.sentAt)},'Sent'):v.status==='changed'?h('span',{className:'badge badge-amber',title:'Edited after it was sent — Overview → Send corrections'},'Changed'):h('span',{className:'badge badge-blue'},'New');
   const chip=(val,cur,set,label)=>h('button',{key:val,className:'btn btn-sm '+(cur===val?'btn-primary':'btn-ghost'),style:{fontSize:11,padding:'3px 10px'},onClick:()=>set(val)},label);
   const vouchersTab=h('div',{className:'card'},
     h('div',{style:{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center',marginBottom:10}},
-      ['all','Purchase','Debit Note','Payment','Receipt','Contra','Journal'].map(t=>chip(t,vType,setVType,t==='all'?'All types':t)),
+      ['all','Purchase','Debit Note','Payment','Receipt','Contra','Journal','Sales'].map(t=>chip(t,vType,setVType,t==='all'?'All types':t)),
       h('span',{style:{width:10}}),
       [['all','Any status'],['new','New'],['sent','Sent'],['changed','Changed'],['suspense','Suspense']].map(([k,l])=>chip(k,vStatus,setVStatus,l)),
       h('input',{className:'form-control',style:{width:200,marginLeft:'auto'},placeholder:'Search party / narration',value:vSearch,onChange:e=>setVSearch(e.target.value)})),
@@ -492,6 +525,7 @@ function TallyExportSheet({salon,onNavTab}={}){
     // Employees → their ledger in Tally (optional): salary / incentive payable and their bank payments post there.
     ...(typeof loadEmployees==='function'?loadEmployees(salonId)||[]:[]).filter(e=>e&&(e.status!=='Inactive'||(map.employees&&map.employees[e.id]))).map(e=>({key:'e'+e.id,kind:'Employee',optional:true,label:e.name+(e.empCode||e.code?' ('+(e.empCode||e.code)+')':''),matchName:e.name,value:(map.employees&&map.employees[e.id])||'',def:'',ph:'Salary / Incentive Payable (not per employee)',
       group:(((ledgerCache&&ledgerCache.ledgers)||[]).find(l=>l.name===(map.employees&&map.employees[e.id]))||{}).parent||TALLY_EMP_GROUP,set:val=>updateMap({...map,employees:{...(map.employees||{}),[e.id]:val}})})),
+    ...['igst','cgst','sgst','roundOff'].filter(k=>k==='roundOff'?invoices.some(i=>Number(i.roundOff)):!gstInputBlocked&&gstTypesUsed[k]).map(k=>({key:'g'+k,kind:k==='roundOff'?'Round off':'GST input ('+TALLY_GST_LEDGERS[k][1]+')',label:TALLY_GST_LEDGERS[k][0],value:(map.gstLedgers&&map.gstLedgers[k])||'',def:TALLY_GST_LEDGERS[k][0],group:k==='roundOff'?'Indirect Expenses':'Duties & Taxes',set:val=>updateMap({...map,gstLedgers:{...(map.gstLedgers||{}),[k]:val}})})),
     ...naturesUsed.map(n=>({key:'n'+n,kind:'Bank transaction type',label:n,value:(map.natures&&map.natures[n])||'',def:TALLY_NATURE_LEDGERS[n][0],group:TALLY_NATURE_LEDGERS[n][1],set:val=>updateMap({...map,natures:{...(map.natures||{}),[n]:val}})})),
   ];
   const resolved=r=>(r.value||r.def);
@@ -522,22 +556,21 @@ function TallyExportSheet({salon,onNavTab}={}){
   const autoMatch=()=>{
     if(!ledgerCache){tallyErr('Read Tally’s ledgers first.');return;}
     const tl=ledgerCache.ledgers.map(l=>l.name);
-    let n=0;const next={...map,vendors:{...(map.vendors||{})},categories:{...(map.categories||{})},natures:{...(map.natures||{})},employees:{...(map.employees||{})}};
+    let n=0;const next={...map,vendors:{...(map.vendors||{})},categories:{...(map.categories||{})},natures:{...(map.natures||{})},employees:{...(map.employees||{})},gstLedgers:{...(map.gstLedgers||{})}};
     ledgerRows.forEach(r=>{
       if(r.optional?r.value&&inTally(r.value):inTally(resolved(r)))return;
       const want=normName(r.matchName||r.label);if(want.length<3)return;
       let hits=tl.filter(t=>normName(t)===want);
       if(!hits.length&&want.length>=5)hits=tl.filter(t=>{const x=normName(t);return x.length>=5&&(x.includes(want)||want.includes(x));});
       if(hits.length!==1)return;
-      const bucket=r.key[0]==='v'?'vendors':r.key[0]==='c'?'categories':r.key[0]==='e'?'employees':'natures';
+      const bucket=r.key[0]==='v'?'vendors':r.key[0]==='c'?'categories':r.key[0]==='e'?'employees':r.key[0]==='g'?'gstLedgers':'natures';
       next[bucket][r.key.slice(1)]=hits[0];n++;
     });
     updateMap(next);
     (n?success:info)(n?'Matched '+n+' ledger'+(n===1?'':'s')+' to Tally’s existing names — check them below.':'No confident matches found — pick names from the list, or create the missing ledgers.');
   };
   const systemRows=[
-    ...(!gstInputBlocked?[gstTypesUsed.igst&&'IGST Input',gstTypesUsed.cgst&&'CGST Input',gstTypesUsed.sgst&&'SGST Input'].filter(Boolean).map(n=>({name:n,group:'Duties & Taxes'})):[]),
-    ...extraLedgersFor(invoices,bankRows).filter(l=>l.type==='System').map(l=>({name:l.name,group:l.parent})),
+    ...extraLedgersFor(invoices,bankRows).filter(l=>l.type==='System'&&l.name!==tallyGstLedger(map,'roundOff')).map(l=>({name:l.name,group:l.parent})),
   ];
   const ledgersTab=h(React.Fragment,null,
     h('div',{className:'card',style:{marginBottom:14}},

@@ -115,7 +115,9 @@ function lbPostings(sid,startIso,toIso){
   const invoices=(loadVendorInvoices(sid)||[]).filter(i=>i&&i.docNature!=='Performa Invoice');
   const bankRows=(loadBankStatementRows(sid)||[]).filter(r=>r&&(Number(r.debit)||Number(r.credit)));
   const salon=typeof getSalonRecordById==='function'?getSalonRecordById(sid):outletSettings(sid);
-  const gstBlocked=typeof gstInputAllowedAsOf==='function'?!gstInputAllowedAsOf(salon,localTodayIso()):false;
+  // GST input blocked or allowed by each bill's own date (and each month's, for the set-off)
+  const gstFn=typeof tallyGstBlockedFn==='function'?tallyGstBlockedFn(salon):()=>false;const gstMonthBlocked=me=>typeof gstInputAllowedAsOf==='function'?!gstInputAllowedAsOf(salon,me):false;
+  const GL=k=>typeof tallyGstLedger==='function'?tallyGstLedger(map,k):({igst:'IGST Input',cgst:'CGST Input',sgst:'SGST Input',roundOff:'Round Off'})[k];
   const slots=new Map();const hint={};let suspenseLines=0;
   const slot=(kind,key,label,def,group)=>{const id=kind+'|'+key;const ledger=lbSlotLedger(map,kind,key,def);
     if(!slots.has(id))slots.set(id,{id,kind,key,label,def,group,ledger,explicit:lbSlotExplicit(map,kind,key),uses:0});slots.get(id).uses++;
@@ -127,8 +129,10 @@ function lbPostings(sid,startIso,toIso){
   // Supplier bills (a bill's own Tally ledger wins over its head's).
   const inv=invoices.filter(i=>inRange(tallyIsoOf(i.bookingDate||i.invoiceDate)));
   inv.forEach(i=>{if(i.tallyLedger&&!hint[i.tallyLedger])hint[i.tallyLedger]=typeof tallyGroupForCategory==='function'?tallyGroupForCategory(i.category):'Indirect Expenses';});
-  if(!gstBlocked&&inv.length){['IGST Input','CGST Input','SGST Input'].forEach(n=>{hint[n]=hint[n]||'Duties & Taxes';});hint['Round Off']=hint['Round Off']||'Indirect Expenses';}
-  add('Supplier bill',tallyVoucherEntries({invoices:inv,vendors,vName,cName,gstBlocked,map}));
+  if(inv.some(i=>!gstFn(i))){['igst','cgst','sgst'].forEach(k=>{hint[GL(k)]=hint[GL(k)]||'Duties & Taxes';});hint[GL('roundOff')]=hint[GL('roundOff')]||'Indirect Expenses';}
+  // a bill whose parts don't add up to its total is left out (as Tally would reject it) and counted for a note
+  const badBills=typeof tallyPurchaseErr==='function'?inv.filter(i=>tallyPurchaseErr(i,gstFn(i),map)).length:0;
+  add('Supplier bill',tallyVoucherEntries({invoices:inv,vendors,vName,cName,gstBlocked:gstFn,map}));
   // Bank lines: which ledger each goes to (the same rule as the Tally bank vouchers).
   const br=bankRows.filter(r=>inRange(tallyIsoOf(r.transactionDate)));
   br.forEach(r=>{
@@ -142,7 +146,7 @@ function lbPostings(sid,startIso,toIso){
   });
   add('Bank',tallyVoucherEntries({bankRows:br,vendors,vName,cName,map:{...map,bankLedger:lbSlotLedger(map,'top','bankLedger','Bank')}}));
   // Supplier payments in cash, by TDS, or from a bank not on the statement.
-  const pays=vendorPaymentTallyItems(loadVendorInvoices(sid)||[],loadBankStatementRows(sid)||[]).filter(g=>inRange(g.date));
+  const pays=vendorPaymentTallyItems(loadVendorInvoices(sid)||[],loadBankStatementRows(sid)||[],vendors).filter(g=>inRange(g.date));
   pays.forEach(g=>{vName(g.vendorId);if(g.kind==='cash')slot('top','cashLedger','Cash in hand','Cash','Cash-in-Hand');else if(g.kind==='tds')slot('top','tdsLedger','TDS deducted from suppliers','TDS Payable','Duties & Taxes');else slot('top','bankLedger','Bank (primary account)','Bank','Bank Accounts');});
   add('Supplier payment',tallyVoucherEntries({payItems:pays,vendors,vName,cName,map:{...map,bankLedger:lbSlotLedger(map,'top','bankLedger','Bank')}}));
   // Salary and incentive journals.
@@ -235,15 +239,15 @@ function lbPostings(sid,startIso,toIso){
         if(dA){const tx=gstOn?LB_R2(dA/1.05):dA;if(tx)L.push([salesL,tx],[slot('lbClient','adv',LB_DEFAULTS.lbClient.adv[2],LB_DEFAULTS.lbClient.adv[0],LB_DEFAULTS.lbClient.adv[1]),-tx]);}
         if(L.length)out.push({iso:me,src:'Client dues & advances',key:'client|'+me.slice(0,7),type:'Journal',ref:'',narr:'Month end '+me.slice(0,7)+': client dues '+(dD>=0?'up ':'down ')+Math.abs(Math.round(dD))+', advances held '+(dA>=0?'up ':'down ')+Math.abs(Math.round(dA)),lines:L});}}}catch(e){}
   // GST set-off at each month end: output GST less input GST into GST Payable (paid by the bank line of type GST).
-  try{if(!gstBlocked){const inG={};const bcg=tallyNatureLedgerName(map,'Bank Charges GST')||'GST Input - Bank Charges';
+  try{{const inG={};const bcg=tallyNatureLedgerName(map,'Bank Charges GST')||'GST Input - Bank Charges';
     out.forEach(e=>{if(e.src!=='Bank')return;e.lines.forEach(([n,a])=>{if(n===bcg&&Number(a)){const ym=String(e.iso).slice(0,7);const g=inG[ym]=inG[ym]||{c:0,s:0,i:0,b:0};g.b=LB_R2((g.b||0)+Number(a));}});});
-    inv.forEach(i=>{const iso=tallyIsoOf(i.bookingDate||i.invoiceDate);if(!iso)return;const g=inG[iso.slice(0,7)]=inG[iso.slice(0,7)]||{c:0,s:0,i:0,b:0};g.c+=Number(i.cgst)||0;g.s+=Number(i.sgst)||0;g.i+=Number(i.igst)||0;});
+    inv.forEach(i=>{const iso=tallyIsoOf(i.bookingDate||i.invoiceDate);if(!iso)return;if(gstFn(i))return;const g=inG[iso.slice(0,7)]=inG[iso.slice(0,7)]||{c:0,s:0,i:0,b:0};g.c+=Number(i.cgst)||0;g.s+=Number(i.sgst)||0;g.i+=Number(i.igst)||0;});
     [...new Set([...Object.keys(outGst),...Object.keys(inG)])].sort().forEach(ym=>{const me=lbMonthEnd(Number(ym.slice(0,4)),Number(ym.slice(5,7))-1);if(!inRange(me))return;
-      const og=outGst[ym]||{c:0,s:0},ig=inG[ym]||{c:0,s:0,i:0};const L=[];
+      const og=outGst[ym]||{c:0,s:0},ig=gstMonthBlocked(me)?{c:0,s:0,i:0,b:0}:(inG[ym]||{c:0,s:0,i:0});const L=[];
       if(og.c)L.push([slot('lbSales','cgst',LB_DEFAULTS.lbSales.cgst[2],LB_DEFAULTS.lbSales.cgst[0],'Duties & Taxes'),LB_R2(og.c)]);if(og.s)L.push([slot('lbSales','sgst',LB_DEFAULTS.lbSales.sgst[2],LB_DEFAULTS.lbSales.sgst[0],'Duties & Taxes'),LB_R2(og.s)]);
-      if(ig.c)L.push(['CGST Input',-LB_R2(ig.c)]);if(ig.s)L.push(['SGST Input',-LB_R2(ig.s)]);if(ig.i)L.push(['IGST Input',-LB_R2(ig.i)]);if(ig.b)L.push([bcg,-LB_R2(ig.b)]);if(!L.length)return;
+      if(ig.c)L.push([GL('cgst'),-LB_R2(ig.c)]);if(ig.s)L.push([GL('sgst'),-LB_R2(ig.s)]);if(ig.i)L.push([GL('igst'),-LB_R2(ig.i)]);if(ig.b)L.push([bcg,-LB_R2(ig.b)]);if(!L.length)return;
       const bal=LB_R2(L.reduce((t,x)=>t+x[1],0));if(bal)L.push([slot('lbGst','pay',LB_DEFAULTS.lbGst.pay[2],tallyNatureLedgerName(map,'GST')||LB_DEFAULTS.lbGst.pay[0],LB_DEFAULTS.lbGst.pay[1]),-bal]);
-      ['CGST Input','SGST Input','IGST Input'].forEach(n=>{hint[n]=hint[n]||'Duties & Taxes';});
+      ['cgst','sgst','igst'].forEach(k=>{hint[GL(k)]=hint[GL(k)]||'Duties & Taxes';});
       out.push({iso:me,src:'GST set-off',key:'gst|'+ym,type:'Journal',ref:'',narr:'GST set-off for '+ym+': output less input',lines:L});});}}catch(e){}
   // Stock moved to / from another outlet (Inventory → Transfer), at the sending outlet's FIFO cost: the sender's purchases
   // come down and the receiver's go up, through each other's inter-outlet account.
@@ -252,7 +256,7 @@ function lbPostings(sid,startIso,toIso){
     const br=slot('lbXfer','branch_'+(other!=null?other:'x'),'Account with '+oName,'Inter-outlet — '+oName,'Branch / Divisions');const st=slot('lbXfer','stock',LB_DEFAULTS.lbXfer.stock[2],LB_DEFAULTS.lbXfer.stock[0],LB_DEFAULTS.lbXfer.stock[1]);
     const out1=x.type==='transfer-out';out.push({iso:x.date,src:'Stock transfer',key:'xfer|'+(x.id||x.at),type:'Journal',ref:'',narr:(out1?'Stock sent to ':'Stock received from ')+oName+': '+x.qty+' × '+(x.name||'item'),lines:out1?[[br,v],[st,-v]]:[[st,v],[br,-v]]});});}catch(e){}
   out.sort((a,b)=>(a.iso||'').localeCompare(b.iso||''));
-  return{entries:out,slots:[...slots.values()],hint,suspenseLines};
+  return{entries:out,slots:[...slots.values()],hint,suspenseLines,badBills};
 }
 // The books' own entries (sales, Daily Sales & Exp cash, depreciation, MDR, GST set-off, restaurant income) as Tally
 // vouchers for Tally Export — sent, marked and tracked like the Salary / Incentive journals (pushed.payroll).
@@ -332,7 +336,7 @@ function lbBooks(sid,fromIso,toIso){
   // Card / UPI sales the bank has not settled (more than the last 5 days' sales still sitting in the settlement ledgers).
   const setl=['Card Settlement','UPI Settlement'].map(k=>(P.slots.find(z=>z.id==='natures|'+k)||{}).ledger).filter(Boolean).map(n=>n.toLowerCase());
   const recentFrom=lbIsoAdd(toIso,-5);let unsettled=0;setl.forEach(n=>{const x=L[n];if(!x)return;const bal=LB_R2(x.open0+x.before+x.dr-x.cr);const recent=P.entries.filter(e=>e.src==='Sales'&&e.iso>recentFrom).reduce((t,e)=>t+e.lines.filter(l=>String(l[0]).toLowerCase()===n&&l[1]>0).reduce((u,l)=>u+l[1],0),0);unsettled+=Math.max(0,bal-recent);});
-  return{start,from,to:toIso,cut,fyFrom,openingsMissing:!rows0.length,unknownGroups:Object.values(unknown),suspenseLines:P.suspenseLines||0,salaryPending:lbSalaryPending(sid,from,toIso),stockAuto,stockOpenAuto,ledgers:list,entries:P.entries,slots:P.slots,hint:P.hint,openStock,closeStock,stockOpen,income,expense,stockChange,profit,plSinceStart,plOpening,
+  return{start,from,to:toIso,cut,fyFrom,openingsMissing:!rows0.length,unknownGroups:Object.values(unknown),suspenseLines:P.suspenseLines||0,badBills:P.badBills||0,salaryPending:lbSalaryPending(sid,from,toIso),stockAuto,stockOpenAuto,ledgers:list,entries:P.entries,slots:P.slots,hint:P.hint,openStock,closeStock,stockOpen,income,expense,stockChange,profit,plSinceStart,plOpening,
     tbCarry:LB_R2(pl.reduce((t,x)=>t+x.carry,0)),unsettled:LB_R2(unsettled),noGst:!!lbSettings(sid).noGst,
     stockKeyed:Object.prototype.hasOwnProperty.call(st,toIso)};
 }
@@ -458,6 +462,7 @@ function LedgerStatementsSheet({salon}={}){
     h('div',{style:{display:'flex',gap:8}},h('button',{className:'btn btn-primary btn-sm',onClick:()=>setTab('map')},'Go to Ledger mapping'),h('button',{className:'btn btn-ghost btn-sm',onClick:()=>setDraftOk(true)},'Show as draft anyway')));
   const notes=[B.salaryPending.length?'Salary and incentive for '+B.salaryPending.join(', ')+' are not in these books yet — mark Attendance Month Final (or lock the month) to include them; the P&L (Monthly) already counts them.':'',
     B.suspenseLines?B.suspenseLines+' bank line'+(B.suspenseLines===1?' has':'s have')+' no supplier or type and sit in Suspense — classify them in Bank → Mapping.':'',
+    B.badBills?B.badBills+' supplier bill'+(B.badBills===1?'':'s')+' left out: taxable + GST + freight + round off does not add up to the bill total — correct '+(B.badBills===1?'it':'them')+' on Vendors.':'',
     B.openingsMissing?'No opening balances are entered for '+LB_D(B.start)+' — capital, loans, fixed assets, cash, bank and creditors before that date are missing, so the Balance Sheet is incomplete. Enter them on the Opening balances tab.':'',
     B.cut?'The books start on '+LB_D(B.start)+' (opening balances date) — the period asked for began '+LB_D(B.cut===B.start?range[0]:B.cut)+'; figures before '+LB_D(B.start)+' are not in these books.':'',
     B.from>B.to?'This period ends before the books start ('+LB_D(B.start)+') — nothing to show.':'',

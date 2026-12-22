@@ -1498,7 +1498,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     if(!payForm.paidAmount||!payForm.paidDate){alert('Paid amount and date are required');return;}
     {const tgt=invoices.find(i=>i.id===payForm.invoiceId);if(tgt&&typeof ecPaymentOk==='function'&&!ecPaymentOk(salonId,tgt,payForm))return;}
     const linkId=matchedBankRowId!=null?'bank-'+matchedBankRowId:undefined;
-    const entry={paidAmount:Number(payForm.paidAmount),paidDate:payForm.paidDate,mode:payForm.mode,ref:payForm.ref,note:payForm.note,...(linkId?{linkId}:{})};
+    const entry={paidAmount:Number(payForm.paidAmount),paidDate:payForm.paidDate,mode:payForm.mode,ref:payForm.ref,note:payForm.note,...(linkId?{linkId}:{}),...(payForm.acct&&!/cash|tds/i.test(String(payForm.mode||''))?{acct:payForm.acct}:{})};
     if(payForm.editingPaymentId!==null){
       setInvoices(prev=>prev.map(inv=>inv.id===payForm.invoiceId?{...inv,payments:inv.payments.map(p=>p.id===payForm.editingPaymentId?{...p,...entry,id:p.id}:p)}:inv)); // ...p keeps linkId (bank line), multiPayGroup
     }else{
@@ -1540,7 +1540,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     const p=inv.payments.find(x=>x.id===paymentId);
     if(!p)return;
     if(vendBlockIfLocked(p.paidDate))return;
-    setPayForm({invoiceId,editingPaymentId:paymentId,paidAmount:String(p.paidAmount),paidDate:p.paidDate,mode:p.mode,ref:p.ref||'',note:p.note||''});
+    setPayForm({invoiceId,editingPaymentId:paymentId,paidAmount:String(p.paidAmount),paidDate:p.paidDate,mode:p.mode,ref:p.ref||'',note:p.note||'',acct:p.acct||''});
     setMatchedBankRowId(null);
     setShowViewModal(false);setShowPayModal(true);
   };
@@ -2680,6 +2680,9 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
         ),
         React.createElement('div',{className:'form-row cols2'},
           React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-100'},'Payment Mode'),React.createElement('select',{id:'f-100',className:'form-control',value:payForm.mode,onChange:pc('mode')},PAY_MODES.map(m=>React.createElement('option',{key:m},m)))),
+          // the bank account it was paid from (outlets with more than one) — its Tally bank ledger is used
+          (()=>{const A=typeof mbOn==='function'&&mbOn(salonId)&&typeof mbAccounts==='function'?mbAccounts(salonId):[];if(A.length<2||/cash|tds/i.test(String(payForm.mode||'')))return null;
+            return React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-100a'},'Paid from'),React.createElement('select',{id:'f-100a',className:'form-control',value:payForm.acct||A[0].id,onChange:pc('acct')},A.map(a=>React.createElement('option',{key:a.id,value:a.id},mbLabel(a)))));})(),
           React.createElement('div',{className:'form-group'},React.createElement('label',{htmlFor:'f-101'},'Reference / UTR No.'),React.createElement('input',{id:'f-101',className:'form-control',value:payForm.ref,onChange:pc('ref'),placeholder:'Transaction ref'}))
         ),
         React.createElement('div',{className:'form-group',style:{marginBottom:14}},React.createElement('label',{htmlFor:'f-102'},'Notes'),React.createElement('input',{id:'f-102',className:'form-control',value:payForm.note,onChange:pc('note'),placeholder:'Optional note'})),

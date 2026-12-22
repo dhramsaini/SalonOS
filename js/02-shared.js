@@ -1773,6 +1773,7 @@ function buildTallyMastersXml(vendors,categories,gstTypesUsed,bankLedgerName,ven
     if(!name)return;
     msgs.push('<LEDGER NAME="'+escapeTallyXml(name)+'" ACTION="Create"><PARENT>'+escapeTallyXml(typeof accTallyVendorParent==='function'?accTallyVendorParent(v):'Sundry Creditors')+'</PARENT>'
       +(v.gst?'<PARTYGSTIN>'+escapeTallyXml(v.gst)+'</PARTYGSTIN><GSTREGISTRATIONTYPE>Regular</GSTREGISTRATIONTYPE>':'<GSTREGISTRATIONTYPE>Unregistered</GSTREGISTRATIONTYPE>')
+      +(()=>{const st=(typeof gstStateNameFor==='function'&&v.gst?gstStateNameFor(v.gst):'')||String(v.state||'').trim();return st?'<COUNTRYNAME>India</COUNTRYNAME><LEDSTATENAME>'+escapeTallyXml(st)+'</LEDSTATENAME>':'';})()
       +'<ISBILLWISEON>Yes</ISBILLWISEON></LEDGER>');
   });
   categories.forEach(cat=>{
@@ -1784,9 +1785,7 @@ function buildTallyMastersXml(vendors,categories,gstTypesUsed,bankLedgerName,ven
   // so Purchase Vouchers debit the category ledger with the full invoice amount instead (see
   // buildTallyPurchaseVouchersXml), and these ledgers would simply never be used.
   if(!gstInputBlocked){
-    if(gstTypesUsed.igst)msgs.push('<LEDGER NAME="IGST Input" ACTION="Create"><PARENT>Duties &amp; Taxes</PARENT><TAXTYPE>GST</TAXTYPE></LEDGER>');
-    if(gstTypesUsed.cgst)msgs.push('<LEDGER NAME="CGST Input" ACTION="Create"><PARENT>Duties &amp; Taxes</PARENT><TAXTYPE>GST</TAXTYPE></LEDGER>');
-    if(gstTypesUsed.sgst)msgs.push('<LEDGER NAME="SGST Input" ACTION="Create"><PARENT>Duties &amp; Taxes</PARENT><TAXTYPE>GST</TAXTYPE></LEDGER>');
+    ['igst','cgst','sgst'].forEach(k=>{if(gstTypesUsed[k])msgs.push('<LEDGER NAME="'+escapeTallyXml(tallyGstLedger(gstTypesUsed.map,k))+'" ACTION="Create"><PARENT>Duties &amp; Taxes</PARENT><TAXTYPE>GST</TAXTYPE><GSTDUTYHEAD>'+TALLY_GST_LEDGERS[k][1]+'</GSTDUTYHEAD></LEDGER>');});
   }
   if(bankLedgerName)msgs.push('<LEDGER NAME="'+escapeTallyXml(bankLedgerName)+'" ACTION="Create"><PARENT>Bank Accounts</PARENT></LEDGER>');
   (extraLedgers||[]).forEach(l=>msgs.push('<LEDGER NAME="'+escapeTallyXml(l.name)+'" ACTION="Create"><PARENT>'+escapeTallyXml(l.parent)+'</PARENT></LEDGER>'));
@@ -1811,9 +1810,7 @@ function tallyMastersPreviewRows(vendors,categories,gstTypesUsed,bankLedgerName,
     rows.push({name,parent:tallyGroupForCategory(cat),type:'Category',note:cat});
   });
   if(!gstInputBlocked){
-    if(gstTypesUsed.igst)rows.push({name:'IGST Input',parent:'Duties & Taxes',type:'GST',note:'Recoverable input credit'});
-    if(gstTypesUsed.cgst)rows.push({name:'CGST Input',parent:'Duties & Taxes',type:'GST',note:'Recoverable input credit'});
-    if(gstTypesUsed.sgst)rows.push({name:'SGST Input',parent:'Duties & Taxes',type:'GST',note:'Recoverable input credit'});
+    ['igst','cgst','sgst'].forEach(k=>{if(gstTypesUsed[k])rows.push({name:tallyGstLedger(gstTypesUsed.map,k),parent:'Duties & Taxes',type:'GST',note:'Recoverable input credit ('+TALLY_GST_LEDGERS[k][1]+')'});});
   }
   if(bankLedgerName)rows.push({name:bankLedgerName,parent:'Bank Accounts',type:'Bank',note:''});
   (extraLedgers||[]).forEach(l=>rows.push({name:l.name,parent:l.parent,type:l.type||'Other',note:l.note||''}));
@@ -1833,7 +1830,27 @@ function tallyMastersPreviewRows(vendors,categories,gstTypesUsed,bankLedgerName,
 function tallyBillAllocXml(bills,neg){return(bills||[]).filter(b=>Math.abs(Number(b.amt)||0)>=0.005).map(b=>'<BILLALLOCATIONS.LIST>'+(b.type==='On Account'?'':'<NAME>'+escapeTallyXml(b.no)+'</NAME>')
   +'<BILLTYPE>'+escapeTallyXml(b.type||'Agst Ref')+'</BILLTYPE><AMOUNT>'+(neg?'-':'')+Math.abs(Number(b.amt)).toFixed(2)+'</AMOUNT></BILLALLOCATIONS.LIST>').join('');}
 // Options for the voucher builders: Controls → tallyBillRefs, and the bills to read references from.
-function tallyBillRefOpts(sid){return{billRefs:typeof controlOn==='function'?controlOn('tallyBillRefs',sid):true,invoices:typeof loadVendorInvoices==='function'?(loadVendorInvoices(sid)||[]):[]};}
+function tallyBillRefOpts(sid){return{sid,map:typeof loadTallyLedgerMap==='function'?loadTallyLedgerMap(sid)||{}:{},billRefs:typeof controlOn==='function'?controlOn('tallyBillRefs',sid):true,invoices:typeof loadVendorInvoices==='function'?(loadVendorInvoices(sid)||[]):[]};}
+// GST input and round-off ledgers: Tally names can be mapped (map.gstLedgers) — default names otherwise. [name, GST duty head]
+const TALLY_GST_LEDGERS={igst:['IGST Input','Integrated Tax'],cgst:['CGST Input','Central Tax'],sgst:['SGST Input','State Tax'],roundOff:['Round Off','']};
+function tallyGstLedger(map,k){return String((map&&map.gstLedgers&&map.gstLedgers[k])||'').trim()||TALLY_GST_LEDGERS[k][0];}
+// Each voucher carries an id of its own in Tally (REMOTEID), so it can later be corrected or removed from SalonOS.
+function tallyRid(sid,kind,id){return sid==null||id==null||id===''?'':'SOS-'+sid+'-'+kind+'-'+String(id).replace(/[^A-Za-z0-9_.|:-]/g,'_');}
+function tallyVchOpen(vt,rid){return'<VOUCHER'+(rid?' REMOTEID="'+escapeTallyXml(rid)+'"':'')+' VCHTYPE="'+escapeTallyXml(vt)+'" ACTION="Create">';}
+function tallyDeleteVoucherXml(rec){return tallyEnvelope('Vouchers','<TALLYMESSAGE xmlns:UDF="TallyUDF"><VOUCHER REMOTEID="'+escapeTallyXml(rec.rid)+'" VCHTYPE="'+escapeTallyXml(rec.vt||'')+'" ACTION="Delete"><DATE>'+escapeTallyXml(rec.dt||'')+'</DATE><VOUCHERTYPENAME>'+escapeTallyXml(rec.vt||'')+'</VOUCHERTYPENAME></VOUCHER></TALLYMESSAGE>');}
+// GST input blocked or not — for each bill by its own date (the W.e.f. date on the outlet).
+function tallyGstBlockedFn(salon){return inv=>typeof gstInputAllowedAsOf==='function'?!gstInputAllowedAsOf(salon,tallyIsoOf(inv&&(inv.bookingDate||inv.invoiceDate))||localTodayIso()):false;}
+function tallyBlk(g,inv){return typeof g==='function'?!!g(inv):!!g;}
+// A supplier bill's ledger lines other than the supplier's (+ = Dr), always adding up to its total. With no taxable value it is
+// worked out from the total; a difference up to ₹1 goes to Round Off; a bigger one is an error (Tally would reject the voucher).
+function tallyPurchaseLines(inv,cat,blocked,map){const n=k=>Number(inv&&inv[k])||0;const r2=x=>Math.round(x*100)/100;const total=n('amount');
+  if(blocked)return{lines:[[cat,total]],err:''};
+  const ig=n('igst'),cg=n('cgst'),sg=n('sgst'),fr=n('freight'),ro=n('roundOff');const hasTx=inv&&inv.taxable!==''&&inv.taxable!=null&&Number(inv.taxable)!==0;
+  const tx=hasTx?n('taxable'):r2(total-ig-cg-sg-fr-ro);const diff=r2(total-(tx+ig+cg+sg+fr+ro));
+  if(Math.abs(diff)>1)return{lines:[],err:'taxable '+tx+' + GST '+r2(ig+cg+sg)+(fr?' + freight '+fr:'')+(ro?' + round off '+ro:'')+' = '+r2(total-diff)+', but the bill total is '+total+' — correct the bill'};
+  const L=[[cat,tx]];if(ig)L.push([tallyGstLedger(map,'igst'),ig]);if(cg)L.push([tallyGstLedger(map,'cgst'),cg]);if(sg)L.push([tallyGstLedger(map,'sgst'),sg]);if(fr)L.push([cat,fr]);
+  if(r2(ro+diff))L.push([tallyGstLedger(map,'roundOff'),r2(ro+diff)]);return{lines:L,err:''};}
+function tallyPurchaseErr(inv,blocked,map){return inv&&inv.docNature!=='Performa Invoice'?tallyPurchaseLines(inv,'x',blocked,map).err:'';}
 // A bank debit's bills: the payments it made (linkId bank-<id>), by bill; the rest On Account (an advance against a PI: Advance).
 function tallyBankBills(r,invoices){if(!r||!(Number(r.debit)>0))return null;const lid='bank-'+r.id;const by={};
   (invoices||[]).forEach(i=>(i.payments||[]).forEach(p=>{if(p.linkId!==lid||p.mode==='TDS')return;const no=i.invoiceNo||i.id;by[no]=(by[no]||0)+(Number(p.paidAmount)||0);}));
@@ -1842,28 +1859,17 @@ function tallyBankBills(r,invoices){if(!r||!(Number(r.debit)>0))return null;cons
   if(left>0.5)bills.push(r.vendorAdvance&&r.vendorAdvance.pi?{no:String(r.vendorAdvance.pi).split('|').slice(1).join('|'),amt:left,type:'Advance'}:{no:'',amt:left,type:'On Account'});
   return bills;}
 function buildTallyPurchaseVouchersXml(invoices,vendorLedgerNameFor,categoryLedgerNameFor,gstInputBlocked,opts){
-  const msgs=invoices.filter(inv=>inv.docNature!=='Performa Invoice').map(inv=>{
+  const msgs=invoices.filter(inv=>inv.docNature!=='Performa Invoice'&&!tallyPurchaseErr(inv,tallyBlk(gstInputBlocked,inv),opts&&opts.map)).map(inv=>{
     const vendorLedger=vendorLedgerNameFor(inv.vendorId);
     const catLedger=inv.tallyLedger||categoryLedgerNameFor(inv.category)||'Purchase Accounts'; // a bill's own Tally ledger first
-    const taxable=Number(inv.taxable)||0;
     const total=Number(inv.amount)||0;
     const entries=[];
     // debit = positive amount (a Credit Note's figures are negative, so its lines come out the other way)
     const L=(name,a)=>'<ALLLEDGERENTRIES.LIST><LEDGERNAME>'+escapeTallyXml(name)+'</LEDGERNAME><ISDEEMEDPOSITIVE>'+(a>0?'Yes':'No')+'</ISDEEMEDPOSITIVE><AMOUNT>'+(a>0?'':'-')+Math.abs(a).toFixed(2)+'</AMOUNT></ALLLEDGERENTRIES.LIST>';
-    if(gstInputBlocked){
-      entries.push(L(catLedger,total));
-    }else{
-      entries.push(L(catLedger,taxable));
-      if(Number(inv.igst))entries.push(L('IGST Input',Number(inv.igst)));
-      if(Number(inv.cgst))entries.push(L('CGST Input',Number(inv.cgst)));
-      if(Number(inv.sgst))entries.push(L('SGST Input',Number(inv.sgst)));
-      // Freight is part of the bill total — without it the voucher didn't balance.
-      if(Number(inv.freight))entries.push(L(catLedger,Number(inv.freight)));
-      if(Number(inv.roundOff))entries.push(L('Round Off',Number(inv.roundOff)));
-    }
+    tallyPurchaseLines(inv,catLedger,tallyBlk(gstInputBlocked,inv),opts&&opts.map).lines.forEach(([n,a])=>{if(a)entries.push(L(n,a));});
     {let pl=L(vendorLedger,-total);if(opts&&opts.billRefs&&inv.invoiceNo)pl=pl.replace('</ALLLEDGERENTRIES.LIST>',tallyBillAllocXml([{no:inv.invoiceNo,amt:total,type:'New Ref'}],-total<0)+'</ALLLEDGERENTRIES.LIST>');entries.push(pl);}
     const vtype=tallyPurchaseVchType(inv);
-    return '<VOUCHER VCHTYPE="'+vtype+'" ACTION="Create">'
+    return tallyVchOpen(vtype,tallyRid(opts&&opts.sid,'inv',inv.id))
       +'<DATE>'+toTallyDate(inv.bookingDate||inv.invoiceDate)+'</DATE>'
       +'<VOUCHERTYPENAME>'+vtype+'</VOUCHERTYPENAME>'
       +'<REFERENCE>'+escapeTallyXml(inv.invoiceNo)+'</REFERENCE>'
@@ -2030,16 +2036,17 @@ function buildTallyBankVouchersXml(rows,bankLedgerNameIn,vendors,opts){
     const parts=tallyBankSplitParts(r,vendors,o.vendorLedgerNameFor,o.map);
     const counterparty=parts?parts[0].ledger:cp.ledger;
     const vtype=parts?(isDebit?'Payment':'Receipt'):tallyBankVoucherType(r,cp);
-    const p=String(r.transactionDate||'').split('/');
-    const iso=p.length===3?p[2]+'-'+p[1]+'-'+p[0]:'';
-    const L=(name,pos,a)=>'<ALLLEDGERENTRIES.LIST><LEDGERNAME>'+escapeTallyXml(name)+'</LEDGERNAME><ISDEEMEDPOSITIVE>'+(pos?'Yes':'No')+'</ISDEEMEDPOSITIVE><AMOUNT>'+(pos?'':'-')+a.toFixed(2)+'</AMOUNT></ALLLEDGERENTRIES.LIST>';
-    const entries=parts?(isDebit?[...parts.map(q=>L(q.ledger,true,q.amount)),L(bankLedgerName,false,amt)]:[L(bankLedgerName,true,amt),...parts.map(q=>L(q.ledger,false,q.amount))]):isDebit
+    const L=(name,pos,a,bx)=>'<ALLLEDGERENTRIES.LIST><LEDGERNAME>'+escapeTallyXml(name)+'</LEDGERNAME><ISDEEMEDPOSITIVE>'+(pos?'Yes':'No')+'</ISDEEMEDPOSITIVE><AMOUNT>'+(pos?'':'-')+a.toFixed(2)+'</AMOUNT>'+(bx||'')+'</ALLLEDGERENTRIES.LIST>';
+    // a split line: the bills it paid go on its supplier part, the rest of that part On Account
+    const splitBills=q=>{if(!(o.billRefs&&isDebit&&q.kind==='vendor'))return'';const all=tallyBankBills(r,o.invoices)||[];const own=all.filter(b=>b.type!=='On Account'&&b.type!=='Advance'&&(o.invoices||[]).some(i=>String(i.vendorId)===String(q.vendorId)&&(i.invoiceNo||i.id)===b.no));
+      const used=own.reduce((t,b)=>t+b.amt,0);const left=Math.round((q.amount-used)*100)/100;const B=[...own];if(left>0.5)B.push({no:'',amt:left,type:'On Account'});return B.length&&used<=q.amount+0.5?tallyBillAllocXml(B,false):'';};
+    const entries=parts?(isDebit?[...parts.map(q=>L(q.ledger,true,q.amount,splitBills(q))),L(bankLedgerName,false,amt)]:[L(bankLedgerName,true,amt),...parts.map(q=>L(q.ledger,false,q.amount))]):isDebit
       ?[ '<ALLLEDGERENTRIES.LIST><LEDGERNAME>'+escapeTallyXml(counterparty)+'</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>'+amt.toFixed(2)+'</AMOUNT>'+(bb?tallyBillAllocXml(bb,false):'')+'</ALLLEDGERENTRIES.LIST>',
          '<ALLLEDGERENTRIES.LIST><LEDGERNAME>'+escapeTallyXml(bankLedgerName)+'</LEDGERNAME><ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE><AMOUNT>-'+amt.toFixed(2)+'</AMOUNT></ALLLEDGERENTRIES.LIST>' ]
       :[ '<ALLLEDGERENTRIES.LIST><LEDGERNAME>'+escapeTallyXml(bankLedgerName)+'</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>'+amt.toFixed(2)+'</AMOUNT></ALLLEDGERENTRIES.LIST>',
          '<ALLLEDGERENTRIES.LIST><LEDGERNAME>'+escapeTallyXml(counterparty)+'</LEDGERNAME><ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE><AMOUNT>-'+amt.toFixed(2)+'</AMOUNT></ALLLEDGERENTRIES.LIST>' ];
-    return '<VOUCHER VCHTYPE="'+vtype+'" ACTION="Create">'
-      +'<DATE>'+iso.replace(/-/g,'')+'</DATE>'
+    return tallyVchOpen(vtype,tallyRid(o.sid,'bank',r.id))
+      +'<DATE>'+toTallyDate(r.transactionDate)+'</DATE>'
       +'<VOUCHERTYPENAME>'+vtype+'</VOUCHERTYPENAME>'
       +'<NARRATION>'+escapeTallyXml(tallyBankNarration(r))+'</NARRATION>'
       +'<PARTYLEDGERNAME>'+escapeTallyXml(counterparty)+'</PARTYLEDGERNAME>'
@@ -2118,8 +2125,8 @@ function tallyPayrollEntries(salonId,fromIso,toIso,map){
 }
 function tallyPayrollSig(e){return tallyItemSig([e.key,e.lines]);}
 // Any voucher given as {date (YYYY-MM-DD in iso), type, ref, narr, lines:[[ledger, +Dr / −Cr]]} → Tally XML.
-function buildTallyEntryVouchersXml(entries){
-  const msgs=(entries||[]).map(e=>'<VOUCHER VCHTYPE="'+e.type+'" ACTION="Create">'
+function buildTallyEntryVouchersXml(entries,opts){
+  const msgs=(entries||[]).map(e=>tallyVchOpen(e.type,tallyRid(opts&&opts.sid,'jv',e.key))
     +'<DATE>'+String(e.iso||'').replace(/-/g,'')+'</DATE>'
     +'<VOUCHERTYPENAME>'+e.type+'</VOUCHERTYPENAME>'
     +(e.ref?'<REFERENCE>'+escapeTallyXml(e.ref)+'</REFERENCE>':'')
@@ -2142,16 +2149,7 @@ function tallyVoucherEntries(o){
   const out=[];
   (o.invoices||[]).filter(inv=>inv.docNature!=='Performa Invoice').forEach(inv=>{
     const vendor=o.vName(inv.vendorId),cat=inv.tallyLedger||o.cName(inv.category)||'Purchase Accounts';
-    const total=Number(inv.amount)||0,lines=[];
-    if(o.gstBlocked)lines.push([cat,total]);
-    else{
-      lines.push([cat,Number(inv.taxable)||0]);
-      if(Number(inv.igst))lines.push(['IGST Input',Number(inv.igst)]);
-      if(Number(inv.cgst))lines.push(['CGST Input',Number(inv.cgst)]);
-      if(Number(inv.sgst))lines.push(['SGST Input',Number(inv.sgst)]);
-      if(Number(inv.freight))lines.push([cat,Number(inv.freight)]);
-      if(Number(inv.roundOff))lines.push(['Round Off',Number(inv.roundOff)]);
-    }
+    const total=Number(inv.amount)||0;const pl=tallyPurchaseLines(inv,cat,tallyBlk(o.gstBlocked,inv),o.map);if(pl.err)return;const lines=pl.lines.filter(l=>l[1]);
     lines.push([vendor,-total]);
     out.push({iso:tallyIsoOf(inv.bookingDate||inv.invoiceDate),date:dmy(inv.bookingDate||inv.invoiceDate),type:tallyPurchaseVchType(inv),ref:inv.invoiceNo||'',refDate:dmy(inv.invoiceDate),narr:tallyPurchaseNarration(inv,vendor),lines});
   });
@@ -2209,7 +2207,7 @@ function buildTallyVouchersTemplateWorkbook(){
 // so nothing reaches Tally twice: payments linked to a Bank Statement line (linkId — the bank line is
 // the voucher), and a bank-mode payment whose amount and date (±3 days) match a debit on the Bank
 // Statement (that line will carry it).
-function vendorPaymentTallyItems(invoices,bankRows){
+function vendorPaymentTallyItems(invoices,bankRows,vendors){
   const groups={};
   (invoices||[]).forEach(inv=>(inv.payments||[]).forEach(p=>{
     // TDS deducted when a bank line paid the bill carries that line's link but is not in the bank voucher — its Journal still goes.
@@ -2218,24 +2216,28 @@ function vendorPaymentTallyItems(invoices,bankRows){
     const mode=String(p.mode||'');
     const kind=isTds?'tds':/cash/i.test(mode)?'cash':'bank';
     const key=p.multiPayGroup?'g'+p.multiPayGroup:'p'+inv.id+'|'+(p.id||(p.linkId?'t'+p.linkId:''));
-    const g=groups[key]||(groups[key]={key,kind,date,vendorId:inv.vendorId,amount:0,ref:p.ref||'',mode:mode||'—',invoiceNos:[],bills:[]});
+    const g=groups[key]||(groups[key]={key,kind,date,vendorId:inv.vendorId,amount:0,ref:p.ref||'',mode:mode||'—',invoiceNos:[],bills:[],...(p.acct&&kind==='bank'?{acct:p.acct}:{})});
     g.amount+=amt;g.invoiceNos.push(inv.invoiceNo||inv.id);g.bills.push({no:inv.invoiceNo||inv.id,amt});
   }));
   const rows=(bankRows||[]).filter(r=>Number(r.debit)>0);
   const days=(a,b)=>Math.abs((new Date(a+'T00:00:00')-new Date(b+'T00:00:00'))/86400000);
-  return Object.values(groups).map(g=>({...g,amount:Math.round(g.amount*100)/100}))
-    .filter(g=>!(g.kind==='bank'&&rows.some(r=>{const d=tallyIsoOf(r.transactionDate);return d&&Math.abs(Number(r.debit)-g.amount)<=1&&days(d,g.date)<=3;})))
-    .sort((a,b)=>a.date.localeCompare(b.date));
+  // the bank line must be free to be this supplier's payment: Vendor Payment / no type, not linked to another supplier, same account; each line carries one payment
+  const vn=id=>{const v=(vendors||[]).find(x=>String(x.id)===String(id));return v?String(v.name||'').toLowerCase():'';};
+  const canCarry=(r,g)=>{if(r.nature&&r.nature!=='Vendor Payment')return false;if(r.splits&&r.splits.length)return false;const k=String(r.linkedInvoice||'');if(k&&k.indexOf('due|')!==0&&k.split(/[|,]/)[0]!==String(g.vendorId))return false;
+    if(r.vendorOverride&&vendors&&String(r.vendorOverride).toLowerCase()!==vn(g.vendorId))return false;if(g.acct&&r.acct&&r.acct!==g.acct)return false;return true;};
+  const used=new Set();
+  return Object.values(groups).map(g=>({...g,amount:Math.round(g.amount*100)/100})).sort((a,b)=>a.date.localeCompare(b.date))
+    .filter(g=>{if(g.kind!=='bank')return true;const r=rows.find(r=>{if(used.has(r.id))return false;const d=tallyIsoOf(r.transactionDate);return d&&Math.abs(Number(r.debit)-g.amount)<=1&&days(d,g.date)<=3&&canCarry(r,g);});if(r){used.add(r.id);return false;}return true;});
 }
 function tallyPaySig(g){return tallyItemSig([g.kind,g.date,g.vendorId,g.amount,g.ref,g.invoiceNos]);}
 function tallyPayLedgers(map){return{cash:(map&&map.cashLedger)||'Cash',tds:(map&&map.tdsLedger)||'TDS Payable'};}
 function tallyPayVoucherType(g){return g.kind==='tds'?'Journal':'Payment';}
-function tallyPayOtherLedger(g,map){const L=tallyPayLedgers(map);return g.kind==='cash'?L.cash:g.kind==='tds'?L.tds:((map&&map.bankLedger)||'Bank');}
+function tallyPayOtherLedger(g,map){const L=tallyPayLedgers(map);return g.kind==='cash'?L.cash:g.kind==='tds'?L.tds:((typeof tallyRowBankLedger==='function'?tallyRowBankLedger(map,{acct:g.acct}):'')||(map&&map.bankLedger)||'Bank');}
 function tallyPayNarration(g){return(g.kind==='tds'?'TDS deducted on ':'Paid against ')+'bill'+(g.invoiceNos.length>1?'s ':' ')+g.invoiceNos.join(', ')+(g.ref?' (Ref: '+g.ref+')':'')+' — '+g.mode;}
 function buildTallyVendorPaymentVouchersXml(items,vendorLedgerNameFor,map,opts){
   const msgs=(items||[]).map(g=>{
     const vendor=vendorLedgerNameFor(g.vendorId),other=tallyPayOtherLedger(g,map),vtype=tallyPayVoucherType(g);
-    return '<VOUCHER VCHTYPE="'+vtype+'" ACTION="Create">'
+    return tallyVchOpen(vtype,tallyRid(opts&&opts.sid,'pay',g.key))
       +'<DATE>'+g.date.replace(/-/g,'')+'</DATE>'
       +'<VOUCHERTYPENAME>'+vtype+'</VOUCHERTYPENAME>'
       +(g.ref?'<REFERENCE>'+escapeTallyXml(g.ref)+'</REFERENCE>':'')
@@ -2254,7 +2256,8 @@ function tallyExtraLedgers(invoices,bankRows,vendors,vendorLedgerNameFor,map,gst
   const out=[],seen=new Set((taken||[]).map(n=>String(n).toLowerCase()));
   const add=(name,parent,type,note)=>{const k=String(name||'').toLowerCase();if(!name||seen.has(k))return;seen.add(k);out.push({name,parent,type,note});};
   (bankRows||[]).forEach(r=>{const bl=typeof tallyRowBankLedger==='function'?tallyRowBankLedger(map,r):'';if(bl&&map&&bl!==map.bankLedger)add(bl,'Bank Accounts','Bank','Another bank account of this outlet');});
-  if(!gstInputBlocked&&invoices.some(i=>i.docNature!=='Performa Invoice'&&Number(i.roundOff)))add('Round Off','Indirect Expenses','System','Purchase round-off');
+  if(invoices.some(i=>i.docNature!=='Performa Invoice'&&!tallyBlk(gstInputBlocked,i)&&(Number(i.roundOff)||(()=>{const L=tallyPurchaseLines(i,'x',false,map).lines;return L.some(l=>l[0]===tallyGstLedger(map,'roundOff'));})())))add(tallyGstLedger(map,'roundOff'),'Indirect Expenses','System','Purchase round-off');
+  (payItems||[]).forEach(g=>{if(g.kind==='bank'&&g.acct&&typeof tallyRowBankLedger==='function'){const bl=tallyRowBankLedger(map,{acct:g.acct});if(bl&&map&&bl!==map.bankLedger)add(bl,'Bank Accounts','Bank','Another bank account of this outlet');}});
   bankRows.filter(r=>r.debit||r.credit).forEach(r=>{
     const parts=tallyBankSplitParts(r,vendors,vendorLedgerNameFor,map);
     if(parts){parts.forEach(q=>{if(q.kind==='nature')add(q.ledger,q.parent,'Bank type','Bank Statement: '+q.nature);else if(q.kind==='employee')add(q.ledger,q.parent,'Employee','Salary / Incentive paid to the employee');});return;}
@@ -4272,39 +4275,55 @@ function tallyInvSig(inv){return tallyItemSig([inv.vendorId,inv.invoiceNo,inv.in
 function tallyBankSig(r){const a=[r.transactionDate,r.description,r.debit,r.credit,r.refNo];if(Array.isArray(r.splits)&&r.splits.length)a.push(r.splits.map(p=>[p.nature,p.amount,p.vendorOverride||'']));return tallyItemSig(a);}
 function tallyIsoOf(d){const p=parseInvoiceDateFlexible(d);return p?p.y+'-'+String(p.m).padStart(2,'0')+'-'+String(p.d).padStart(2,'0'):'';}
 // What would go in the next sync: {invs, rows, changed:[labels]}.
+function tallyYesterdayIso(){const d=new Date();d.setDate(d.getDate()-1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+// Salary / incentive journals plus the books' own journals (sales, cash expenses, depreciation, GST set-off …) — the books'
+// only up to yesterday, so a day (or a month) is sent once it is over and never half.
+function tallyJournalItems(salonId,fromIso,toIso,map){const y=tallyYesterdayIso();const to=toIso&&toIso<y?toIso:y;
+  return[...tallyPayrollEntries(salonId,fromIso||'',toIso||'',map),...(typeof lbTallyJournals==='function'?lbTallyJournals(salonId,fromIso||'',to):[])];}
 function tallyAutoSyncPending(salonId,from){
   const pushed=loadTallyPushed(salonId);
-  const changed=[];
-  const invs=loadVendorInvoices(salonId).filter(inv=>{
+  const changed=[],fix={inv:[],bank:[],pay:[],payroll:[]};
+  const allInv=loadVendorInvoices(salonId),allRows=loadBankStatementRows(salonId);
+  const invs=allInv.filter(inv=>{
     if(inv.docNature==='Performa Invoice')return false;
     const iso=tallyIsoOf(inv.bookingDate||inv.invoiceDate);
     if(!iso||iso<from)return false;
     const p=pushed.inv[inv.id];
-    if(p){if(p.sig!==tallyInvSig(inv))changed.push('Invoice '+(inv.invoiceNo||inv.id));return false;}
+    if(p){if(p.sig!==tallyInvSig(inv)){changed.push('Invoice '+(inv.invoiceNo||inv.id));fix.inv.push(inv);}return false;}
     return true;
   });
-  const rows=loadBankStatementRows(salonId).filter(r=>{
+  const rows=allRows.filter(r=>{
     if(!(r.debit||r.credit))return false;
     if(typeof bankTallyHeld==='function'&&bankTallyHeld(salonId,r))return false; // Controls → maker-checker
     const iso=tallyIsoOf(r.transactionDate);
     if(!iso||iso<from)return false;
     const p=pushed.bank[r.id];
-    if(p){if(p.sig!==tallyBankSig(r))changed.push('Bank '+r.transactionDate+' '+String(r.description||'').slice(0,30));return false;}
+    if(p){if(p.sig!==tallyBankSig(r)){changed.push('Bank '+r.transactionDate+' '+String(r.description||'').slice(0,30));fix.bank.push(r);}return false;}
     return true;
   });
-  const pays=vendorPaymentTallyItems(loadVendorInvoices(salonId),loadBankStatementRows(salonId)).filter(g=>{
+  const payAll=vendorPaymentTallyItems(allInv,allRows,loadVendors(salonId));
+  const pays=payAll.filter(g=>{
     if(g.date<from)return false;
     const p=pushed.pay[g.key];
-    if(p){if(p.sig!==tallyPaySig(g))changed.push('Payment '+g.date+' '+g.invoiceNos.join(', '));return false;}
+    if(p){if(p.sig!==tallyPaySig(g)){changed.push('Payment '+g.date+' '+g.invoiceNos.join(', '));fix.pay.push(g);}return false;}
     return true;
   });
-  const payroll=tallyPayrollEntries(salonId,from&&from!=='0000'?from:'',null,loadTallyLedgerMap(salonId)).filter(e=>{
+  const jAll=tallyJournalItems(salonId,'','',loadTallyLedgerMap(salonId));
+  const payroll=jAll.filter(e=>{
+    if(from&&from!=='0000'&&e.iso<from)return false;
     const p=pushed.payroll[e.key];
-    if(p){if(p.sig!==tallyPayrollSig(e))changed.push((e.kind==='salary'?'Salary ':'Incentive ')+e.key.slice(4));return false;}
+    if(p){if(p.sig!==tallyPayrollSig(e)){changed.push((e.kind==='salary'?'Salary ':e.kind==='incentive'?'Incentive ':(e.src||'Journal')+' ')+(e.iso||e.key.slice(4)));fix.payroll.push(e);}return false;}
     return true;
   });
-  return{invs,rows,pays,payroll,changed};
+  // sent to Tally, since deleted (or no longer a voucher) in SalonOS
+  const payStart=(new Date().getFullYear()-1)+'-04'; // salary / incentive journals are worked out from April last year
+  const gone=[];const has={inv:new Set(allInv.map(i=>i.id)),bank:new Set(allRows.filter(r=>r.debit||r.credit).map(r=>r.id)),pay:new Set(payAll.map(g=>g.key)),payroll:new Set(jAll.map(e=>e.key))};
+  ['inv','bank','pay','payroll'].forEach(k=>Object.keys(pushed[k]||{}).forEach(id=>{const rec=pushed[k][id];if(has[k].has(id)||has[k].has(Number(id))||(rec&&rec.gone))return;
+    if(k==='payroll'&&rec&&rec.iso&&rec.iso>tallyYesterdayIso())return;if(k==='payroll'&&/^(sal|inc)\|/.test(id)&&id.slice(4)<payStart)return;gone.push({kind:k,id,rec,label:(rec&&rec.label)||(k==='inv'?'Invoice ':k==='bank'?'Bank line ':k==='pay'?'Payment ':'Journal ')+id});}));
+  return{invs,rows,pays,payroll,changed,fix,gone};
 }
+// Tally's answer counts as done when nothing was rejected and something was created, altered or deleted.
+function tallyResOk(r){return!r.errors&&!r.exceptions&&(r.created||r.altered||r.deleted);}
 // Sends vouchers not sent before (kv salonos_tally_pushed_outlet_<id>): {from, to} ISO period (to optional),
 // company, only {inv:Set, bank:Set} to send just those ids. First creates every ledger they need that
 // Tally lacks, then sends each voucher on its own so Tally's answer is recorded per voucher.
@@ -4318,7 +4337,7 @@ async function tallySyncVouchers(salonId,cfg,opts){
   const vendors=loadVendors(salonId);
   const vName=id=>{const v=vendors.find(x=>x.id===id);return(map.vendors&&map.vendors[id])||(v?v.name:id);};
   const cName=cat=>(map.categories&&map.categories[cat])||cat;
-  const gstBlocked=!gstInputAllowedAsOf(salon,localTodayIso());
+  const gstFn=tallyGstBlockedFn(salon);const bro={...tallyBillRefOpts(salonId),map};
   const pend=tallyAutoSyncPending(salonId,o.from||'0000');
   const inTo=d=>!o.to||tallyIsoOf(d)<=o.to;
   let invs=pend.invs.filter(i=>inTo(i.bookingDate||i.invoiceDate));
@@ -4327,23 +4346,29 @@ async function tallySyncVouchers(salonId,cfg,opts){
   let payroll=pend.payroll.filter(e=>!o.to||e.iso<=o.to);
   if(o.only){invs=invs.filter(i=>o.only.inv&&o.only.inv.has(i.id));rows=rows.filter(r=>o.only.bank&&o.only.bank.has(r.id));pays=pays.filter(g=>o.only.pay&&o.only.pay.has(g.key));payroll=payroll.filter(e=>o.only.payroll&&o.only.payroll.has(e.key));}
   {const gap=typeof mbTallyGap==='function'?mbTallyGap(salonId,map,rows):[];if(gap.length)throw new Error('Enter the Tally ledger for '+gap.join(', ')+' first (Tally Integration → Ledgers).');}
-  const out={sent:0,failed:[],ledgersCreated:0,changed:pend.changed,at:new Date().toISOString()};
-  if(!invs.length&&!rows.length&&!pays.length&&!payroll.length)return out;
+  const out={sent:0,failed:[],ledgersCreated:0,changed:pend.changed,fixed:0,removed:0,at:new Date().toISOString()};
+  // bills whose parts don't add up to their total would be rejected — listed instead of sent
+  invs=invs.filter(inv=>{const e=tallyPurchaseErr(inv,gstFn(inv),map);if(e)out.failed.push('Invoice '+(inv.invoiceNo||inv.id)+': '+e);return!e;});
+  const fixInv=o.fix?pend.fix.inv.filter(i=>o.fix.has('inv|'+i.id)).filter(inv=>{const e=tallyPurchaseErr(inv,gstFn(inv),map);if(e)out.failed.push('Invoice '+(inv.invoiceNo||inv.id)+': '+e);return!e;}):[],fixBank=o.fix?pend.fix.bank.filter(r=>o.fix.has('bank|'+r.id)):[],fixPay=o.fix?pend.fix.pay.filter(g=>o.fix.has('pay|'+g.key)):[],fixJv=o.fix?pend.fix.payroll.filter(e=>o.fix.has('payroll|'+e.key)):[];
+  const gone=o.remove?pend.gone.filter(g=>o.remove.has(g.kind+'|'+g.id)):[];
+  if(o.fix||o.remove){invs=[];rows=[];pays=[];payroll=[];}
+  const allInvs=[...invs,...fixInv],allRows=[...rows,...fixBank],allPays=[...pays,...fixPay],allJv=[...payroll,...fixJv];
+  if(!allInvs.length&&!allRows.length&&!allPays.length&&!allJv.length&&!gone.length)return out;
   // 1 · Ledgers the vouchers need.
   const ledgers=parseTallyLedgersDetailed(await tallySend(c,buildTallyLedgerListRequestXml(c.company)));
   // Every Tally company has ledgers (Cash, Profit & Loss A/c) — none means no company is open.
   if(!ledgers.length)throw new Error(c.company?'Tally answered, but the company “'+c.company+'” is not open — open it in Tally.':'Tally answered, but no company is open — open your company in Tally.');
   const have=new Set(ledgers.map(l=>String(l.name).toLowerCase()));
-  const cats=Array.from(new Set(invs.map(i=>i.category).filter(Boolean)));
-  const gst={igst:invs.some(i=>Number(i.igst)>0),cgst:invs.some(i=>Number(i.cgst)>0),sgst:invs.some(i=>Number(i.sgst)>0)};
+  const cats=Array.from(new Set(allInvs.map(i=>i.category).filter(Boolean)));const gi=allInvs.filter(i=>!gstFn(i));const gstBlocked=!gi.length;
+  const gst={igst:gi.some(i=>Number(i.igst)>0),cgst:gi.some(i=>Number(i.cgst)>0),sgst:gi.some(i=>Number(i.sgst)>0),map};
   const base=tallyMastersPreviewRows(vendors,cats,gst,map.bankLedger,vName,cName,gstBlocked);
-  const extra=tallyExtraLedgers(invs,rows,vendors,vName,map,gstBlocked,base.map(r=>r.name),pays,payroll);
+  const extra=tallyExtraLedgers(allInvs,allRows,vendors,vName,map,gstFn,base.map(r=>r.name),allPays,allJv);
   // opts.createNames (Bank → Send to Tally, js/80): create only the ledgers chosen there — every other name was mapped to Tally's own.
   const miss=base.concat(extra).filter(r=>!have.has(String(r.name).toLowerCase())&&(!o.createNames||o.createNames.has(r.name)));
   if(miss.length){
     const names=new Set(miss.map(r=>r.name));
     const xml=buildTallyMastersXml(vendors.filter(v=>names.has(vName(v.id))),cats.filter(x=>names.has(cName(x))),
-      {igst:names.has('IGST Input'),cgst:names.has('CGST Input'),sgst:names.has('SGST Input')},names.has(map.bankLedger)?map.bankLedger:'',vName,cName,gstBlocked,
+      {igst:names.has(tallyGstLedger(map,'igst')),cgst:names.has(tallyGstLedger(map,'cgst')),sgst:names.has(tallyGstLedger(map,'sgst')),map},names.has(map.bankLedger)?map.bankLedger:'',vName,cName,gstBlocked,
       extra.filter(l=>names.has(l.name)));
     const r=parseTallyImportResult(await tallySend(c,xml));
     out.ledgersCreated=r.created||0;
@@ -4351,35 +4376,35 @@ async function tallySyncVouchers(salonId,cfg,opts){
   // 2 · Vouchers, one at a time; each accepted one is recorded straight away (a stop half-way —
   // connector closed, page shut — must never lead to it being sent again as a duplicate).
   const pushed=loadTallyPushed(salonId);
-  const ok=r=>!r.errors&&!r.exceptions&&(r.created||r.altered);
-  for(const inv of invs){
-    const r=parseTallyImportResult(await tallySend(c,buildTallyPurchaseVouchersXml([inv],vName,cName,gstBlocked,tallyBillRefOpts(salonId))));
-    if(ok(r)){pushed.inv[inv.id]={at:out.at,sig:tallyInvSig(inv),snap:typeof tallyInvSnap==='function'?tallyInvSnap(inv):undefined};out.sent++;saveTallyPushed(salonId,pushed);}
-    else out.failed.push('Invoice '+(inv.invoiceNo||inv.id)+': '+(r.lineErrors[0]||tallyResultText(r)));
-    if(o.onProgress)o.onProgress(out.sent+out.failed.length,invs.length+rows.length);
-  }
-  for(const row of rows){
-    const r=parseTallyImportResult(await tallySend(c,buildTallyBankVouchersXml([row],map.bankLedger,vendors,{vendorLedgerNameFor:vName,map,...tallyBillRefOpts(salonId)})));
-    if(ok(r)){pushed.bank[row.id]={at:out.at,sig:tallyBankSig(row),snap:typeof tallyBankSnap==='function'?tallyBankSnap(row):undefined};out.sent++;saveTallyPushed(salonId,pushed);}
-    else out.failed.push('Bank '+row.transactionDate+' '+String(row.description||'').slice(0,30)+': '+(r.lineErrors[0]||tallyResultText(r)));
-    if(o.onProgress)o.onProgress(out.sent+out.failed.length,invs.length+rows.length+pays.length);
-  }
-  for(const g of pays){
-    const r=parseTallyImportResult(await tallySend(c,buildTallyVendorPaymentVouchersXml([g],vName,map,tallyBillRefOpts(salonId))));
-    if(ok(r)){pushed.pay[g.key]={at:out.at,sig:tallyPaySig(g)};out.sent++;saveTallyPushed(salonId,pushed);}
-    else out.failed.push('Payment '+g.date+' '+g.invoiceNos.join(', ')+': '+(r.lineErrors[0]||tallyResultText(r)));
-    if(o.onProgress)o.onProgress(out.sent+out.failed.length,invs.length+rows.length+pays.length+payroll.length);
-  }
-  for(const e of payroll){
-    const r=parseTallyImportResult(await tallySend(c,buildTallyEntryVouchersXml([e])));
-    if(ok(r)){pushed.payroll[e.key]={at:out.at,sig:tallyPayrollSig(e)};out.sent++;saveTallyPushed(salonId,pushed);}
-    else out.failed.push((e.kind==='salary'?'Salary ':'Incentive ')+e.key.slice(4)+': '+(r.lineErrors[0]||tallyResultText(r)));
-    if(o.onProgress)o.onProgress(out.sent+out.failed.length,invs.length+rows.length+pays.length+payroll.length);
-  }
+  const ok=tallyResOk;const total=allInvs.length+allRows.length+allPays.length+allJv.length+gone.length;const prog=()=>{if(o.onProgress)o.onProgress(out.sent+out.fixed+out.removed+out.failed.length,total);};
+  // a correction: the voucher sent before is deleted in Tally (by its id), then sent again as it is now
+  const send=async(kind,id,label,xml,rec,isFix)=>{const old=pushed[kind][id];
+    if(isFix){if(!old||!old.rid){out.failed.push(label+': sent before SalonOS could correct vouchers — delete it in Tally by hand, then Vouchers → Mark as not sent');return;}
+      const d=parseTallyImportResult(await tallySend(c,tallyDeleteVoucherXml(old)));if(!ok(d)){out.failed.push(label+': could not remove the old voucher — '+(d.lineErrors[0]||tallyResultText(d)));return;}}
+    const r=parseTallyImportResult(await tallySend(c,xml));
+    if(ok(r)){pushed[kind][id]={at:out.at,...rec,...(isFix?{fixedAt:out.at}:{})};if(isFix)out.fixed++;else out.sent++;saveTallyPushed(salonId,pushed);}
+    else{out.failed.push(label+': '+(r.lineErrors[0]||tallyResultText(r))+(isFix?' (the old voucher was removed from Tally — send it again)':''));if(isFix){delete pushed[kind][id];saveTallyPushed(salonId,pushed);}}};
+  for(const inv of allInvs){const isFix=!invs.includes(inv);
+    await send('inv',inv.id,'Invoice '+(inv.invoiceNo||inv.id),buildTallyPurchaseVouchersXml([inv],vName,cName,gstFn,bro),
+      {sig:tallyInvSig(inv),rid:tallyRid(salonId,'inv',inv.id),vt:tallyPurchaseVchType(inv),dt:toTallyDate(inv.bookingDate||inv.invoiceDate),label:'Invoice '+(inv.invoiceNo||inv.id),snap:typeof tallyInvSnap==='function'?tallyInvSnap(inv):undefined},isFix);prog();}
+  for(const row of allRows){const isFix=!rows.includes(row);const cp=tallyBankCounterparty(row,vendors,vName,map);const parts=tallyBankSplitParts(row,vendors,vName,map);
+    await send('bank',row.id,'Bank '+row.transactionDate+' '+String(row.description||'').slice(0,30),buildTallyBankVouchersXml([row],map.bankLedger,vendors,{vendorLedgerNameFor:vName,...bro}),
+      {sig:tallyBankSig(row),rid:tallyRid(salonId,'bank',row.id),vt:parts?(Number(row.debit)>0?'Payment':'Receipt'):tallyBankVoucherType(row,cp),dt:toTallyDate(row.transactionDate),label:'Bank '+row.transactionDate+' '+String(row.description||'').slice(0,30),snap:typeof tallyBankSnap==='function'?tallyBankSnap(row):undefined},isFix);prog();}
+  for(const g of allPays){const isFix=!pays.includes(g);
+    await send('pay',g.key,'Payment '+g.date+' '+g.invoiceNos.join(', '),buildTallyVendorPaymentVouchersXml([g],vName,map,bro),
+      {sig:tallyPaySig(g),rid:tallyRid(salonId,'pay',g.key),vt:tallyPayVoucherType(g),dt:g.date.replace(/-/g,''),label:'Payment '+g.date+' '+g.invoiceNos.join(', ')},isFix);prog();}
+  for(const e of allJv){const isFix=!payroll.includes(e);const lab=(e.kind==='salary'?'Salary ':e.kind==='incentive'?'Incentive ':(e.src||'Journal')+' ')+(e.kind==='books'?e.date:e.key.slice(4));
+    await send('payroll',e.key,lab,buildTallyEntryVouchersXml([e],{sid:salonId}),{sig:tallyPayrollSig(e),rid:tallyRid(salonId,'jv',e.key),vt:e.type,dt:String(e.iso||'').replace(/-/g,''),iso:e.iso,label:lab},isFix);prog();}
+  // removed in SalonOS after sending: delete in Tally too
+  for(const g of gone){if(!g.rec||!g.rec.rid){out.failed.push(g.label+': sent before SalonOS could remove vouchers — delete it in Tally by hand, then “Done, removed in Tally”');prog();continue;}
+    const d=parseTallyImportResult(await tallySend(c,tallyDeleteVoucherXml(g.rec)));
+    if(ok(d)){delete pushed[g.kind][g.id];out.removed++;saveTallyPushed(salonId,pushed);}else out.failed.push(g.label+': could not delete in Tally — '+(d.lineErrors[0]||tallyResultText(d)));prog();}
   saveTallyPushed(salonId,pushed);
   return out;
 }
 async function runTallyAutoSync(salonId,cfg,setting){
+  // the company is named for each outlet — never “whichever is open”, which would put one outlet's vouchers in another's books
+  if(!(setting&&String(setting.company||'').trim()))throw new Error('Choose this outlet’s Tally company for the evening auto-sync (Tally Export → Settings).');
   const res=await tallySyncVouchers(salonId,cfg,{from:(setting&&setting.from)||'9999',company:setting&&setting.company});
   if(res.sent||res.failed.length||res.ledgersCreated)addTallyLog(salonId,{action:'Evening auto-sync',period:'from '+String((setting&&setting.from)||'').split('-').reverse().join('/'),sent:res.sent,created:res.ledgersCreated,errors:res.failed.length,detail:res.failed.slice(0,10)});
   return res;
