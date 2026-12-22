@@ -1047,6 +1047,12 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     try{logAuditEvent(salonId,{entity:'Vendor bill',entityId:inv.id,action:'Linked with bank',summary:'Payment of '+inv.invoiceNo+' linked to bank debit '+(row.transactionDate||'')+' ₹'+row.debit});}catch(e){}
     setBankLinkFor(null);if(!quiet)toastSuccess('Linked with the bank debit of '+(row.transactionDate||''));};
   const linkPIAdvance=(pi,row)=>{const v=vendors.find(x=>x.id===pi.vendorId);if(!v)return;const key=pi.vendorId+'|'+pi.invoiceNo;
+    // Same checks as changing the line in Bank Statement: month Final, already in Tally; and not more than the PI.
+    {const cur=(loadBankStatementRows(salonId)||[]).find(r=>r.id===row.id)||row;
+     if(typeof bankLockOk==='function'&&!bankLockOk(salonId,cur,'link it as an advance')){setBankLinkFor(null);return;}
+     if(typeof bankEditGuard==='function'&&bankEditGuard(salonId,cur,'vendorAdvance')===null){setBankLinkFor(null);return;}
+     const before=bankRows.filter(r=>r&&r.vendorAdvance&&r.vendorAdvance.pi===key&&r.id!==row.id).reduce((t,r)=>t+(Number(r.vendorAdvance.amount)||Number(r.debit)||0),0);const piAmt=Number(pi.amount)||0;
+     if(piAmt>0&&before+(Number(row.debit)||0)>piAmt+0.5&&!window.confirm('Advances against PI '+pi.invoiceNo+' would come to '+rupee(before+(Number(row.debit)||0))+' — more than the PI of '+rupee(piAmt)+'. Link anyway?')){setBankLinkFor(null);return;}}
     if(typeof requireApproval==='function'&&typeof controlOn==='function'&&controlOn('rcApproveAbove',salonId)&&!requireApproval({control:'rcApproveAbove',sid:salonId,key:salonId+'|vadv|'+row.id,summary:'Advance ₹'+row.debit+' to '+v.name+' against PI '+pi.invoiceNo})){setBankLinkFor(null);return;}
     const fresh=loadBankStatementRows(salonId);const upd=fresh.map(r=>r.id===row.id?{...r,vendorOverride:v.name,nature:'Vendor Payment',vendorAdvance:{amount:Number(r.debit)||0,on:localTodayIso(),pi:key},aiTagged:false}:r);
     saveBankStatementRows(upd,salonId);setBankRows(upd);
@@ -1076,8 +1082,16 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   useEffect(()=>{if(!advAskFor)return;const inv=invoices.find(i=>String(i.vendorId)===String(advAskFor.vendorId)&&i.invoiceNo===advAskFor.invoiceNo&&!isPI(i));if(!inv)return;setAdvAskFor(null);setTimeout(()=>adjustAdvance(inv,true),60);},[invoices,advAskFor]);
   const advBtn=(inv,attr)=>{const left=advLeftFor(inv.vendorId);if(!(left>0.5)||!(getBalance(inv)>0.5)||isPI(inv)||isReducingNote(inv)||invoiceNeedsApproval(inv,salonId))return null;
     return React.createElement('button',{className:'btn btn-sm btn-ghost',[attr]:inv.id,title:rupee(left)+' paid in advance to this vendor is not yet adjusted against a bill',style:{padding:'3px 8px',fontSize:11,whiteSpace:'nowrap',color:'#b45309'},onClick:()=>adjustAdvance(inv,true)},'⇄ Adjust advance '+rupee(Math.min(left,getBalance(inv))));};
-  const unlinkPIAdvance=(row)=>{if(!window.confirm('Remove this bank debit from the Performa Invoice? It goes back to unmapped vendor payment.'))return;
-    const fresh=loadBankStatementRows(salonId);const upd=fresh.map(r=>{if(r.id!==row.id)return r;const n={...r};delete n.vendorAdvance;return n;});saveBankStatementRows(upd,salonId);setBankRows(upd);};
+  const unlinkPIAdvance=(row)=>{const cur=(loadBankStatementRows(salonId)||[]).find(r=>r.id===row.id)||row;const adv=cur.vendorAdvance||{};
+    // Part of it already adjusted against bills: those payments are linked to this line, so the advance stays.
+    const used=Number(adv.applied)||0;const onBills=invoices.filter(i=>(i.payments||[]).some(p=>p.linkId==='bank-'+cur.id));
+    if(used>0.5||onBills.length){window.alert(rupee(used||onBills.reduce((t,i)=>t+(i.payments||[]).filter(p=>p.linkId==='bank-'+cur.id).reduce((a,p)=>a+(Number(p.paidAmount)||0),0),0))+' of this advance is already adjusted against '+(onBills.map(i=>i.invoiceNo).join(', ')||'a bill')+'. Delete those payments on the bills first, then unlink it.');return;}
+    if(typeof bankLockOk==='function'&&!bankLockOk(salonId,cur,'unlink the advance'))return;
+    if(typeof bankEditGuard==='function'&&bankEditGuard(salonId,cur,'unlink')===null)return;
+    if(!window.confirm('Remove this bank debit from the Performa Invoice? It stays a vendor payment to '+(cur.vendorOverride||'the vendor')+', no longer an advance — link it to a bill or map it again in Bank Statement.'))return;
+    const fresh=loadBankStatementRows(salonId);const upd=fresh.map(r=>{if(r.id!==cur.id)return r;const n={...r};delete n.vendorAdvance;return n;});saveBankStatementRows(upd,salonId);setBankRows(upd);
+    try{journalBankMapping(salonId,cur,'Advance against PI '+String(adv.pi||'').split('|').slice(1).join('|')+' unlinked');}catch(e){}
+    try{logAuditEvent(salonId,{entity:'Bank Statement',entityId:String(cur.id),action:'Vendor advance unlinked',summary:'₹'+cur.debit+' on '+(cur.transactionDate||'')+' no longer an advance against PI '+String(adv.pi||'').split('|').slice(1).join('|')});}catch(e){}};
   const [histInv,setHistInv]=useState(null);
   const [bulkPaidAsk,setBulkPaidAsk]=useState(null); // bulk Mark Paid in Full: {date, mode, ref}
   const openPayFor=(inv,mode)=>{setPayForm({...BLANK_PAY,invoiceId:inv.id,paidAmount:getBalance(inv),paidDate:localTodayIso()});setMatchedBankRowId(null);setPayMode(mode||'pay');setBankAll(mode==='bank');setBankQ('');setShowPayModal(true);};
@@ -1105,8 +1119,10 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   const [piPrompt,setPiPrompt]=useState('no'); // 'unanswered' | 'yes' | 'no'
   useEffect(()=>{
     if(!showInvModal)return;
+    if(invForm.linkedPI&&(['Performa Invoice','Credit Note','Debit Note'].includes(invForm.docNature)||String(invForm.linkedPI).split('|')[0]!==String(invForm.vendorId)))setInvForm(f=>({...f,linkedPI:''}));
     if(invForm.docNature==='Performa Invoice'||invForm.docNature==='Credit Note'||invForm.docNature==='Debit Note'){setPiPrompt('no');return;}
-    if(editInvoiceId!==null){setPiPrompt(invForm.linkedPI?'yes':'no');return;}
+    if(editInvoiceId!==null&&invForm.linkedPI&&String(invForm.linkedPI).split('|')[0]===String(invForm.vendorId)){setPiPrompt('yes');return;}
+    if(editInvoiceId!==null&&!invoices.some(inv=>inv.docNature==='Performa Invoice'&&inv.vendorId===invForm.vendorId&&isPIOpen(inv))){setPiPrompt('no');return;}
     const openPIsForVendor=invoices.filter(inv=>inv.docNature==='Performa Invoice'&&inv.vendorId===invForm.vendorId&&isPIOpen(inv));
     setPiPrompt(invForm.vendorId&&openPIsForVendor.length>0?'unanswered':'no');
     // eslint-disable-next-line
@@ -1308,6 +1324,9 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     }
     if(!invForm.desc||!invForm.desc.trim()){alert('Description is required');return;}
     if(invForm.docNature!=='Performa Invoice'&&editInvoiceId===null&&piPrompt==='unanswered'){alert('This vendor has a pending Performa Invoice — please answer whether this '+invForm.docNature+' is against it before saving.');return;}
+    if(invForm.docNature!=='Performa Invoice'&&invForm.linkedPI){const pi=invoices.find(x=>isPI(x)&&piKey(x)===invForm.linkedPI);const orig=editInvoiceId!==null?invoices.find(i=>i.id===editInvoiceId):null;
+      if(!pi||String(pi.vendorId)!==String(invForm.vendorId)){alert('The Performa Invoice picked is not one of this vendor’s. Pick this vendor’s PI, or choose "No — standalone".');return;}
+      if(!isPIOpen(pi)&&!(orig&&orig.linkedPI===invForm.linkedPI)){alert('Performa Invoice '+pi.invoiceNo+' is already '+(pi.piClosed?'closed':'settled by '+linkedTaxInvoicesFor(pi).map(x=>x.invoiceNo).join(', '))+'.');return;}}
     if(invForm.docNature!=='Performa Invoice'&&piPrompt==='yes'&&!invForm.linkedPI){alert('Select which Performa Invoice this '+invForm.docNature+' is booked against, or choose "No — standalone '+invForm.docNature+'" above.');return;}
     const amount=Math.round(computedTotal);
     // TDS on this bill (js/65 · Controls → invoiceTds): saved fields + the bill's "TDS" payment line.
@@ -1345,11 +1364,32 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     if(editInvoiceId!==null){const o=invoices.find(i=>i.id===editInvoiceId);let changed=true;try{changed=tallyInvSig(o)!==tallyInvSig({...o,...savedInvoice,id:o.id,payments:o.payments});}catch(e){}
       if(o&&changed&&!vendorTallyGuard(salonId,[o],null,'change'))return;}
     const newInvId=editInvoiceId===null?vendorInvNewId(salonId,invoices):null;
+    let piRename=null;
     if(editInvoiceId!==null){const o=invoices.find(i=>i.id===editInvoiceId);if(o){const ok=invoiceKeyFor(o),nk=invoiceKeyFor({vendorId:savedInvoice.vendorId,invoiceNo:savedInvoice.invoiceNo});
+      if(isPI(o)&&ok!==nk&&invoices.some(x=>!isPI(x)&&x.linkedPI===ok)){
+        if(String(o.vendorId)!==String(savedInvoice.vendorId)||!isPI(savedInvoice)){alert('Bills are booked against this Performa Invoice ('+invoices.filter(x=>!isPI(x)&&x.linkedPI===ok).map(x=>x.invoiceNo).join(', ')+') — its vendor and Doc Nature can’t change. Take the PI off those bills first.');return;}
+        piRename={ok,nk};}
       if(ok!==nk){const br=loadBankStatementRows(salonId);let ch=false;const upd=br.map(r=>{const ks=bankRowInvKeys(r);const adv=r.vendorAdvance&&r.vendorAdvance.pi===ok;if(!ks.includes(ok)&&!adv)return r;ch=true;
         return{...r,...(ks.includes(ok)?bankRowKeysPatch(ks.map(k=>k===ok?nk:k)):{}),...(adv?{vendorAdvance:{...r.vendorAdvance,pi:nk}}:{})};});if(ch){saveBankStatementRows(upd,salonId);setBankRows(upd);}}}}
     if(typeof vpHistNote==='function')vpHistNote(salonId,editInvoiceId!==null?invoices.find(i=>i.id===editInvoiceId):null,savedInvoice,editInvoiceId!==null?editInvoiceId:newInvId);
     if(editInvoiceId===null&&savedInvoice.docNature!=='Performa Invoice'&&!isCN&&savedInvoice.vendorId&&advLeftFor(savedInvoice.vendorId)>0.5)setAdvAskFor({vendorId:savedInvoice.vendorId,invoiceNo:savedInvoice.invoiceNo});
+    // A bill booked against a Performa Invoice that carries payments (an advance paid on the PI before the bill came)
+    // takes them over. Ids that clash with the bill's own get new ones; a payment already sent to Tally keeps its
+    // "sent" mark under its new place; the bank line's other bill links are kept.
+    let piMove=null;
+    if(savedInvoice.docNature!=='Performa Invoice'&&savedInvoice.linkedPI){const tgtId=editInvoiceId!==null?editInvoiceId:newInvId;
+      const piSrc=invoices.find(x=>isPI(x)&&piKey(x)===savedInvoice.linkedPI);
+      if(piSrc&&piSrc.id!==tgtId&&(piSrc.payments||[]).length){const tgt0=invoices.find(x=>x.id===tgtId)||{id:tgtId,payments:[]};const taken=[...(tgt0.payments||[])];
+        let pushed=null;try{pushed=loadTallyPushed(salonId);}catch(e){}let pch=false;
+        const moved=piSrc.payments.map(p=>{const id=taken.some(q=>q.id===p.id)?vendorPayNewId(salonId,{id:tgtId,payments:taken}):p.id;taken.push({...p,id});
+          const ok='p'+piSrc.id+'|'+p.id,nk='p'+tgtId+'|'+id;if(pushed&&!p.multiPayGroup&&pushed.pay[ok]){pushed.pay[nk]=pushed.pay[ok];delete pushed.pay[ok];pch=true;}return{...p,id};});
+        if(pch)saveTallyPushed(salonId,pushed);
+        const oldKey=piKey(piSrc),newKey=invoiceKeyFor({vendorId:savedInvoice.vendorId,invoiceNo:savedInvoice.invoiceNo});
+        const lids=new Set(piSrc.payments.filter(p=>String(p.linkId||'').startsWith('bank-')).map(p=>String(p.linkId).slice(5)));
+        if(lids.size){const fresh=loadBankStatementRows(salonId);const upd=fresh.map(r=>{if(!lids.has(String(r.id)))return r;const ks=bankRowInvKeys(r).filter(k=>k!==oldKey);return{...r,...bankRowKeysPatch([...new Set([...ks,newKey])])};});saveBankStatementRows(upd,salonId);setBankRows(upd);}
+        piMove={piId:piSrc.id,tgtId,moved};
+        const movedTotal=moved.reduce((s,p)=>s+(Number(p.paidAmount)||0),0);
+        toastSuccess(moved.length+' payment'+(moved.length===1?'':'s')+' totalling ₹'+movedTotal.toLocaleString('en-IN')+' moved from the Performa Invoice to this '+savedInvoice.docNature+'.');}}
     setInvoices(prev=>{
       let next,targetIdx;
       if(editInvoiceId!==null){
@@ -1364,27 +1404,8 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
       // payment(s) recorded directly on it — e.g. an advance paid before the Tax Invoice ever
       // arrived — move those payments across so the real payable (the Tax Invoice) carries them,
       // rather than leaving them stranded on what's now just a settled reference document.
-      if(savedInvoice.docNature!=='Performa Invoice'&&savedInvoice.linkedPI){
-        const piIdx=next.findIndex(inv=>inv.docNature==='Performa Invoice'&&(inv.vendorId+'|'+inv.invoiceNo)===savedInvoice.linkedPI);
-        if(piIdx>=0&&piIdx!==targetIdx&&next[piIdx].payments&&next[piIdx].payments.length){
-          const piPayments=next[piIdx].payments;
-          const newKey=next[targetIdx].vendorId+'|'+next[targetIdx].invoiceNo;
-          const bankLinkedIds=piPayments.filter(p=>p.linkId).map(p=>String(p.linkId).replace(/^bank-/,''));
-          if(bankLinkedIds.length){
-            const freshBankRows=loadBankStatementRows(salonId);
-            const updatedBankRows=freshBankRows.map(r=>bankLinkedIds.includes(String(r.id))?{...r,linkedInvoice:newKey}:r);
-            saveBankStatementRows(updatedBankRows,salonId);
-            setBankRows(updatedBankRows);
-          }
-          next=next.map((inv,i)=>{
-            if(i===piIdx)return{...inv,payments:[]};
-            if(i===targetIdx)return{...inv,payments:[...piPayments,...inv.payments]};
-            return inv;
-          });
-          const movedTotal=piPayments.reduce((s,p)=>s+Number(p.paidAmount),0);
-          toastSuccess(piPayments.length+' payment'+(piPayments.length===1?'':'s')+' totalling ₹'+movedTotal.toLocaleString('en-IN')+' moved from the Performa Invoice to this '+savedInvoice.docNature+'.');
-        }
-      }
+      if(piMove){next=next.map(inv=>inv.id===piMove.piId?{...inv,payments:[]}:inv.id===piMove.tgtId?{...inv,payments:[...piMove.moved,...(inv.payments||[])]}:inv);}
+      if(piRename)next=next.map(x=>!isPI(x)&&x.linkedPI===piRename.ok?{...x,linkedPI:piRename.nk}:x);
       return next;
     });
     if(editInvoiceId!==null&&typeof invChangeList==='function'){const before=invoices.find(x=>x.id===editInvoiceId);if(before)invHistoryLog(salonId,{...savedInvoice,id:editInvoiceId},invChangeList(before,savedInvoice));}
@@ -1412,12 +1433,18 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     if(vendBlockIfLocked(inv.bookingDate||inv.invoiceDate))return;
     if(!deleteApprovalOk(salonId,'inv',inv.id,'vendor invoice '+(inv.invoiceNo||'(no number)')+' of '+getVendorName(inv.vendorId)+' for ₹'+Math.round(Number(inv.amount)||0).toLocaleString('en-IN')))return;
     if(!vendorTallyGuard(salonId,[inv],'all','delete'))return;
+    let piAdvs=[];
+    if(isPI(inv)){const bills=invoices.filter(x=>!isPI(x)&&x.linkedPI===piKey(inv));
+      if(bills.length){window.alert('Bill'+(bills.length===1?' ':'s ')+bills.map(x=>x.invoiceNo).join(', ')+(bills.length===1?' is':' are')+' booked against Performa Invoice '+inv.invoiceNo+'. Take the PI off '+(bills.length===1?'that bill':'those bills')+' first (or Close the PI instead).');return;}
+      piAdvs=bankRows.filter(r=>r&&r.vendorAdvance&&r.vendorAdvance.pi===piKey(inv));
+      if(piAdvs.length&&!window.confirm(rupee(piAdvs.reduce((t,r)=>t+(Number(r.vendorAdvance.amount)||Number(r.debit)||0),0))+' was paid in advance against this PI. It stays an advance to '+getVendorName(inv.vendorId)+' (no longer tagged to the PI). Go on?'))return;}
     if(!confirm('Delete invoice '+(inv.invoiceNo||'(no number)')+' for '+getVendorName(inv.vendorId)+'? This also removes any payments recorded against it, and clears the amount from Daily Sales & Exp if it was recorded from there.'))return;
     // Any payment(s) that came from Daily Sales & Exp need clearing back out there too, or the
     // amount is left sitting on that sheet with no invoice or payment behind it anymore.
     (inv.payments||[]).forEach(p=>dseRemovePaymentOf(salonId,inv,p)); // cash paid here (dseCash) comes off Daily Sales & Exp too
     if(typeof vpBinStash==='function')vpBinStash(salonId,'bill',{...inv,payments:(inv.payments||[]).map(p=>{if(!p.linkId)return p;const q={...p};delete q.linkId;delete q.bankLinkedManual;return q;})}); // js/69 — can be restored (unlinked)
     {const lids=(inv.payments||[]).map(p=>p.linkId).filter(Boolean);if(lids.length&&bankLinkRelease(salonId,invoices.filter(x=>x.id!==id),lids))setBankRows(loadBankStatementRows(salonId));}
+    if(piAdvs.length){const fresh=loadBankStatementRows(salonId);const ids=new Set(piAdvs.map(r=>r.id));const upd=fresh.map(r=>ids.has(r.id)&&r.vendorAdvance?{...r,vendorAdvance:{...r.vendorAdvance,pi:''}}:r);saveBankStatementRows(upd,salonId);setBankRows(upd);}
     setInvoices(prev=>prev.filter(x=>x.id!==id));
   };
 
@@ -1502,9 +1529,11 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     if(!ids.size)return;
     const picked=invoices.filter(inv=>ids.has(inv.id));
     // Same checks as deleting one bill: month lock, delete approval, Tally; bank links are released.
-    const locked=picked.filter(inv=>vendIsLocked(inv.bookingDate||inv.invoiceDate));const removed=picked.filter(inv=>!locked.includes(inv));
+    const pickedIds=new Set(picked.map(i=>i.id));
+    const piHeld=picked.filter(inv=>isPI(inv)&&invoices.some(x=>!isPI(x)&&!pickedIds.has(x.id)&&x.linkedPI===piKey(inv))); // bills still booked against it
+    const locked=picked.filter(inv=>vendIsLocked(inv.bookingDate||inv.invoiceDate)||piHeld.includes(inv));const removed=picked.filter(inv=>!locked.includes(inv));
     if(!removed.length){toastError('The selected invoices are in a locked month — nothing was deleted.');return;}
-    if(locked.length&&!window.confirm(locked.length+' selected invoice(s) are in a locked month and stay: '+locked.map(i=>i.invoiceNo).slice(0,10).join(', ')+'\n\nDelete the other '+removed.length+'?'))return;
+    if(locked.length&&!window.confirm(locked.length+' selected invoice(s) stay — in a locked month, or a Performa Invoice with bills booked against it: '+locked.map(i=>i.invoiceNo).slice(0,10).join(', ')+'\n\nDelete the other '+removed.length+'?'))return;
     if(!deleteApprovalOk(salonId,'invbulk',removed.map(i=>i.id).join(','),removed.length+' vendor invoice(s) ('+removed.map(i=>i.invoiceNo).slice(0,8).join(', ')+(removed.length>8?'…':'')+') for ₹'+Math.round(removed.reduce((t,i)=>t+(Number(i.amount)||0),0)).toLocaleString('en-IN')))return;
     if(!vendorTallyGuard(salonId,removed,'all','delete'))return;
     const unlinkPays=inv=>({...inv,payments:(inv.payments||[]).map(p=>{if(!p.linkId)return p;const q={...p};delete q.linkId;delete q.bankLinkedManual;return q;})});
@@ -1648,9 +1677,26 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   // traceable in the Invoices list and the Performa Invoice tab.
   const isPI=(inv)=>inv.docNature==='Performa Invoice';
   const piKey=(inv)=>inv.vendorId+'|'+inv.invoiceNo;
-  const isPIOpen=(inv)=>isPI(inv)&&!invoices.some(x=>!isPI(x)&&x.linkedPI===piKey(inv));
+  // A PI stays open until the bills booked against it add up to its amount (part deliveries), or it is closed
+  // (order cancelled / advance refunded: piClosed). One bill can settle it; several can.
+  const linkedTaxInvoicesFor=(pi)=>invoices.filter(x=>!isPI(x)&&x.linkedPI===piKey(pi));
+  const piBilledOf=(pi)=>linkedTaxInvoicesFor(pi).reduce((t,x)=>t+(Number(x.amount)||0),0);
+  const isPIOpen=(inv)=>{if(!isPI(inv)||inv.piClosed)return false;const amt=Number(inv.amount)||0;const lk=linkedTaxInvoicesFor(inv);return amt>0.5?lk.reduce((t,x)=>t+(Number(x.amount)||0),0)<amt-0.5:!lk.length;};
+  const piStatusOf=(inv)=>inv.piClosed?'Closed':!isPIOpen(inv)?'Settled':piBilledOf(inv)>0.5?'Partly billed':'Pending Tax Invoice';
   const linkedPIFor=(inv)=>!isPI(inv)&&inv.linkedPI?invoices.find(x=>isPI(x)&&piKey(x)===inv.linkedPI):null;
-  const linkingTaxInvoiceFor=(pi)=>invoices.find(x=>!isPI(x)&&x.linkedPI===piKey(pi));
+  const linkingTaxInvoiceFor=(pi)=>linkedTaxInvoicesFor(pi)[0];
+  const closePI=(pi,reopen)=>{if(vendBlockIfLocked(pi.bookingDate||pi.invoiceDate))return;const key=piKey(pi);
+    if(reopen){if(!window.confirm('Reopen Performa Invoice '+pi.invoiceNo+'? It shows as pending again.'))return;
+      setInvoices(prev=>prev.map(x=>{if(x.id!==pi.id)return x;const n={...x};delete n.piClosed;return n;}));
+      try{logAuditEvent(salonId,{entity:'Performa Invoice',entityId:pi.id,action:'Reopened',summary:pi.invoiceNo+' of '+getVendorName(pi.vendorId)});}catch(e){}toastSuccess('PI '+pi.invoiceNo+' reopened.');return;}
+    const advs=bankRows.filter(r=>r&&r.vendorAdvance&&r.vendorAdvance.pi===key&&vendorAdvanceLeft(r)>0.5);
+    const why=window.prompt('Close Performa Invoice '+pi.invoiceNo+' — no (more) Tax Invoice will come against it.'+(advs.length?'\n\n'+rupee(advs.reduce((t,r)=>t+vendorAdvanceLeft(r),0))+' paid in advance against it stays as an advance to '+getVendorName(pi.vendorId)+' (adjust it against another bill, or map the refund in Bank Statement).':'')+'\n\nReason (e.g. order cancelled, advance refunded):','');
+    if(why==null)return;if(!String(why).trim()){window.alert('A short reason is needed to close a Performa Invoice.');return;}
+    const u=currentSessionUser()||{};
+    setInvoices(prev=>prev.map(x=>x.id===pi.id?{...x,piClosed:{at:new Date().toISOString(),by:u.name||u.email||'',reason:String(why).trim()}}:x));
+    if(advs.length){const fresh=loadBankStatementRows(salonId);const upd=fresh.map(r=>r&&r.vendorAdvance&&r.vendorAdvance.pi===key?{...r,vendorAdvance:{...r.vendorAdvance,pi:''}}:r);saveBankStatementRows(upd,salonId);setBankRows(upd);}
+    try{logAuditEvent(salonId,{entity:'Performa Invoice',entityId:pi.id,action:'Closed',summary:pi.invoiceNo+' of '+getVendorName(pi.vendorId)+' — '+String(why).trim()});}catch(e){}
+    toastSuccess('PI '+pi.invoiceNo+' closed.');};
 
   const totalOutstanding=invoices.filter(inv=>!isPI(inv)).reduce((s,inv)=>s+getBalance(inv),0);
   const totalOverdue=invoices.filter(inv=>!isPI(inv)&&isOverdue(inv)).reduce((s,inv)=>s+getBalance(inv),0);
@@ -1703,7 +1749,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
   // Filter boxes under the headings (type to narrow; all boxes together) — on top of the ▾ column filters.
   const [invBox,setInvBox]=useState(()=>typeof gridMemGet==='function'?gridMemGet('inv'):{});
   useEffect(()=>{if(typeof gridMemSet==='function')gridMemSet('inv',invBox);},[invBox]);
-  const invStatusText=inv=>isPI(inv)?(isPIOpen(inv)?'Pending Tax Invoice':'Settled'):isReducingNote(inv)?inv.docNature:getBalance(inv)<=0?'Cleared':isOverdue(inv)?'Overdue':'Pending';
+  const invStatusText=inv=>isPI(inv)?piStatusOf(inv):isReducingNote(inv)?inv.docNature:getBalance(inv)<=0?'Cleared':isOverdue(inv)?'Overdue':'Pending';
   const INV_BOX={invoiceNo:inv=>inv.invoiceNo,docNature:inv=>inv.docNature||'Tax Invoice',vendor:inv=>getVendorName(inv.vendorId)+' '+inv.vendorId,cat:inv=>invGroupOf(inv)+' '+invCategoryOf(inv)+(typeof accCatTallyLedgerOf==='function'?' '+(inv.tallyLedger||accCatTallyLedgerOf(salonId,invCategoryOf(inv))):''),desc:inv=>inv.desc,
     invoiceDate:inv=>inv.invoiceDate,dueDate:inv=>isPI(inv)?'':inv.dueDate,amount:inv=>Number(inv.amount)+' '+rupee(Number(inv.amount)),pnl:inv=>{const s=invPnlStatus(inv);return s?s.short+' '+s.where:'';},
     paid:inv=>{const p=getPaid(inv);return p+' '+rupee(p);},balance:inv=>{const b=getBalance(inv);return b<=0?'Cleared':b+' '+rupee(b);},status:invStatusText};
@@ -1813,7 +1859,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     {key:'vendor',label:'Vendor',get:inv=>getVendorName(inv.vendorId)},
     {key:'invoiceDate',label:'PI Date',get:inv=>inv.invoiceDate||'(blank)'},
     {key:'amount',label:'PI Total',get:inv=>rupee(Number(inv.amount))},
-    {key:'status',label:'Status',get:inv=>isPIOpen(inv)?'Pending Tax Invoice':'Settled'}
+    {key:'status',label:'Status',get:inv=>piStatusOf(inv)}
   ];
   const piFilters=useExcelColumnFilter(piShown,PI_FILTER_COLS);
   const piWrapRef=useRef(null);
@@ -1983,7 +2029,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                 const cleared=balance<=0;
                 const openPI=isPIOpen(inv);
                 const pi=isPI(inv);
-                const settledTaxInv=pi&&!openPI?linkingTaxInvoiceFor(inv):null;
+                const settledTaxInv=pi&&!openPI&&!inv.piClosed?linkingTaxInvoiceFor(inv):null;
                 const sourcePI=!pi?linkedPIFor(inv):null;
                 const sel=(c)=>invCellRange.isSelected(i,c)?'rgba(47,95,224,0.12)':undefined;
                 return React.createElement('tr',{key:inv.id,title:'Double-click to edit',style:{cursor:'default',...(openPI?{background:'rgba(255,107,107,0.08)',borderLeft:'3px solid var(--red)'}:{})},
@@ -2198,29 +2244,43 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
     tab==='performa'&&(()=>{
       const piInv=piInvBase;
       const shown=piFilters.filteredRows;
-      const pending=piInv.filter(isPIOpen);
-      const settled=piInv.filter(inv=>!isPIOpen(inv));
+      const narrowed=shown.length!==piInv.length;const sfx=narrowed?' (shown)':'';
+      const pending=shown.filter(isPIOpen);
+      const settled=shown.filter(inv=>!isPIOpen(inv)&&!inv.piClosed);const closedN=shown.filter(inv=>inv.piClosed).length;
       const findLinkingTaxInvoice=linkingTaxInvoiceFor;
+      const pendLeft=pi=>Math.max(0,(Number(pi.amount)||0)-piBilledOf(pi));
+      const advOfPI=pi=>bankRows.filter(r=>r&&r.vendorAdvance&&r.vendorAdvance.pi===piKey(pi));
+      const pendingAmt=pending.reduce((t,pi)=>t+pendLeft(pi),0);const advAmtAll=pending.reduce((t,pi)=>t+advOfPI(pi).reduce((a,r)=>a+vendorAdvanceLeft(r),0),0);
+      const piDmy=d=>{const i=toISO(d);return i?i.split('-').reverse().join('/'):(d||'');};
+      const daysPending=pi=>{if(!isPIOpen(pi))return null;const i=toISO(pi.invoiceDate);if(!i)return null;return Math.max(0,Math.floor((new Date(localTodayIso()+'T00:00:00')-new Date(i+'T00:00:00'))/864e5));};
+      const esc=x=>String(x==null?'':x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
+      const billsTxt=pi=>linkedTaxInvoicesFor(pi).map(x=>x.invoiceNo+' ('+rupee(Number(x.amount))+')').join(', ');
       return React.createElement('div',null,
         React.createElement('div',{className:'grid3',style:{marginBottom:14}},
-          React.createElement('div',{className:'metric-card blue'},React.createElement('div',{className:'metric-label'},'Total Performa Invoices'),React.createElement('div',{className:'metric-value'},piInv.length)),
-          React.createElement('div',{className:'metric-card red'},React.createElement('div',{className:'metric-label'},'Pending Tax Invoice'),React.createElement('div',{className:'metric-value'},pending.length)),
-          React.createElement('div',{className:'metric-card green'},React.createElement('div',{className:'metric-label'},'Settled'),React.createElement('div',{className:'metric-value'},settled.length))
+          React.createElement('div',{className:'metric-card blue'},React.createElement('div',{className:'metric-label'},'Performa Invoices'+sfx),React.createElement('div',{className:'metric-value'},shown.length),closedN?React.createElement('div',{style:{fontSize:11,color:'var(--text3)'}},closedN+' closed'):null),
+          React.createElement('div',{className:'metric-card red'},React.createElement('div',{className:'metric-label'},'Pending Tax Invoice'+sfx),React.createElement('div',{className:'metric-value'},pending.length+' · '+rupee(Math.round(pendingAmt))),
+            advAmtAll>0.5?React.createElement('div',{style:{fontSize:11,color:'#b45309'}},rupee(Math.round(advAmtAll))+' paid in advance against them'):null),
+          React.createElement('div',{className:'metric-card green'},React.createElement('div',{className:'metric-label'},'Settled'+sfx),React.createElement('div',{className:'metric-value'},settled.length))
         ),
         React.createElement('div',{style:{display:'flex',alignItems:'center',gap:8,background:'var(--bg3)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:'6px 12px',marginBottom:14,maxWidth:360}},
           React.createElement('span',{style:{color:'var(--text3)'}},React.createElement(IconSearch,{size:13})),
           React.createElement('input',{style:{background:'none',border:'none',outline:'none',color:'var(--text)',fontFamily:'var(--font)',fontSize:13,flex:1},placeholder:'Search vendor or PI no…',value:performaSearch,onChange:e=>setPerformaSearch(e.target.value)})
         ),
+        React.createElement('div',{style:{marginTop:-6,marginBottom:12}},React.createElement(ShareReportButton,{title:'Performa Invoices',subtitle:'Vendor Sheet',
+          getBodyHtml:()=>'<table><thead><tr><th>PI No</th><th>Vendor</th><th>PI Date</th><th class="num">PI Total</th><th>Status</th><th class="num">Days pending</th><th>Bills against it</th><th class="num">Still to bill</th><th class="num">Advance left</th></tr></thead><tbody>'
+            +shown.map(pi=>'<tr><td>'+esc(pi.invoiceNo)+'</td><td>'+esc(getVendorName(pi.vendorId))+'</td><td>'+esc(piDmy(pi.invoiceDate))+'</td><td class="num">'+esc(rupee(Number(pi.amount)))+'</td><td>'+esc(piStatusOf(pi))+'</td><td class="num">'+(daysPending(pi)??'')+'</td><td>'+esc(billsTxt(pi))+'</td><td class="num">'+(isPIOpen(pi)?esc(rupee(Math.round(pendLeft(pi)))):'')+'</td><td class="num">'+esc(rupee(Math.round(advOfPI(pi).reduce((a,r)=>a+vendorAdvanceLeft(r),0))))+'</td></tr>').join('')+'</tbody></table>',
+          getSheetRows:()=>[['PI No','Vendor','PI Date','PI Total','Status','Days pending','Bills against it','Still to bill','Advance left','Closed reason'],
+            ...shown.map(pi=>[pi.invoiceNo,getVendorName(pi.vendorId),piDmy(pi.invoiceDate),Math.round((Number(pi.amount)||0)*100)/100,piStatusOf(pi),daysPending(pi)??'',billsTxt(pi),isPIOpen(pi)?Math.round(pendLeft(pi)*100)/100:'',Math.round(advOfPI(pi).reduce((a,r)=>a+vendorAdvanceLeft(r),0)*100)/100,pi.piClosed?pi.piClosed.reason||'':''])]})),
         React.createElement('div',{className:'card'},
           React.createElement('div',{style:{fontSize:11,color:'var(--text3)',marginBottom:8}},'Click a cell — or drag across several — then Ctrl/Cmd+C to copy, just like Excel.'),
           React.createElement('div',{className:'table-wrap',ref:piWrapRef},
             React.createElement('table',null,
               React.createElement('thead',null,React.createElement('tr',null,
-                piFilters.TH(PI_FILTER_COLS[0]),piFilters.TH(PI_FILTER_COLS[1]),piFilters.TH(PI_FILTER_COLS[2]),piFilters.TH(PI_FILTER_COLS[3]),piFilters.TH(PI_FILTER_COLS[4]),
+                piFilters.TH(PI_FILTER_COLS[0]),piFilters.TH(PI_FILTER_COLS[1]),piFilters.TH(PI_FILTER_COLS[2]),piFilters.TH(PI_FILTER_COLS[3]),piFilters.TH(PI_FILTER_COLS[4]),React.createElement('th',{key:'days',title:'Days since the PI date, while it waits for its Tax Invoice'},'Days pending'),
                 React.createElement('th',{key:'linked'},'Linked Tax Invoice'),React.createElement('th',{key:'banklink'},'Link with Bank'),React.createElement('th',{key:'actions'},'Actions')
               )),
               shown.length===0
-                ?React.createElement('tbody',null,React.createElement('tr',null,React.createElement('td',{colSpan:8,style:{textAlign:'center',padding:32,color:'var(--text3)'}},piInv.length===0?'No Performa Invoices recorded yet.':'No Performa Invoices match your search.')))
+                ?React.createElement('tbody',null,React.createElement('tr',null,React.createElement('td',{colSpan:9,style:{textAlign:'center',padding:32,color:'var(--text3)'}},piInv.length===0?'No Performa Invoices recorded yet.':'No Performa Invoices match your search.')))
                 :React.createElement('tbody',null,shown.map((inv,i)=>{
                   const open=isPIOpen(inv);
                   const taxInv=findLinkingTaxInvoice(inv);
@@ -2228,17 +2288,21 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                   return React.createElement('tr',{key:inv.id||i,style:open?{background:'rgba(255,107,107,0.06)'}:undefined},
                     React.createElement('td',{'data-xr':i,'data-xc':0,style:{background:sel(0)}},React.createElement('span',{style:{fontFamily:'monospace',fontSize:11,color:open?'var(--red)':'var(--accent)'}},inv.invoiceNo)),
                     React.createElement('td',{'data-xr':i,'data-xc':1,style:{background:sel(1)}},React.createElement('div',{style:{fontWeight:500,color:'var(--text)',fontSize:12}},getVendorName(inv.vendorId))),
-                    React.createElement('td',{'data-xr':i,'data-xc':2,style:{background:sel(2)}},React.createElement('span',{style:{fontSize:12}},inv.invoiceDate||'—')),
+                    React.createElement('td',{'data-xr':i,'data-xc':2,style:{background:sel(2)}},React.createElement('span',{style:{fontSize:12}},piDmy(inv.invoiceDate)||'—')),
                     React.createElement('td',{'data-xr':i,'data-xc':3,style:{background:sel(3)}},React.createElement('span',{style:{fontWeight:600,color:'var(--text)'}},rupee(Number(inv.amount)))),
-                    React.createElement('td',{'data-xr':i,'data-xc':4,style:{background:sel(4)}},React.createElement('span',{className:'badge '+(open?'badge-red':'badge-green')},open?'Pending Tax Invoice':'Settled')),
-                    React.createElement('td',null,taxInv?React.createElement('span',{style:{fontFamily:'monospace',fontSize:11,color:'var(--green)'}},taxInv.invoiceNo):React.createElement('span',{style:{color:'var(--text3)'}},'—')),
+                    React.createElement('td',{'data-xr':i,'data-xc':4,style:{background:sel(4)}},React.createElement('span',{className:'badge '+(open?'badge-red':inv.piClosed?'badge-gray':'badge-green'),title:inv.piClosed?'Closed: '+(inv.piClosed.reason||'')+(inv.piClosed.by?' — '+inv.piClosed.by:''):undefined},piStatusOf(inv))),
+                    React.createElement('td',{style:{fontSize:12}},(()=>{const d=daysPending(inv);return d==null?'—':d+' d';})()),
+                    React.createElement('td',null,(()=>{const L=linkedTaxInvoicesFor(inv);if(!L.length)return React.createElement('span',{style:{color:'var(--text3)'}},'—');
+                      const diff=Math.round(((Number(inv.amount)||0)-L.reduce((t,x)=>t+(Number(x.amount)||0),0))*100)/100;
+                      return React.createElement('div',null,L.map(x=>React.createElement('div',{key:x.id,style:{fontFamily:'monospace',fontSize:11,color:'var(--green)'}},x.invoiceNo+' · '+rupee(Number(x.amount)))),
+                        Math.abs(diff)>0.5?React.createElement('div',{style:{fontSize:10.5,color:diff>0?'var(--orange)':'var(--text3)'}},diff>0?rupee(diff)+' still to bill':rupee(-diff)+' more than the PI'):null);})()),
                     // Link with Bank: a bank debit paid against the PI is an advance to the vendor (tagged with this PI);
                     // once the Tax Invoice is booked, pay / link it on that invoice.
                     (()=>{const key=piKey(inv);const advs=bankRows.filter(r=>r&&r.vendorAdvance&&r.vendorAdvance.pi===key);const advAmt=advs.reduce((t,r)=>t+(Number(r.vendorAdvance.amount)||Number(r.debit)||0),0);
                       const T=taxInv;const TP=T?(T.payments||[]).filter(p=>Number(p.paidAmount)>0&&p.mode!=='TDS'):[];const Tlk=TP.filter(p=>String(p.linkId||'').startsWith('bank-'));const Tun=TP.filter(p=>!String(p.linkId||'').startsWith('bank-')&&p.mode!=='Cash');
                       const Tcan=T&&!invoiceNeedsApproval(T,salonId);const M=n=>'₹'+Math.round(n).toLocaleString('en-IN');
                       return React.createElement('td',null,React.createElement('div',{style:{display:'flex',flexDirection:'column',gap:4,alignItems:'flex-start'}},
-                        advs.map(r=>React.createElement('span',{key:r.id,style:{fontSize:11.5,color:'var(--green)',whiteSpace:'nowrap',display:'flex',gap:4,alignItems:'center'},title:'Bank debit '+r.transactionDate+' — '+r.description},'🔗 Advance '+M(Number(r.vendorAdvance.amount)||Number(r.debit))+' · '+r.transactionDate,
+                        advs.map(r=>React.createElement('span',{key:r.id,style:{fontSize:11.5,color:'var(--green)',whiteSpace:'nowrap',display:'flex',gap:4,alignItems:'center'},title:'Bank debit '+r.transactionDate+' — '+r.description},'🔗 Advance '+M(Number(r.vendorAdvance.amount)||Number(r.debit))+' · '+r.transactionDate+(Number(r.vendorAdvance.applied)>0.5?' · '+M(vendorAdvanceLeft(r))+' left':''),
                           !r.linkedInvoice?React.createElement('button',{className:'btn btn-ghost btn-sm','aria-label':'Unlink',style:{padding:'0 4px',fontSize:10.5},onClick:()=>unlinkPIAdvance(r)},'✕'):null)),
                         open?React.createElement('button',{className:'btn btn-sm btn-ghost','data-pi-banklink':inv.id,title:'Pick the bank debit paid against this Performa Invoice — kept as an advance to the vendor until the Tax Invoice is booked',style:{padding:'4px 9px',whiteSpace:'nowrap'},onClick:()=>setBankLinkFor('pi:'+inv.id)},advs.length?'🔗 Link another':'🔗 Link with Bank'):null,
                         open&&bankLinkFor==='pi:'+inv.id?React.createElement(VpBankLinkModal,{sid:salonId,inv,vendor:vendors.find(x=>x.id===inv.vendorId),payments:[{id:'__pi',paidAmount:Math.max(0,Number(inv.amount)-advAmt)||Number(inv.amount),paidDate:inv.invoiceDate,mode:'Advance against PI'}],bankRows,invoices,onClose:()=>setBankLinkFor(null),onLink:(pid,row)=>linkPIAdvance(inv,row)}):null,
@@ -2250,6 +2314,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
                         !open&&!T&&!advs.length?React.createElement('span',{style:{color:'var(--text3)'}},'—'):null));})(),
                     React.createElement('td',null,React.createElement('div',{style:{display:'flex',gap:4}},
                       React.createElement('button',{className:'btn btn-ghost btn-sm',onClick:()=>editInvoice(inv.id)},'Edit'),
+                      open||inv.piClosed?React.createElement('button',{className:'btn btn-ghost btn-sm','data-pi-close':inv.id,title:inv.piClosed?'Reopen this PI':'No (more) Tax Invoice will come — order cancelled or advance refunded',onClick:()=>closePI(inv,!!inv.piClosed)},inv.piClosed?'Reopen':'Close'):null,
                       React.createElement('button',{'aria-label':'Delete',className:'btn btn-ghost btn-sm',style:{color:'var(--red)'},onClick:()=>deleteInvoice(inv.id)},React.createElement(IconTrash,{size:14}))
                     ))
                   );
@@ -2563,8 +2628,9 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
           React.createElement('label',null,'Performa Invoice Reference *'),
           React.createElement('select',{className:'form-control',value:invForm.linkedPI,onChange:ic('linkedPI')},
             React.createElement('option',{value:''},'— Select the Performa Invoice —'),
-            invoices.filter(inv=>inv.docNature==='Performa Invoice'&&(!invForm.vendorId||inv.vendorId===invForm.vendorId)&&isPIOpen(inv))
-              .map(inv=>React.createElement('option',{key:piKey(inv),value:piKey(inv)},inv.invoiceNo+' · '+getVendorName(inv.vendorId)+' · ₹'+Number(inv.amount).toLocaleString('en-IN')))
+            invoices.filter(inv=>inv.docNature==='Performa Invoice'&&(!invForm.vendorId||inv.vendorId===invForm.vendorId)&&(isPIOpen(inv)||piKey(inv)===invForm.linkedPI))
+              .map(inv=>{const billed=linkedTaxInvoicesFor(inv).filter(x=>x.id!==editInvoiceId).reduce((t,x)=>t+(Number(x.amount)||0),0);
+                return React.createElement('option',{key:piKey(inv),value:piKey(inv)},inv.invoiceNo+' · '+getVendorName(inv.vendorId)+' · ₹'+Number(inv.amount).toLocaleString('en-IN')+(billed>0.5?' (₹'+Math.round(billed).toLocaleString('en-IN')+' already billed)':'')+(inv.piClosed?' — closed':''));})
           ),
           React.createElement('div',{style:{fontSize:11,color:'var(--text3)',marginTop:5}},'Confirms this Tax Invoice was received against that Performa Invoice — it stops showing as pending once this is saved.')
         ),
@@ -2784,7 +2850,7 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
         React.createElement('div',{className:'modal-title',style:{display:'flex',justifyContent:'space-between',alignItems:'center'}},
           React.createElement('span',null,(isPI(viewInv.inv)?'Performa Invoice — ':'Invoice — ')+viewInv.inv.invoiceNo,' ',typeof BillHistoryButton==='function'&&React.createElement(BillHistoryButton,{sid:salonId,inv:viewInv.inv,vendors})),
           isPI(viewInv.inv)
-            ?React.createElement('span',{className:'badge '+(isPIOpen(viewInv.inv)?'badge-red':'badge-green')},isPIOpen(viewInv.inv)?'Pending Tax Invoice':'Settled')
+            ?React.createElement('span',{className:'badge '+(isPIOpen(viewInv.inv)?'badge-red':viewInv.inv.piClosed?'badge-gray':'badge-green')},piStatusOf(viewInv.inv))
             :React.createElement('span',{className:`badge ${getBalance(viewInv.inv)<=0?'badge-green':isOverdue(viewInv.inv)?'badge-red':'badge-amber'}`},getBalance(viewInv.inv)<=0?'Cleared':isOverdue(viewInv.inv)?'Overdue':'Pending')
         ),
         React.createElement('div',{style:{background:'var(--bg3)',borderRadius:'var(--r)',padding:14,marginBottom:14}},
@@ -2792,7 +2858,8 @@ function VendorSheet({salon,period,pendingVendorCategory,pendingVendorPaymentDat
             React.createElement('div',{key:k,className:'stat-row'},React.createElement('span',{style:{fontSize:12,color:'var(--text3)'}},k),React.createElement('span',{style:{fontSize:12,color:'var(--text)',fontWeight:k==='Invoice Amount'?600:400}},v||'—'))
           ),
           !isPI(viewInv.inv)&&linkedPIFor(viewInv.inv)&&React.createElement('div',{className:'stat-row'},React.createElement('span',{style:{fontSize:12,color:'var(--text3)'}},'Booked Against PI'),React.createElement('span',{style:{fontSize:12,color:'var(--green)'}},linkedPIFor(viewInv.inv).invoiceNo)),
-          isPI(viewInv.inv)&&linkingTaxInvoiceFor(viewInv.inv)&&React.createElement('div',{className:'stat-row'},React.createElement('span',{style:{fontSize:12,color:'var(--text3)'}},'Replaced By'),React.createElement('span',{style:{fontSize:12,color:'var(--green)'}},linkingTaxInvoiceFor(viewInv.inv).invoiceNo)),
+          isPI(viewInv.inv)&&linkingTaxInvoiceFor(viewInv.inv)&&React.createElement('div',{className:'stat-row'},React.createElement('span',{style:{fontSize:12,color:'var(--text3)'}},'Replaced By'),React.createElement('span',{style:{fontSize:12,color:'var(--green)'}},linkedTaxInvoicesFor(viewInv.inv).map(x=>x.invoiceNo).join(', '))),
+          isPI(viewInv.inv)&&viewInv.inv.piClosed&&React.createElement('div',{className:'stat-row'},React.createElement('span',{style:{fontSize:12,color:'var(--text3)'}},'Closed'),React.createElement('span',{style:{fontSize:12}},(viewInv.inv.piClosed.reason||'')+(viewInv.inv.piClosed.by?' — '+viewInv.inv.piClosed.by:''))),
           viewInv.inv.attachment&&React.createElement('div',{className:'stat-row'},React.createElement('span',{style:{fontSize:12,color:'var(--text3)'}},'Attachment'),React.createElement('span',{style:{fontSize:12,color:'var(--green)'}},'📎 '+viewInv.inv.attachment))
         ),
         isPI(viewInv.inv)

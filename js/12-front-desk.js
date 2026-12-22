@@ -116,7 +116,8 @@ function vendorInvoiceExpenseEntries(salonId){
   const isPI=inv=>inv.docNature==='Performa Invoice';
   const piByKey={};
   const out=[];
-  if(piOn)invoices.forEach(inv=>{if(isPI(inv)){piByKey[inv.vendorId+'|'+inv.invoiceNo]=inv;out.push({inv,amount:Number(inv.amount)||0,pi:null});}});
+  // A closed PI (order cancelled / advance refunded) is not an expense; bills against it count in full.
+  if(piOn)invoices.forEach(inv=>{if(isPI(inv)&&!inv.piClosed){piByKey[inv.vendorId+'|'+inv.invoiceNo]=inv;out.push({inv,amount:Number(inv.amount)||0,pi:null});}});
   const used=new Set();
   invoices.filter(inv=>!isPI(inv))
     .sort((a,b)=>{const da=toISO(a.invoiceDate)||'',db=toISO(b.invoiceDate)||'';return da<db?-1:da>db?1:0;})
